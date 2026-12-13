@@ -28,6 +28,6 @@
 - Dashboard query now refuses non-CEO/ADMIN callers itself.
 
 ## Next
-- Owner: confirm warehouse/factory names, set up Railway per README, create the off-site
+- Owner: set up Railway per README, create the off-site
   bucket + age key, run the first restore drill.
 - The Docker image is built in CI (the build sandbox could not pull base images).

@@ -18,6 +18,5 @@ Phases from the build spec (Section 13), in order. All are done; see PROGRESS.md
 | P12 Design QA | mobile + desktop screenshots of every role page, a11y fixes, docs, final grep | done |
 
 ## Owner follow-ups (not code)
-- Real names for the warehouse and factory (defaults: المخزن الرئيسي، المصنع).
 - Create the off-site bucket and the age key pair, then set the BACKUP_* variables.
 - Railway setup per README; nothing has been created on Railway yet.

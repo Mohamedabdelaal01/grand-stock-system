@@ -1,15 +1,13 @@
 # Decisions
 
 Defaults and judgment calls made while building, so nobody has to rediscover them.
-Owner confirmation pending on the first two.
 
 ## Business defaults
 1. **Locations.** 6 branches as on the website (FSL فيصل, NSR مدينة نصر, MAD زهراء المعادي,
    HLW حلوان, AIN عين شمس, ALX رشدي - الإسكندرية), one warehouse **WH1 "المخزن الرئيسي"**, one
    factory **FAC "المصنع"**, plus a virtual **TRN "في الطريق"** for units in transit. The owner
-   confirmed 1 warehouse + 1 factory + 6 branches (one manager each, sales under him); the
-   warehouse and factory names are defaults until the owner gives the real ones
-   (editable in الإدارة ← الفروع والمخازن, or `config/company.ts`).
+   confirmed 1 warehouse + 1 factory + 6 branches (one manager each, sales under him) and kept
+   the default names (editable any time in الإدارة ← الفروع والمخازن, or `config/company.ts`).
 2. **Settings** (config/company.ts, overridable in الإدارة ← الإعدادات): hold 24h, aging alert
    30 days, display units reservable, contract numbers unique per branch, count approval
    threshold 3, PDF max 15 MB, Latin digits, Africa/Cairo. `digits` stays config-only: the UI
