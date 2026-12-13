@@ -6,8 +6,10 @@
 
 ARG NODE_IMAGE=node:24-bookworm-slim
 FROM ${NODE_IMAGE} AS base
-ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH TZ=Africa/Cairo NEXT_TELEMETRY_DISABLED=1
-RUN corepack enable
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH TZ=Africa/Cairo NEXT_TELEMETRY_DISABLED=1 \
+    COREPACK_HOME=/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# pnpm is fetched once here (same version as package.json "packageManager"), never at runtime.
+RUN corepack enable && corepack prepare pnpm@10.34.10 --activate && chmod -R a+rX /corepack
 
 # pg_dump/pg_restore 16–18 side by side (the backup picks the server's major version) and age.
 FROM base AS os
@@ -20,15 +22,18 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client-16 postgresql-client-17 postgresql-client-18 \
  && apt-get purge -y gnupg && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
-FROM base AS deps
+FROM os AS deps
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml prisma.config.ts ./
 COPY prisma ./prisma
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 FROM deps AS build
 COPY . .
+# `prisma version` downloads the schema engine that `prisma migrate deploy` needs at pre-deploy
+# time; the runtime user cannot write into node_modules.
 RUN pnpm build \
+ && pnpm exec prisma version \
  && cp -r public .next/standalone/public \
  && cp -r .next/static .next/standalone/.next/static
 
