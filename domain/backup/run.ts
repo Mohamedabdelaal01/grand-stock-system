@@ -344,8 +344,3 @@ export function depsFromEnv(env = process.env): BackupDeps {
     heartbeatUrl: env.BACKUP_HEARTBEAT_URL || undefined,
   };
 }
-
-/** Record a manual backup request in the audit log (the job itself runs out of process). */
-export async function auditManualBackup(actorId: string, ip: string | null) {
-  await withTx((tx) => audit(tx, { ...SYSTEM_ACTOR, id: actorId, role: "ADMIN", ip }, "backup.manual", "backup", null, null, { at: new Date() }));
-}

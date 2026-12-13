@@ -33,6 +33,25 @@ export async function pendingMigrations(databaseUrl: string, dir: string): Promi
   }
 }
 
+const PRE_DEPLOY_OPTS = { reason: "PRE_DEPLOY", restoreTest: false, integrity: false, mirrorPdfs: false, prune: false } as const;
+
+/** D3: in production a failed or unconfigured PRE_DEPLOY backup stops the deploy (unless overridden). */
+export async function preDeployBackup(o: { prod: boolean; override: boolean; configured: boolean; backup: () => Promise<unknown> }): Promise<"ok" | "skipped"> {
+  try {
+    if (!o.configured) throw new Error("off-site backup is not configured");
+    await o.backup();
+    say("النسخة الاحتياطية تمت", "PRE_DEPLOY backup ok");
+    return "ok";
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (o.prod && !o.override) {
+      throw new Error(`PRE_DEPLOY backup failed, refusing to migrate: ${msg} | النسخة الاحتياطية فشلت فمش هنحدّث قاعدة البيانات (ALLOW_MIGRATE_WITHOUT_BACKUP=true للتجاوز)`);
+    }
+    console.warn(`[db:deploy] WARNING: continuing without backup (${o.prod ? "override set" : "not production"}): ${msg}`);
+    return "skipped";
+  }
+}
+
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is missing | متغير DATABASE_URL ناقص");
@@ -50,17 +69,7 @@ async function main() {
   const { fresh, pending } = await pendingMigrations(url, dir);
   if (pending.length && !fresh) {
     say(`فيه ${pending.length} تحديث لقاعدة البيانات — بناخد نسخة احتياطية الأول`, `${pending.length} pending migration(s); taking PRE_DEPLOY backup`);
-    try {
-      if (!offsiteConfigured()) throw new Error("off-site backup is not configured");
-      await runBackup(depsFromEnv(), { reason: "PRE_DEPLOY", restoreTest: false, integrity: false, mirrorPdfs: false, prune: false });
-      say("النسخة الاحتياطية تمت", "PRE_DEPLOY backup ok");
-    } catch (e) {
-      const msg = (e as Error).message;
-      if (prod && !override) {
-        throw new Error(`PRE_DEPLOY backup failed, refusing to migrate: ${msg} | النسخة الاحتياطية فشلت فمش هنحدّث قاعدة البيانات (ALLOW_MIGRATE_WITHOUT_BACKUP=true للتجاوز)`);
-      }
-      console.warn(`[db:deploy] WARNING: continuing without backup (${prod ? "override set" : "not production"}): ${msg}`);
-    }
+    await preDeployBackup({ prod, override, configured: offsiteConfigured(), backup: () => runBackup(depsFromEnv(), PRE_DEPLOY_OPTS) });
   } else {
     say(fresh ? "قاعدة بيانات جديدة" : "مفيش تحديثات", fresh ? "fresh database" : "no pending migrations");
   }
