@@ -7,7 +7,7 @@ import { Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
 import type { PreviewPiece } from "@/domain/contracts/service";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Label, Select } from "@/components/ui/input";
+import { Field, Input, Select } from "@/components/ui/input";
 import { Card, CardBody } from "@/components/ui/card";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { useAction } from "@/hooks/use-action";
@@ -268,9 +268,7 @@ function AddItem({ tree, displayAllowed, onAdd }: { tree: CatalogTree; displayAl
             ) : null}
           </>
         ) : null}
-        <Label className="sr-only" htmlFor="add">ضيف</Label>
         <Button
-          id="add"
           disabled={!valid}
           onClick={() => {
             onAdd({ variantId, kind, pieceSkuId: kind === "PIECE" ? pieceSkuId : undefined, qty: n, fromDisplay });

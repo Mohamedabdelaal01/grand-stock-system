@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FileText } from "lucide-react";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { getProduction } from "@/domain/queries/production";
 import { isDomainError } from "@/domain/core/errors";
@@ -139,6 +139,14 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
             warehouses={warehouses.map((w) => ({ id: w.id, name: w.nameAr }))}
             lines={r.lines.filter((l) => l.qty - l.qtyReceived > 0).map((l) => ({ id: l.id, name: l.pieceSku.pieceType.nameAr, remaining: l.qty - l.qtyReceived }))}
           />
+        </Section>
+      ) : null}
+
+      {r.receivedUnitIds.length && can(actor, "labels.print") ? (
+        <Section title={`القطع اللي اتستلمت (${r.receivedUnitIds.length})`}>
+          <Button asChild variant={r.status === "RECEIVED" ? "primary" : "secondary"}>
+            <a href={`/labels?units=${r.receivedUnitIds.join(",")}`} target="_blank" rel="noopener">اطبع الملصقات</a>
+          </Button>
         </Section>
       ) : null}
 
