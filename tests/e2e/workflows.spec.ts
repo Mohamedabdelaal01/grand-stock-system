@@ -59,8 +59,8 @@ async function factoryMakesReady(page: Page, requestId: string, expectPdf: boole
 
 /** Warehouse opens the ready request from its home screen and receives everything left. */
 async function warehouseReceives(page: Page, requestCode: string) {
-  await page.goto("/warehouse");
-  await page.locator("#ready a").filter({ hasText: requestCode }).click();
+  await go(page, "/warehouse", "#ready");
+  await page.locator("#ready a").filter({ hasText: requestCode }).first().click();
   await expect(page).toHaveURL(/\/production\//);
   const inputs = page.locator('input[id^="r-"]');
   await expect(inputs.first()).toBeVisible();
