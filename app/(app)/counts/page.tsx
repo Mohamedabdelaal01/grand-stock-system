@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan, can } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { listCounts } from "@/domain/queries/ops";
 import { ForbiddenError } from "@/domain/core/errors";

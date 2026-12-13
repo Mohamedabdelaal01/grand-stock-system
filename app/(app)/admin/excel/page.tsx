@@ -18,14 +18,14 @@ export default async function ExcelPage() {
       {can(actor, "catalog.edit") ? (
         <Section title="الكتالوج">
           <p className="mb-3 text-ink-2">سطر لكل قطعة: كود الموديل، اسمه، الفئة، كود التشطيب، اسمه، القطعة، العدد في الطقم. نزّل الكتالوج الحالي، عدّل عليه، وارفعه.</p>
-          <div className="mb-4"><Button asChild><a href="/api/excel/catalog">نزّل الكتالوج الحالي</a></Button></div>
+          <div className="mb-4"><Button asChild><a href="/api/excel/catalog" download>نزّل الكتالوج الحالي</a></Button></div>
           <ImportCatalog />
         </Section>
       ) : null}
       {can(actor, "units.add") ? (
         <Section title="رصيد افتتاحي">
           <p className="mb-3 text-ink-2">نزّل القالب (فيه كل الأكواد)، اكتب الكمية قدام كل قطعة موجودة، واختار المكان وارفع الملف. كل قطعة هتاخد سيريال وملصق.</p>
-          <div className="mb-4"><Button asChild><a href="/api/excel/opening-template">نزّل القالب</a></Button></div>
+          <div className="mb-4"><Button asChild><a href="/api/excel/opening-template" download>نزّل القالب</a></Button></div>
           <ImportOpening locations={locations} />
         </Section>
       ) : null}

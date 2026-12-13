@@ -28,13 +28,11 @@ export function Scanner({
   onScan,
   history = 5,
   placeholder = "اكتب السيريال (مثال 1234 أو U-001234)",
-  autoStart = false,
   className,
 }: {
   onScan: (code: string) => Promise<ScanOutcome>;
   history?: number;
   placeholder?: string;
-  autoStart?: boolean;
   className?: string;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -94,10 +92,7 @@ export function Scanner({
     }
   }, [handle]);
 
-  useEffect(() => {
-    if (autoStart) void start();
-    return () => controls.current?.stop();
-  }, [autoStart, start]);
+  useEffect(() => () => controls.current?.stop(), []);
 
   const latest = logs[0];
 

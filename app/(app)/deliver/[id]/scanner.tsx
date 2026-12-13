@@ -20,5 +20,5 @@ export function DeliverScanner({ contractId }: { contractId: string }) {
     },
     [contractId, router],
   );
-  return <Scanner onScan={onScan} autoStart={false} />;
+  return <Scanner onScan={onScan} />;
 }

@@ -18,6 +18,15 @@ const schema = z.object({
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   HEALTH_TOKEN: z.string().optional(),
+  API_READ_TOKEN: z.string().min(24).optional(),
+  BACKUP_S3_ENDPOINT: z.string().optional(),
+  BACKUP_S3_REGION: z.string().optional(),
+  BACKUP_S3_BUCKET: z.string().optional(),
+  BACKUP_S3_ACCESS_KEY_ID: z.string().optional(),
+  BACKUP_S3_SECRET_ACCESS_KEY: z.string().optional(),
+  BACKUP_AGE_PUBLIC_KEY: z.string().regex(/^age1[0-9a-z]{58}$/).optional(),
+  BACKUP_ALERT_WEBHOOK_URL: z.string().url().optional(),
+  BACKUP_HEARTBEAT_URL: z.string().url().optional(),
 });
 
 export type Env = z.infer<typeof schema>;
@@ -26,7 +35,7 @@ let cached: Env | null = null;
 
 export function env(): Env {
   if (cached) return cached;
-  const parsed = schema.safeParse(process.env);
+  const parsed = schema.safeParse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== "")));
   if (!parsed.success) {
     const missing = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
     const line = `متغيرات البيئة ناقصة أو غلط: ${missing} | Missing or invalid environment variables: ${missing}`;
