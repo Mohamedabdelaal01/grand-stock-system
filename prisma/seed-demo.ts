@@ -90,7 +90,7 @@ export async function seedDemo() {
 
   // ---- users: one per role per location ----
   const admin = await makeUser("أدمن تجريبي", "demo.admin", "ADMIN", null);
-  const ceo = await makeUser("مدير الشركة", "ceo", "CEO", null);
+  await makeUser("مدير الشركة", "ceo", "CEO", null);
   const wm = await makeUser("مدير المخزن", "warehouse", "WAREHOUSE_MANAGER", WH.id);
   const counter = await makeUser("عدّاد الجرد", "counter", "COUNTER", WH.id);
   const fm = await makeUser("مدير المصنع", "factory", "FACTORY_MANAGER", null);
@@ -101,7 +101,6 @@ export async function seedDemo() {
     bm[b.code] = await makeUser(`مدير فرع ${b.nameAr}`, `bm.${c}`, "BRANCH_MANAGER", b.id);
     sales[b.code] = await makeUser(`سيلز ${b.nameAr}`, `sales.${c}`, "SALES", b.id);
   }
-  const B = branches.map((b) => b.code);
 
   // ---- catalog ----
   const finishId: Record<string, string> = {};
