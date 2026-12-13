@@ -35,9 +35,16 @@ const include = {
   lines: { include: { pieceSku: { include: { pieceType: true } } } },
 } satisfies Prisma.ProductionRequestInclude;
 
-export async function listProduction(actor: Actor, opts: { status?: string[]; branchOnly?: boolean; take?: number } = {}) {
+export async function listProduction(actor: Actor, opts: { status?: string[]; take?: number; branchId?: string; modelId?: string } = {}) {
   const rows = await prisma.productionRequest.findMany({
-    where: { AND: [scopeProduction(actor), opts.status ? { status: { in: opts.status as never } } : {}] },
+    where: {
+      AND: [
+        scopeProduction(actor),
+        opts.status ? { status: { in: opts.status as never } } : {},
+        opts.branchId ? { branchId: opts.branchId } : {},
+        opts.modelId ? { variant: { modelId: opts.modelId } } : {},
+      ],
+    },
     include,
     orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
     take: opts.take ?? 300,

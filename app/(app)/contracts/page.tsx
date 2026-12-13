@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
 import { assertCan, can } from "@/lib/permissions";
 import { listContracts } from "@/domain/queries/contracts";
+import { agingReservations } from "@/domain/queries/dashboard";
 import { expireOverdueFor } from "@/domain/contracts/service";
 import { EmptyState, PageHeader, Code } from "@/components/domain/page";
 import { ContractProgress } from "@/components/domain/contract-progress";
@@ -12,18 +13,21 @@ import { formatDate } from "@/lib/format";
 
 export const metadata = { title: "العقود" };
 
-export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
+export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; branch?: string; sales?: string; aging?: string }> }) {
   const actor = await requireActor();
   assertCan(actor, "contract.view");
   await expireOverdueFor(actor, actor.role === "BRANCH_MANAGER" || actor.role === "SALES" ? actor.locationId : null);
   const sp = await searchParams;
   const status = (["OPEN", "DELIVERED", "CANCELLED", "ALL"].includes(sp.status ?? "") ? sp.status : "OPEN") as "OPEN" | "DELIVERED" | "CANCELLED" | "ALL";
-  const contracts = await listContracts(actor, { q: sp.q, status });
+  const agingIds = sp.aging === "1" ? (await agingReservations(actor)).map((r) => r.contractId) : undefined;
+  const contracts = await listContracts(actor, { q: sp.q, status, branchId: sp.branch || undefined, salesUserId: sp.sales || undefined, ids: agingIds });
+  const filtered = !!(sp.branch || sp.sales || sp.aging);
   const title = actor.role === "SALES" ? "عقودي" : "العقود";
   return (
     <>
       <PageHeader
         title={title}
+        subtitle={filtered ? <Link href="/contracts" className="underline underline-offset-4">{sp.aging === "1" ? "حجوزات قديمة ما اتسلّمتش — " : "فيه فلتر — "}اعرض الكل</Link> : undefined}
         action={can(actor, "contract.create") ? <Button asChild variant="primary"><Link href="/contracts/new">عقد جديد</Link></Button> : undefined}
       />
       <form className="mb-4 flex flex-wrap gap-2" role="search">

@@ -114,12 +114,15 @@ export async function contractProgress(contractIds: string[]): Promise<Map<strin
 
 export async function listContracts(
   actor: Actor,
-  opts: { q?: string; status?: "OPEN" | "DELIVERED" | "CANCELLED" | "ALL"; take?: number } = {},
+  opts: { q?: string; status?: "OPEN" | "DELIVERED" | "CANCELLED" | "ALL"; take?: number; branchId?: string; salesUserId?: string; ids?: string[] } = {},
 ) {
   const where: Prisma.ContractWhereInput = {
     AND: [
       scopeContracts(actor),
       opts.status && opts.status !== "ALL" ? { status: opts.status } : {},
+      opts.branchId ? { branchId: opts.branchId } : {},
+      opts.salesUserId ? { salesUserId: opts.salesUserId } : {},
+      opts.ids ? { id: { in: opts.ids } } : {},
       opts.q
         ? {
             OR: [

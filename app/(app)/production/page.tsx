@@ -8,16 +8,19 @@ import { Button } from "@/components/ui/button";
 
 export const metadata = { title: "طلبات التصنيع" };
 
-export default async function ProductionListPage() {
+export default async function ProductionListPage({ searchParams }: { searchParams: Promise<{ branch?: string; model?: string }> }) {
   const actor = await requireActor();
   assertCan(actor, "production.view");
-  const rows = await listProduction(actor);
+  const sp = await searchParams;
+  const rows = await listProduction(actor, { branchId: sp.branch || undefined, modelId: sp.model || undefined });
+  const filtered = !!(sp.branch || sp.model);
   const open = rows.filter((r) => ["NEW", "IN_PROGRESS", "READY"].includes(r.status));
   const closed = rows.filter((r) => !["NEW", "IN_PROGRESS", "READY"].includes(r.status)).reverse().slice(0, 50);
   return (
     <>
       <PageHeader
         title="طلبات التصنيع"
+        subtitle={filtered ? <Link href="/production" className="underline underline-offset-4">فيه فلتر — اعرض الكل</Link> : undefined}
         action={actor.role === "BRANCH_MANAGER" ? <Button asChild variant="primary"><Link href="/production/new">طلب تصنيع جديد</Link></Button> : undefined}
       />
       <Section title={`الشغالة (${open.length})`}>

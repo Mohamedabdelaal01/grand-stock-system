@@ -16,11 +16,16 @@ export function pieceName(u: { pieceSku: { pieceType: { nameAr: string }; varian
 }
 
 /** Search by serial / scan payload / model name. Exact scan matches first. */
-export async function searchUnits(q: string, opts: { locationId?: string; status?: string; take?: number } = {}) {
+export async function searchUnits(q: string, opts: { locationId?: string; status?: string; agedDays?: number; take?: number } = {}) {
   const raw = normalizeDigits(q).trim();
   const where: Prisma.StockUnitWhereInput = {};
   if (opts.locationId) where.locationId = opts.locationId;
   if (opts.status) where.status = opts.status as Prisma.StockUnitWhereInput["status"];
+  if (opts.agedDays) {
+    where.createdAt = { lt: new Date(Date.now() - opts.agedDays * 86_400_000) };
+    where.commitment = "FREE";
+    if (!opts.status) where.status = { in: ["IN_STOCK", "ON_DISPLAY"] };
+  }
   if (raw) {
     const p = parseScan(raw);
     where.OR = [

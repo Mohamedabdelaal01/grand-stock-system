@@ -12,16 +12,17 @@ import { UnitFinder } from "./finder";
 
 export const metadata = { title: "الوحدات" };
 
-export default async function UnitsPage({ searchParams }: { searchParams: Promise<{ q?: string; loc?: string; status?: string }> }) {
+export default async function UnitsPage({ searchParams }: { searchParams: Promise<{ q?: string; loc?: string; status?: string; aged?: string }> }) {
   const actor = await requireActor();
   assertCan(actor, "units.view");
   const sp = await searchParams;
   const locations = await prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH", "TRANSIT"] } }, orderBy: [{ type: "desc" }, { sort: "asc" }] });
-  const searching = !!(sp.q || sp.loc || sp.status);
-  const units = searching ? await searchUnits(sp.q ?? "", { locationId: sp.loc || undefined, status: sp.status || undefined, take: 100 }) : [];
+  const aged = sp.aged === "1";
+  const searching = !!(sp.q || sp.loc || sp.status || aged);
+  const units = searching ? await searchUnits(sp.q ?? "", { locationId: sp.loc || undefined, status: sp.status || undefined, agedDays: aged ? 90 : undefined, take: 100 }) : [];
   return (
     <>
-      <PageHeader title="الوحدات" subtitle="امسح ملصق قطعة أو دوّر بالسيريال أو الموديل" />
+      <PageHeader title="الوحدات" subtitle={aged ? "قطع متاحة في المخزن من أكتر من 90 يوم" : "امسح ملصق قطعة أو دوّر بالسيريال أو الموديل"} />
       <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <div>
           <UnitFinder />
@@ -40,6 +41,7 @@ export default async function UnitsPage({ searchParams }: { searchParams: Promis
               <option value="">كل الحالات</option>
               {Object.entries(STATUS_AR).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </Select>
+            {aged ? <input type="hidden" name="aged" value="1" /> : null}
             <Button type="submit">دوّر</Button>
           </form>
           {!searching ? (
