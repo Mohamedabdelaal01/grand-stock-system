@@ -15,8 +15,20 @@ function create() {
 }
 
 const g = globalThis as unknown as { __prisma?: PrismaClient };
-export const prisma: PrismaClient = g.__prisma ?? create();
-if (process.env.NODE_ENV !== "production") g.__prisma = prisma;
+
+function client(): PrismaClient {
+  if (!g.__prisma) g.__prisma = create();
+  return g.__prisma;
+}
+
+/** Lazily created so modules can be imported (and unit-tested) without a database. */
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_t, prop) {
+    const c = client() as unknown as Record<string | symbol, unknown>;
+    const v = c[prop];
+    return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(c) : v;
+  },
+});
 
 export type Tx = Prisma.TransactionClient;
 export type Db = PrismaClient | Tx;
