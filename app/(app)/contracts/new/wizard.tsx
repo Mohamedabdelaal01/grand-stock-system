@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
-import type { PreviewPiece } from "@/domain/contracts/service";
+import type { ContractRequestResult, PreviewPiece } from "@/domain/contracts/service";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Card, CardBody } from "@/components/ui/card";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { useAction } from "@/hooks/use-action";
+import { useLive } from "@/components/shell/live";
 import { createContractAction, previewContractAction } from "@/app/actions/contracts";
 import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
 import { cn } from "@/lib/utils";
@@ -35,16 +36,47 @@ export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: {
   const [lines, setLines] = useState<Line[]>([]);
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
 
-  const previewA = useAction(previewContractAction, { onSuccess: (d) => setPreview(d.pieces) });
+  const [changed, setChanged] = useState<Set<string>>(new Set());
+  const [result, setResult] = useState<ContractRequestResult | null>(null);
+
+  const previewA = useAction(previewContractAction, {
+    onSuccess: (d) => {
+      setPreview(d.pieces);
+      setChanged(new Set());
+    },
+  });
   const createA = useAction(createContractAction, {
     success: (r) =>
-      r.reservationStatus === "PENDING"
-        ? "اتبعت لمدير الفرع"
-        : r.reservationStatus === "APPROVED"
-          ? "اتسكّنت على العقد"
-          : "العقد اتسجل — مدير الفرع هيطلب التصنيع",
-    onSuccess: (r) => router.push(`/contracts/${r.contractId}?new=1`),
+      r.changes.length
+        ? ""
+        : r.reservationStatus === "PENDING"
+          ? "اتبعت لمدير الفرع"
+          : r.reservationStatus === "APPROVED"
+            ? "اتسكّنت على العقد"
+            : "العقد اتسجل — مدير الفرع هيطلب التصنيع",
+    onSuccess: (r) => {
+      if (r.changes.length) setResult(r);
+      else router.push(`/contracts/${r.contractId}?new=1`);
+    },
   });
+
+  const previewRef = useRef(preview);
+  useEffect(() => {
+    previewRef.current = preview;
+  });
+  useLiveReview(step === 2 && !!preview && !result && !createA.pending, preview, lines, (next) => {
+    const prev = new Map((previewRef.current ?? []).map((p) => [p.key, p]));
+    const moved = next.filter((p) => {
+      const o = prev.get(p.key);
+      return o && (o.willHold !== p.willHold || o.short !== p.short);
+    });
+    if (moved.length) setChanged((c) => new Set([...c, ...moved.map((p) => p.key)]));
+    setPreview(next);
+  });
+
+  if (result && preview) {
+    return <ChangeResult result={result} preview={preview} isManager={isManager} onDone={() => router.push(`/contracts/${result.contractId}?new=1`)} />;
+  }
 
   function validateStep1() {
     const e: Record<string, string> = {};
@@ -141,7 +173,16 @@ export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: {
           ) : (
             <ul className="space-y-2" aria-live="polite">
               {preview.map((p) => (
-                <li key={p.key} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
+                <li
+                  key={p.key}
+                  data-piece={p.key}
+                  className={cn("rounded-[10px] border bg-surface px-3 py-2", changed.has(p.key) ? "border-held" : "border-sand")}
+                >
+                  {changed.has(p.key) ? (
+                    <p className="mb-1 text-[14px] font-semibold text-held" role="status">
+                      اتغيّرت دلوقتي
+                    </p>
+                  ) : null}
                   <p className="font-medium">
                     {p.pieceName} — {p.modelName} {p.finishName} <span className="num">× {p.qty}</span>
                     {p.fromDisplay ? <span className="text-ink-2"> (من المعروض)</span> : null}
@@ -168,7 +209,15 @@ export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: {
             <Button
               variant="primary"
               disabled={!preview || createA.pending}
-              onClick={() => createA.run({ contractNumber, customerName, customerPhone, lines })}
+              onClick={() =>
+                createA.run({
+                  contractNumber,
+                  customerName,
+                  customerPhone,
+                  lines,
+                  snapshot: preview?.map((p) => ({ lineRef: p.key, pieceSkuId: p.pieceSkuId, expected: p.willHold })),
+                })
+              }
             >
               {createA.pending ? "بيتسجل..." : isManager ? "سجّل العقد" : "ابعت لمدير الفرع"}
             </Button>
@@ -183,6 +232,92 @@ export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: {
       <p className="mt-6 text-[15px] text-ink-2">
         لو العقد ده متسجل قبل كده باسمك، القطع الجديدة هتتضاف عليه. <Link href="/contracts" className="underline">عقودي</Link>
       </p>
+    </div>
+  );
+}
+
+/**
+ * A1: while the review step is open, re-run the read-only availability check whenever a stock
+ * or hold event arrives for one of the pieces on screen. Nothing on the form is reset.
+ */
+function useLiveReview(active: boolean, preview: PreviewPiece[] | null, lines: Line[], onFresh: (p: PreviewPiece[]) => void) {
+  const { subscribe } = useLive();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(onFresh);
+  useEffect(() => {
+    latest.current = onFresh;
+  });
+  const pieceIds = useMemo(() => new Set(preview?.map((p) => p.pieceSkuId) ?? []), [preview]);
+  const recheck = useCallback(async () => {
+    const res = await previewContractAction({ lines, requestId: crypto.randomUUID() }).catch(() => null);
+    if (res?.ok) latest.current(res.data.pieces);
+  }, [lines]);
+  useEffect(() => {
+    if (!active) return;
+    const off = subscribe((e) => {
+      if (e.type !== "stock" && e.type !== "reservation") return;
+      if (e.type === "stock" && e.ids.length && !e.ids.some((id) => pieceIds.has(id))) return;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(recheck, 400);
+    });
+    return () => {
+      off();
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [active, subscribe, pieceIds, recheck]);
+}
+
+function statusLine(held: number, short: number, isManager: boolean) {
+  const parts: string[] = [];
+  if (held) parts.push(`موجود ${held} — ${isManager ? "اتسكّن على العقد" : "اتمسك لحد موافقة مدير الفرع"}`);
+  if (short) parts.push(`ناقص ${short}`);
+  return parts.join(" · ");
+}
+
+/** A3: shown only when what was held on submit differs from the review step. Needs a tap. */
+function ChangeResult({ result, preview, isManager, onDone }: { result: ContractRequestResult; preview: PreviewPiece[]; isManager: boolean; onDone: () => void }) {
+  const names = new Map(preview.map((p) => [p.key, `${p.pieceName} — ${p.modelName} ${p.finishName}`]));
+  const byRef = new Map(result.pieces.map((p) => [p.lineRef, p]));
+  return (
+    <div className="max-w-2xl" role="alertdialog" aria-labelledby="chg-title">
+      <h2 id="chg-title" className="mb-1 text-xl">
+        {isManager ? "اتسجل، بس فيه تغيير" : "اتبعت، بس فيه تغيير"}
+      </h2>
+      <p className="mb-4 text-ink-2">
+        عقد رقم <bdi dir="ltr" className="font-mono">{result.contractNumber}</bdi> اتسجل. المخزون اتغيّر وانت بتراجع:
+      </p>
+      <ul className="mb-5 space-y-2">
+        {result.changes.map((c) => {
+          const p = byRef.get(c.lineRef);
+          return (
+            <li key={c.lineRef} className="rounded-[10px] border border-held bg-surface px-3 py-2">
+              <p className="font-medium">{names.get(c.lineRef) ?? ""}</p>
+              <p>{c.kind === "TAKEN" ? "القطعة دي اتمسكت لطلب تاني، بقت ناقصة" : "القطعة دي بقت موجودة واتمسكت"}</p>
+              {p ? <p className="text-[15px] text-ink-2">دلوقتي: {statusLine(p.held, p.short, isManager)}</p> : null}
+            </li>
+          );
+        })}
+      </ul>
+      <h3 className="mb-2 text-lg">كل القطع</h3>
+      <ul className="mb-4 space-y-2">
+        {result.pieces.map((p) => (
+          <li key={p.lineRef} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
+            <p className="font-medium">
+              {names.get(p.lineRef) ?? ""} <span className="num">× {p.qty}</span>
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {p.held ? <ToneBadge tone={isManager ? "reserved" : "held"}>موجود {p.held}</ToneBadge> : null}
+              {p.short ? <ToneBadge tone="prod">ناقص {p.short}</ToneBadge> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {result.short ? (
+        <p className="mb-4 text-ink-2">{isManager ? "الناقص هيظهر في صفحة العقد تطلب تصنيعه" : "الناقص هيظهر عند مدير الفرع يطلب تصنيعه"}</p>
+      ) : null}
+      <Button variant="primary" className="w-full sm:w-auto" onClick={onDone}>
+        تمام
+      </Button>
     </div>
   );
 }

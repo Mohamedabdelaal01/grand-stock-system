@@ -17,6 +17,19 @@ Phases from the build spec (Section 13), in order. All are done; see PROGRESS.md
 | P11 Durability | D1–D10: backup job, restore test, integrity, alerts, restore tool, RESTORE.md | done |
 | P12 Design QA | mobile + desktop screenshots of every role page, a11y fixes, docs, final grep | done |
 
+## Follow-up 01 (docs/followup-prompt-01, one commit per feature)
+
+| Feature | Scope | Status |
+|---|---|---|
+| A Change notice | live review step (SSE → read-only re-check, "اتغيّرت دلوقتي"), submit snapshot, `changes` in the response, change screen | done |
+| B Rejections at receipt | good/rejected per line with reason + photos, `production_rejections`, READY→IN_PROGRESS rework (receipt service only), notifications, factory/BM/sales history, CEO "جودة المصنع" | planned |
+| C Customer returns | `customer_returns(+items)`, CUSTOMER_RETURN movement, DELIVERED→IN_STOCK/DAMAGED (return service only), decision REPLACEMENT/NO_REPLACEMENT, "سكّن من المخزون" on the shortage card, CEO "المرتجعات", factory defect list | planned |
+| D Docs & demo | CLAUDE.md rules, README per role, plan addendum, demo seed, PROGRESS/DECISIONS | planned |
+
+Migrations stay additive: new enums/values (`ALTER TYPE … ADD VALUE`), new columns with defaults,
+new tables with the no-delete/no-truncate triggers; the PDF-only CHECK on attachments is
+replaced by a per-kind CHECK.
+
 ## Owner follow-ups (not code)
 - Create the off-site bucket and the age key pair, then set the BACKUP_* variables.
 - Railway setup per README; nothing has been created on Railway yet.

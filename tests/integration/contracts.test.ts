@@ -253,3 +253,72 @@ describe("R15 idempotency", () => {
     expect(held).toBe(1);
   });
 });
+
+describe("A: change notice between review and submit", () => {
+  it("snapshot 1 → another contract takes the unit → TAKEN, requirement short, no double booking", async () => {
+    const { variant, skus } = await makeVariant([["كومود", 1]]);
+    const [unitId] = await addUnits(skus["كومود"]!.id, "WH1", 1);
+    const lines = [{ variantId: variant.id, kind: "PIECE" as const, pieceSkuId: skus["كومود"]!.id, qty: 1 }];
+    const preview = await previewContract(prisma, sales, { lines });
+    expect(preview.pieces[0]!.willHold).toBe(1);
+    const snapshot = preview.pieces.map((p) => ({ lineRef: p.key, pieceSkuId: p.pieceSkuId, expected: p.willHold }));
+
+    // Someone else registers first and takes the only unit.
+    const other = await createContractRequest(sales2, {
+      requestId: rid(), contractNumber: `T1-${Date.now()}`, customerName: "عميل تاني", customerPhone: phone, lines,
+    });
+    expect(other.held).toBe(1);
+    expect(other.changes).toEqual([]);
+
+    const mine = await createContractRequest(sales, {
+      requestId: rid(), contractNumber: `T2-${Date.now()}`, customerName: "عميل", customerPhone: phone, lines, snapshot,
+    });
+    expect(mine.changes).toEqual([
+      { pieceSkuId: skus["كومود"]!.id, lineRef: preview.pieces[0]!.key, expected: 1, actual: 0, kind: "TAKEN" },
+    ]);
+    expect(mine.pieces[0]).toMatchObject({ qty: 1, held: 0, short: 1 });
+    const rs = await reqStatus(mine.contractId);
+    expect(rs[0]!.qtyShort).toBe(1);
+    const active = await prisma.allocation.count({ where: { unitId: unitId!, isActive: true } });
+    expect(active).toBe(1);
+    // The response never names who took it.
+    expect(JSON.stringify(mine)).not.toContain(other.contractNumber);
+  });
+
+  it("snapshot 0 → a unit is freed → BECAME_AVAILABLE, unit held", async () => {
+    const { variant, skus } = await makeVariant([["كومود", 1]]);
+    const [unitId] = await addUnits(skus["كومود"]!.id, "WH1", 1);
+    const lines = [{ variantId: variant.id, kind: "PIECE" as const, pieceSkuId: skus["كومود"]!.id, qty: 1 }];
+    const other = await createContractRequest(sales2, {
+      requestId: rid(), contractNumber: `F1-${Date.now()}`, customerName: "عميل تاني", customerPhone: phone, lines,
+    });
+    const preview = await previewContract(prisma, manager, { lines });
+    expect(preview.pieces[0]!.willHold).toBe(0);
+    const snapshot = preview.pieces.map((p) => ({ lineRef: p.key, pieceSkuId: p.pieceSkuId, expected: p.willHold }));
+
+    await cancelReservation(sales2, { requestId: rid(), reservationId: other.reservationId! });
+
+    const mine = await createContractRequest(manager, {
+      requestId: rid(), contractNumber: `F2-${Date.now()}`, customerName: "عميل", customerPhone: phone, lines, snapshot,
+    });
+    expect(mine.changes).toEqual([
+      { pieceSkuId: skus["كومود"]!.id, lineRef: preview.pieces[0]!.key, expected: 0, actual: 1, kind: "BECAME_AVAILABLE" },
+    ]);
+    expect(mine.reservationStatus).toBe("APPROVED");
+    const [u] = await unitStates([unitId!]);
+    expect(u!.commitment).toBe("RESERVED");
+  });
+
+  it("no snapshot or an unchanged snapshot reports no changes", async () => {
+    const { variant, skus } = await makeVariant([["كومود", 2]]);
+    await addUnits(skus["كومود"]!.id, "WH1", 1);
+    const lines = [{ variantId: variant.id, kind: "SET" as const, qty: 1 }];
+    const preview = await previewContract(prisma, sales, { lines });
+    const snapshot = preview.pieces.map((p) => ({ lineRef: p.key, pieceSkuId: p.pieceSkuId, expected: p.willHold }));
+    const res = await createContractRequest(sales, {
+      requestId: rid(), contractNumber: `N-${Date.now()}`, customerName: "عميل", customerPhone: phone, lines, snapshot,
+    });
+    expect(res.changes).toEqual([]);
+    expect(res.pieces[0]).toMatchObject({ qty: 2, held: 1, short: 1 });
+  });
+});

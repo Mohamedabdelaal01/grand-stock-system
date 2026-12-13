@@ -97,6 +97,42 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
   return { pieces, holdHours: settings.approvalHoldHours };
 }
 
+/** A piece whose held quantity at submit differs from what the review step showed (A3). */
+export interface ContractChange {
+  pieceSkuId: string;
+  lineRef: string;
+  expected: number;
+  actual: number;
+  kind: "TAKEN" | "BECAME_AVAILABLE";
+}
+
+/** Per-piece result of a submit: how many were held/reserved now and how many are short. */
+export interface ContractPieceResult {
+  lineRef: string;
+  pieceSkuId: string;
+  qty: number;
+  held: number;
+  short: number;
+}
+
+/** Compare what the review step showed with what was actually held (pure; unit-tested). */
+export function diffSnapshot(
+  snapshot: { lineRef: string; pieceSkuId: string; expected: number }[] | undefined,
+  pieces: ContractPieceResult[],
+): ContractChange[] {
+  if (!snapshot) return [];
+  const byRef = new Map(pieces.map((p) => [p.lineRef, p]));
+  const changes: ContractChange[] = [];
+  for (const s of snapshot) {
+    const p = byRef.get(s.lineRef);
+    if (!p || p.pieceSkuId !== s.pieceSkuId) continue;
+    const expected = Math.min(s.expected, p.qty);
+    if (p.held < expected) changes.push({ pieceSkuId: p.pieceSkuId, lineRef: p.lineRef, expected, actual: p.held, kind: "TAKEN" });
+    else if (p.held > expected) changes.push({ pieceSkuId: p.pieceSkuId, lineRef: p.lineRef, expected, actual: p.held, kind: "BECAME_AVAILABLE" });
+  }
+  return changes;
+}
+
 export interface ContractRequestResult {
   contractId: string;
   contractNumber: string;
@@ -105,6 +141,8 @@ export interface ContractRequestResult {
   held: number;
   short: number;
   addedToExisting: boolean;
+  pieces: ContractPieceResult[];
+  changes: ContractChange[];
 }
 
 /**
@@ -170,6 +208,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
     let reservationCreated = false;
     let held = 0;
     let short = 0;
+    const pieces: ContractPieceResult[] = [];
 
     const ensureReservation = async () => {
       if (reservationCreated) return;
@@ -191,7 +230,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       reservationCreated = true;
     };
 
-    for (const line of input.lines) {
+    for (const [lineIndex, line] of input.lines.entries()) {
       const v = variants.get(line.variantId);
       if (!v || !v.isActive) throw new DomainError("الموديل ده مش موجود أو موقوف", "BAD_VARIANT");
       if (line.kind === "PIECE" && !v.pieces.some((p) => p.id === line.pieceSkuId)) {
@@ -237,14 +276,17 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         }
         held += units.length;
         short += e.qty - units.length;
+        pieces.push({ lineRef: `${lineIndex}:${e.pieceSkuId}`, pieceSkuId: e.pieceSkuId, qty: e.qty, held: units.length, short: e.qty - units.length });
       }
     }
+    const changes = diffSnapshot(input.snapshot, pieces);
 
     await audit(tx, actor, "contract.request", "contract", contractId, null, {
       lines: input.lines,
       reservationId: reservationCreated ? reservationId : null,
       held,
       short,
+      changes,
     });
 
     const contractNo = input.contractNumber;
@@ -268,7 +310,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       });
     }
     await emit(tx, { type: "reservation", ids: [contractId], branchId });
-    await emit(tx, { type: "stock" });
+    await emit(tx, { type: "stock", ids: [...new Set(pieces.map((p) => p.pieceSkuId))] });
 
     return {
       contractId,
@@ -278,6 +320,8 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       held,
       short,
       addedToExisting,
+      pieces,
+      changes,
     };
   });
 }

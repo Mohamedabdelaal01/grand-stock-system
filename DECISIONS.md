@@ -59,3 +59,14 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     through the UI. `PW_CHROMIUM` lets a machine use an already-installed Chromium.
 22. **Demo data** (`SEED_DEMO=true`) is created through the domain services, not raw inserts,
     so it is consistent with every rule. Password `Demo@2026` for all demo users.
+
+## Follow-up 01
+
+23. **Live review trigger**: stock events from a contract submit carry the piece ids; events
+    without ids (other screens) re-check too. The re-check is debounced 400 ms and is the same
+    read-only preview, so it never holds anything.
+24. **Change screen wording for a branch manager**: the title is "اتسجل، بس فيه تغيير" and the
+    last line points to the contract page, because a manager registers directly instead of
+    sending to himself. Sales see the exact wording of the spec.
+25. **Snapshot scope**: one entry per contract line and piece (`lineRef = "<line>:<piece>"`), the
+    same key the review rows use. A changed count is reported only when the snapshot was sent.

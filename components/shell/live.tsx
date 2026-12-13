@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 type Listener = (e: { type: string; ids: string[] }) => void;
 const Ctx = createContext<{ subscribe: (l: Listener) => () => void; connected: boolean }>({
@@ -50,19 +50,16 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     };
   }, [router, qc]);
 
-  return (
-    <Ctx.Provider
-      value={{
-        connected,
-        subscribe: (l) => {
-          listeners.current.add(l);
-          return () => listeners.current.delete(l);
-        },
-      }}
-    >
-      {children}
-    </Ctx.Provider>
-  );
+  // Stable across renders so subscribers don't drop and re-add themselves on every refresh.
+  const subscribe = useCallback((l: Listener) => {
+    listeners.current.add(l);
+    return () => {
+      listeners.current.delete(l);
+    };
+  }, []);
+  const value = useMemo(() => ({ connected, subscribe }), [connected, subscribe]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 export function useLive() {

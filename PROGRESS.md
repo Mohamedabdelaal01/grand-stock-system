@@ -31,3 +31,16 @@
 - Owner: set up Railway per README, create the off-site
   bucket + age key, run the first restore drill.
 - The Docker image is built in CI (the build sandbox could not pull base images).
+
+## Follow-up 01
+
+### A — change notice between review and submit
+- The review step listens to SSE stock/hold events for the pieces on screen and re-runs the
+  read-only check; changed rows show "اتغيّرت دلوقتي". Typed data stays.
+- Submit sends a snapshot of "موجود" per line/piece; the server holds as before and returns
+  `pieces` and `changes` (TAKEN / BECAME_AVAILABLE). A change screen needs "تمام"; with no
+  change the old confirmation is shown. Who took a piece is never revealed.
+- Fixed: the live context handed out a new `subscribe` on every render, which dropped
+  pending listeners on each refresh; it is stable now.
+- Tests: 3 integration (TAKEN with no double booking, BECAME_AVAILABLE reserved by a branch
+  manager, no-change), E2E with three sessions.

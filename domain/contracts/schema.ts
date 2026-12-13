@@ -24,6 +24,14 @@ export const contractRequestSchema = z.object({
   customerPhone: phoneSchema,
   notes: z.string().trim().max(1000).optional().nullable(),
   lines: z.array(contractLineSchema).min(1, { message: "ضيف قطعة واحدة على الأقل" }).max(40),
+  /**
+   * What the review step showed as "موجود" for each piece of each line (lineRef = "<lineIndex>:<pieceSkuId>").
+   * The server holds stock as usual, then reports any difference (TAKEN / BECAME_AVAILABLE).
+   */
+  snapshot: z
+    .array(z.object({ lineRef: z.string().max(80), pieceSkuId: uuidSchema, expected: z.number().int().min(0).max(5000) }))
+    .max(400)
+    .optional(),
 });
 
 export type ContractRequestInput = z.input<typeof contractRequestSchema>;
