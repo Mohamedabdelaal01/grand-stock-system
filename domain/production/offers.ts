@@ -133,7 +133,7 @@ export async function acceptFreedOffer(actor: Actor, input: { requestId: string;
       bodyAr: requestCancelled
         ? "كل القطع اتسكّنت من المخزون — مش محتاج يتصنّع"
         : `قطعة اتسكّنت من المخزون بدل التصنيع — عقد ${request.contract.contractNumber}`,
-      link: `/factory/requests/${request.id}`,
+      link: `/production/${request.id}`,
     });
     await emit(tx, { type: "production", ids: [request.id] });
     await emit(tx, { type: "reservation", ids: [request.contract.id], branchId: request.branchId });

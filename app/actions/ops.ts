@@ -1,0 +1,55 @@
+"use server";
+
+import { act } from "@/lib/action";
+import { createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan, cancelTransfer } from "@/domain/transfers/service";
+import { approveCount, createCountSession, reopenOrCancelCount, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
+import { addOpeningBalance, changeCondition, markLabelsPrinted, type ConditionAction } from "@/domain/stock/service";
+
+type TransferInput = { requestId: string; fromLocationId: string; toLocationId: string; reason: "DISPLAY" | "DELIVERY" | "REBALANCE" | "RETURN"; note?: string | null; scans?: string[] };
+export async function createTransferAction(input: TransferInput) {
+  return act((a) => createTransfer(a, input));
+}
+export async function editTransferAction(input: { requestId: string; transferId: string; scan?: string; removeUnitId?: string }) {
+  return act((a) => editTransferItems(a, input));
+}
+export async function dispatchTransferAction(input: { requestId: string; transferId: string }) {
+  return act((a) => dispatchTransfer(a, input));
+}
+export async function receiveTransferScanAction(input: { requestId: string; transferId: string; scan: string }) {
+  return act((a) => receiveTransferScan(a, input));
+}
+export async function finishTransferAction(input: { requestId: string; transferId: string }) {
+  return act((a) => finishTransferReceive(a, input));
+}
+export async function cancelTransferAction(input: { requestId: string; transferId: string }) {
+  return act((a) => cancelTransfer(a, input));
+}
+
+export async function createCountAction(input: { requestId: string; locationId: string; categoryId?: string | null; assignedTo?: string | null; isBlind?: boolean }) {
+  return act((a) => createCountSession(a, input));
+}
+export async function scanCountAction(input: { requestId: string; sessionId: string; scan: string }) {
+  return act((a) => scanCount(a, input), []);
+}
+export async function undoCountAction(input: { requestId: string; entryId: string }) {
+  return act((a) => undoCountEntry(a, input), []);
+}
+export async function submitCountAction(input: { requestId: string; sessionId: string }) {
+  return act((a) => submitCount(a, input));
+}
+export async function approveCountAction(input: { requestId: string; sessionId: string; ignore?: string[] }) {
+  return act((a) => approveCount(a, input));
+}
+export async function reopenCountAction(input: { requestId: string; sessionId: string; to: "OPEN" | "CANCELLED" }) {
+  return act((a) => reopenOrCancelCount(a, input));
+}
+
+export async function openingBalanceAction(input: { requestId: string; locationId: string; rows: { pieceSkuId: string; qty: number; status?: "IN_STOCK" | "ON_DISPLAY" | "DAMAGED" }[] }) {
+  return act((a) => addOpeningBalance(a, input));
+}
+export async function conditionAction(input: { requestId: string; unitId: string; action: ConditionAction; note?: string | null }) {
+  return act((a) => changeCondition(a, input));
+}
+export async function labelsPrintedAction(input: { requestId: string; unitIds: string[] }) {
+  return act((a) => markLabelsPrinted(a, input.unitIds));
+}

@@ -1,0 +1,93 @@
+import Image from "next/image";
+import Link from "next/link";
+import { LogOut } from "lucide-react";
+import { requireUser } from "@/lib/auth/session";
+import { MORE, TABS } from "@/lib/nav";
+import { ROLE_AR, ROLE_HOME } from "@/lib/permissions";
+import { company } from "@/config/company";
+import { getBackupStatus } from "@/domain/backup/status";
+import { LiveProvider } from "@/components/shell/live";
+import { BottomTabs, SidebarLinks } from "@/components/shell/nav-links";
+import { BellLink } from "@/components/shell/bell";
+import { logoutAction } from "@/app/(auth)/actions";
+import { inboxCount } from "@/domain/queries/inbox";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const user = await requireUser();
+  const tabs = TABS[user.role];
+  const more = MORE[user.role].filter((m) => !tabs.some((t) => t.href === m.href));
+  const showBanner = user.role === "ADMIN" || user.role === "CEO";
+  const backup = showBanner ? await getBackupStatus() : null;
+  const badges: Record<string, number> = {};
+  if (user.role === "BRANCH_MANAGER" && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
+
+  return (
+    <LiveProvider>
+      <div className="min-h-dvh lg:flex">
+        <aside className="no-print hidden w-64 shrink-0 bg-side lg:flex lg:flex-col" aria-label="القائمة">
+          <div className="mx-3 mt-4 rounded-[10px] bg-cream px-4 py-3">
+            <Link href={ROLE_HOME[user.role]} aria-label="الرئيسية">
+              <Image src="/brand/grand-logo.png" alt={company.nameAr} width={104} height={32} className="h-8 w-auto" priority />
+            </Link>
+          </div>
+          <nav className="flex-1 overflow-y-auto px-3 py-4">
+            <SidebarLinks items={tabs} />
+            {more.length ? (
+              <>
+                <div className="my-3 border-t border-side-line" />
+                <SidebarLinks items={more} />
+              </>
+            ) : null}
+          </nav>
+          <div className="border-t border-side-line px-4 py-3 text-side-text">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{user.nameAr}</p>
+                <p className="truncate text-[14px] opacity-80">
+                  {ROLE_AR[user.role]}
+                  {user.locationName ? ` — ${user.locationName}` : ""}
+                </p>
+              </div>
+              <BellLink dark />
+            </div>
+            <div className="mt-2 flex gap-2 text-[14px]">
+              <Link href="/change-password" className="rounded-full px-3 py-2 hover:bg-white/10">
+                غيّر الباسورد
+              </Link>
+              <form action={logoutAction}>
+                <button type="submit" className="inline-flex items-center gap-1 rounded-full px-3 py-2 hover:bg-white/10">
+                  <LogOut className="size-4 rtl:rotate-180" aria-hidden /> خروج
+                </button>
+              </form>
+            </div>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-sand bg-cream px-3 lg:hidden">
+            <Link href={ROLE_HOME[user.role]} aria-label="الرئيسية" className="flex items-center">
+              <Image src="/brand/grand-logo.png" alt={company.nameAr} width={98} height={30} className="h-[30px] w-auto" priority />
+            </Link>
+            <div className="flex items-center">
+              <BellLink />
+              <Link href="/me" className="ms-1 rounded-full px-3 py-2 text-[15px] font-medium hover:bg-band" aria-label="حسابي">
+                {user.nameAr.split(" ")[0]}
+              </Link>
+            </div>
+          </header>
+          {backup && backup.problems.length ? (
+            <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
+              <Link href="/backups" className="underline-offset-4 hover:underline">
+                تنبيه حماية البيانات: {backup.problems.join(" — ")}
+              </Link>
+            </div>
+          ) : null}
+          <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-4 lg:px-8 lg:pb-10 lg:pt-6">
+            {children}
+          </main>
+        </div>
+      </div>
+      <BottomTabs items={tabs} badges={badges} />
+    </LiveProvider>
+  );
+}

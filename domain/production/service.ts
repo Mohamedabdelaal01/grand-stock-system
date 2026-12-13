@@ -152,7 +152,7 @@ export async function createProductionRequest(actor: Actor, raw: ProductionReque
       type: "production.new",
       titleAr: `${input.urgent ? "عاجل: " : ""}طلب تصنيع ${pr.code}`,
       bodyAr: `${variant.model.nameAr} ${variant.finish.nameAr} — ${branch?.nameAr ?? ""}${contract ? ` — عقد ${contract.contractNumber}` : input.purpose === "DISPLAY" ? " — للعرض" : " — للمخزون"}`,
-      link: `/factory/requests/${pr.id}`,
+      link: `/production/${pr.id}`,
     });
     await emit(tx, { type: "production", ids: [pr.id], branchId });
     if (contract) await emit(tx, { type: "contract", ids: [contract.id], branchId });
@@ -204,7 +204,7 @@ export async function advanceProduction(
         type: "production.ready",
         titleAr: `طلب ${pr.code} جاهز للاستلام`,
         bodyAr: label,
-        link: `/warehouse/receive/${pr.id}`,
+        link: `/production/${pr.id}`,
       });
     }
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
@@ -269,7 +269,7 @@ export async function cancelProduction(
         type: "production.cancelled",
         titleAr: `طلب ${pr.code} اتلغى من الفرع`,
         bodyAr: reason,
-        link: `/factory/requests/${pr.id}`,
+        link: `/production/${pr.id}`,
       });
     } else {
       await notifyRequester(tx, pr, `المصنع لغى طلب ${pr.code}`, reason);
@@ -321,7 +321,7 @@ export async function onContractCancelled(tx: Tx, actor: Actor, contract: Contra
       type: "production.contract_cancelled",
       titleAr: pr.status === "NEW" ? `طلب ${pr.code} اتلغى` : `طلب ${pr.code} بقى للمخزون`,
       bodyAr: `عقد ${contract.contractNumber} اتلغى${pr.status === "NEW" ? "" : " — كمّل التصنيع والقطع هتدخل المخزن متاحة"}`,
-      link: `/factory/requests/${pr.id}`,
+      link: `/production/${pr.id}`,
     });
     await emit(tx, { type: "production", ids: [pr.id] });
   }

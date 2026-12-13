@@ -1,0 +1,27 @@
+"use server";
+
+import { act } from "@/lib/action";
+import {
+  advanceProduction,
+  cancelProduction,
+  createProductionRequest,
+  receiveProduction,
+  setFactoryInfo,
+  type ProductionRequestInput,
+} from "@/domain/production/service";
+
+export async function createProductionAction(input: ProductionRequestInput) {
+  return act((a) => createProductionRequest(a, input));
+}
+export async function advanceProductionAction(input: { requestId: string; productionRequestId: string; to: "IN_PROGRESS" | "READY" }) {
+  return act((a) => advanceProduction(a, input));
+}
+export async function factoryInfoAction(input: { requestId: string; productionRequestId: string; expectedReadyDate?: string | null; factoryNote?: string | null }) {
+  return act((a) => setFactoryInfo(a, input));
+}
+export async function cancelProductionAction(input: { requestId: string; productionRequestId: string; reason: string }) {
+  return act((a) => cancelProduction(a, input));
+}
+export async function receiveProductionAction(input: { requestId: string; productionRequestId: string; warehouseId: string; lines: { lineId: string; qty: number }[] }) {
+  return act((a) => receiveProduction(a, input));
+}
