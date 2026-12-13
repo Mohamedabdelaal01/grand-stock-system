@@ -6,6 +6,7 @@ import { MORE, TABS } from "@/lib/nav";
 import { ROLE_AR, ROLE_HOME } from "@/lib/permissions";
 import { company } from "@/config/company";
 import { getBackupStatus } from "@/domain/backup/status";
+import { domainStatus } from "@/domain/site/status";
 import { LiveProvider } from "@/components/shell/live";
 import { BottomTabs, SidebarLinks } from "@/components/shell/nav-links";
 import { BellLink } from "@/components/shell/bell";
@@ -18,6 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const more = MORE[user.role].filter((m) => !tabs.some((t) => t.href === m.href));
   const showBanner = user.role === "ADMIN" || user.role === "CEO";
   const backup = showBanner ? await getBackupStatus() : null;
+  const domain = showBanner ? await domainStatus() : null;
   const badges: Record<string, number> = {};
   if (user.role === "BRANCH_MANAGER" && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
 
@@ -79,6 +81,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
               <Link href="/backups" className="underline-offset-4 hover:underline">
                 تنبيه حماية البيانات: {backup.problems.join(" — ")}
+              </Link>
+            </div>
+          ) : null}
+          {domain && domain.problems.length ? (
+            <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
+              <Link href="/admin/settings" className="underline-offset-4 hover:underline">
+                تنبيه الدومين: {domain.problems.join(" — ")}
               </Link>
             </div>
           ) : null}

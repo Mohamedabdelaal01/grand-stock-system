@@ -20,7 +20,8 @@
     "job:housekeeping": "tsx jobs/housekeeping.ts",
     "job:backup": "tsx jobs/backup.ts",
     "restore": "tsx scripts/restore.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "domain:check": "tsx scripts/domain-check.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

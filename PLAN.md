@@ -33,3 +33,12 @@ replaced by a per-kind CHECK.
 ## Owner follow-ups (not code)
 - Create the off-site bucket and the age key pair, then set the BACKUP_* variables.
 - Railway setup per README; nothing has been created on Railway yet.
+
+## Follow-up 02 (docs/followup-prompt-02: domain first, then WhatsApp)
+
+| Phase | Scope | Status |
+|---|---|---|
+| A Production domain | `stock.grandfurnitureeg.com`: APP_URL-only URL builder, Railway-host 308 redirect behind `DOMAIN_REDIRECT_ENABLED`, host-only session cookie, domain-free QR labels (old URL labels still scan), `pnpm domain:check` + build id in health, admin "الدومين" card, banner, daily check | done |
+| B Notification service | one `notify(event)` in /domain/notifications, no behaviour change | planned |
+| C WhatsApp | schema, templates + linter, outbox in notify, worker (quiet hours, coalescing, retries, budget, daily summary), webhook, screens, log driver | planned |
+| D Docs & demo | README chapters, CLAUDE.md rules, demo deliveries, PROGRESS/DECISIONS | planned |

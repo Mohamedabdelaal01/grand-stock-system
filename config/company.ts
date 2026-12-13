@@ -38,3 +38,12 @@ export const settings = {
 } as const;
 
 export type Settings = typeof settings;
+
+/**
+ * Follow-up 02, Section 0. Defaults; the matching environment variables override them
+ * (see .env.example). The production domain is a subdomain of the company website, which is a
+ * live Shopify store: only this one subdomain is ever pointed at the system.
+ */
+export const deployment = {
+  productionDomain: "stock.grandfurnitureeg.com",
+} as const;

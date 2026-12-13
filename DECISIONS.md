@@ -98,3 +98,20 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
 36. **Every rejection sends the request back to the factory** (the request can't be complete
     while a rejected piece is missing). The demo therefore shows one request still being remade
     and one that was remade and received, rather than a rejection that leaves the request READY.
+
+## Follow-up 02
+
+37. **Production stays free of demo data**: `SEED_DEMO=false` on Railway, because no-delete
+    triggers would keep demo rows forever. Trying the system with demo data needs a separate
+    environment.
+38. **Railway layout**: Amsterdam region (closest to Cairo among Railway's regions) for the
+    database, the services and the bucket; the web service listens on a fixed `PORT=3000` so the
+    public domains' target port matches the Dockerfile.
+39. **domain:check "same deployment"** compares the build in `/api/health` (the deployed commit)
+    with the web service's own health via `DOMAIN_CHECK_ORIGIN_URL` when set, else with the
+    checker's own commit; when neither is known the build comparison is skipped and only "this is
+    grand-stock" is checked.
+40. **The last domain check is stored in `app_settings` (key `domain_check`)**; it is status, not
+    a business row, and the settings reader ignores unknown keys.
+41. **The redirect is a 308 for every method** and skips `/api/health*` (Railway's healthcheck
+    hits the internal address) and `/api/webhooks/*` (Meta must reach the exact callback URL).

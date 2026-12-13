@@ -2,7 +2,7 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import { requireActor } from "@/lib/auth/session";
 import { assertCan } from "@/lib/permissions";
-import { env } from "@/lib/env";
+import { qrPayload } from "@/domain/stock/qr";
 import { labelQueue, unitsForLabels, type UnitRow } from "@/domain/queries/units";
 import { company } from "@/config/company";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,8 @@ export const metadata = { title: "طباعة ملصقات" };
 
 const PER_SHEET = 24; // A4, 3 × 8
 
-async function qrSvg(url: string) {
-  return QRCode.toString(url, { type: "svg", margin: 0, errorCorrectionLevel: "M" });
+async function qrSvg(payload: string) {
+  return QRCode.toString(payload, { type: "svg", margin: 0, errorCorrectionLevel: "M" });
 }
 
 export default async function LabelsPage({ searchParams }: { searchParams: Promise<{ units?: string; queue?: string; skip?: string }> }) {
@@ -24,7 +24,6 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
   const fromQueue = sp.queue === "1";
   const units: UnitRow[] = fromQueue ? await labelQueue(480) : await unitsForLabels(ids);
   const skip = Math.min(Math.max(Number(sp.skip ?? 0) || 0, 0), PER_SHEET - 1);
-  const base = env().APP_URL.replace(/\/$/, "");
 
   if (!units.length) {
     const queued = fromQueue ? [] : await labelQueue(480);
@@ -47,7 +46,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
   const cells: (UnitRow | null)[] = [...Array<null>(skip).fill(null), ...units];
   const sheets: (UnitRow | null)[][] = [];
   for (let i = 0; i < cells.length; i += PER_SHEET) sheets.push(cells.slice(i, i + PER_SHEET));
-  const svgs = new Map(await Promise.all(units.map(async (u) => [u.id, await qrSvg(`${base}/u/${u.qrToken}`)] as const)));
+  const svgs = new Map(await Promise.all(units.map(async (u) => [u.id, await qrSvg(qrPayload(u.serial, u.qrToken))] as const)));
 
   return (
     <>

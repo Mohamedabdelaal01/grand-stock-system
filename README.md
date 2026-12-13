@@ -135,7 +135,7 @@
    - **Deploy ← Pre-deploy Command**: `pnpm db:deploy`
    - **Deploy ← Healthcheck Path**: `/api/health`
    - **Deploy ← Restart Policy**: `On Failure`
-   - **Networking ← Generate Domain** (أو اربط دومين الشركة)، وحط العنوان في `APP_URL`.
+   - **Networking ← Generate Domain**، وحط العنوان في `APP_URL` لحد ما دومين الشركة يشتغل (فصل "دومين السيستم").
 3. **Variables**: حط الجدول اللي تحت.
 
 ### 4) خدمتين Cron من نفس الريبو
@@ -152,7 +152,9 @@
 |---|---|
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
 | `SESSION_SECRET` | 48 حرف عشوائي (`openssl rand -base64 48`) |
-| `APP_URL` | عنوان الموقع، مثلاً `https://stock.grandfurnitureeg.com` |
+| `APP_URL` | عنوان الموقع: عنوان Railway في الأول، وبعدين `https://stock.grandfurnitureeg.com` |
+| `PRODUCTION_DOMAIN` | `stock.grandfurnitureeg.com` (الافتراضي) |
+| `DOMAIN_REDIRECT_ENABLED` | `false`، وبعد ما `pnpm domain:check` ينجح `true` |
 | `TZ` | `Africa/Cairo` |
 | `NODE_ENV` | `production` |
 | `ADMIN_NAME` / `ADMIN_PHONE` / `ADMIN_PASSWORD` | بيانات أول أدمن (بتُستخدم مرة واحدة) |
@@ -172,6 +174,42 @@
 path-style زوّد `S3_FORCE_PATH_STYLE=true`. باقي المتغيرات الاختيارية موجودة في
 [`.env.example`](.env.example). لو متغير مهم ناقص، الموقع بيقف أول ما يشتغل ويكتب في الـ Logs
 سطر بالعربي والإنجليزي بالمتغير الناقص.
+
+---
+
+## دومين السيستم
+
+السيستم بيشتغل على `https://stock.grandfurnitureeg.com`. عنوان Railway (`….up.railway.app`) بيفضل
+موجود كاحتياطي، وبعد ما الدومين يشتغل بيحوّل لوحده على الدومين.
+
+> **مهم:** `grandfurnitureeg.com` هو متجر Shopify الشغال. بنضيف سجلين **للـ subdomain بس**
+> (`stock`). ما تلمسش سجل الـ `@` ولا `www` ولا سجلات الإيميل ولا أي حاجة تانية، وما تلمسش
+> المتجر ولا الثيم.
+
+1. **Railway ← خدمة web ← Settings ← Networking ← Custom Domain** واكتب
+   `stock.grandfurnitureeg.com` (معمولة بالفعل في مشروع grand-stock). Railway بيطلّع سجلين: CNAME
+   و TXT، والاتنين لازم يتضافوا.
+2. ضيف السجلين في المكان اللي بيدير الـ DNS بتاع الدومين:
+   - **لو Shopify**: Shopify admin ← Settings ← Domains ← الدومين ← Domain settings ← Edit DNS
+     settings ← Add custom record:
+     - CNAME: الاسم `stock` بس، ويشاور على الـ target اللي Railway كاتبه.
+     - TXT: الاسم والقيمة زي ما هما في Railway بالظبط.
+   - **لو عند شركة الدومين أو Cloudflare**: نفس السجلين هناك. في Cloudflare خلّي الـ CNAME
+     "DNS only" (السحابة رمادي) لحد ما Railway يأكّد.
+   - ما تغيّرش أي حاجة تانية.
+3. استنى لحد ما Railway يكتب إن الدومين اتأكد وطلعله شهادة (من دقايق لحد 24 ساعة).
+4. غيّر `APP_URL` لـ `https://stock.grandfurnitureeg.com` (في Shared Variables، فبيتطبق على الخدمات
+   كلها)، والخدمات هتعيد التشغيل. بعدها شغّل `pnpm domain:check` (Railway ← web ← … ← Shell)
+   أو دوس **"افحص دلوقتي"** في الإدارة ← الإعدادات ← كارت "الدومين". لما ينجح، حط
+   `DOMAIN_REDIRECT_ENABLED=true`.
+
+بعد التحويل كل الناس هتدخل مرة واحدة تاني (الكوكي مربوطة بالعنوان بالظبط، ومش بتتبعت للمتجر
+أبداً). ملصقات الـ QR مش فيها أي عنوان (`GRAND:U-000123:…`)، فالملصقات اللي اتلزقت على القطع
+بتفضل شغالة مهما الدومين اتغير، والقديمة اللي فيها لينك بتتقري برضه.
+
+`pnpm domain:check` بيفحص: سجل الـ CNAME موجود، الموقع بيفتح بـ https والشهادة سليمة، والدومين
+بيفتح نفس النسخة الشغالة من السيستم. خدمة housekeeping بتعمله مرة في اليوم، ولو فشل أو
+`APP_URL` لسه عنوان Railway بيظهر شريط أحمر لمدير الشركة والأدمن.
 
 ---
 

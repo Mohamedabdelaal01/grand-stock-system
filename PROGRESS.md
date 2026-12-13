@@ -99,3 +99,34 @@
   delivered again (factory defect), AIN taken back without a replacement (good piece).
 - Final grep clean. typecheck, lint, migration lint, 658 unit+integration tests (domain coverage
   87% statements / 93% lines), build and 7 E2E all green.
+
+## Follow-up 02
+
+### Deploy (2026-12-13)
+- Railway project "grand-stock": Postgres 18 in Amsterdam with daily/weekly/monthly backups and
+  point-in-time recovery, bucket "files", web service (pre-deploy `pnpm db:deploy`, healthcheck
+  `/api/health`, port 3000), housekeeping and backup crons, all built from `main`.
+- Dockerfile fixes for Railway: no BuildKit cache mount (Railway wants service-scoped ids), pnpm
+  prepared at build time, dependencies installed on the runtime OS layer so Prisma ships the
+  OpenSSL 3 schema engine.
+- Custom domain `stock.grandfurnitureeg.com` added on Railway; waiting for the owner's CNAME +
+  TXT records. `SEED_DEMO=false` in production.
+
+### A — production domain
+- `domain/site/urls.ts`: every absolute URL comes from APP_URL; `productionDomain()` from
+  PRODUCTION_DOMAIN or config/company.ts.
+- `proxy.ts` (Next 16's middleware): 308 from `*.up.railway.app` to APP_URL when
+  `DOMAIN_REDIRECT_ENABLED=true`, except `/api/health*` and `/api/webhooks/*`, and never while
+  APP_URL is itself a Railway address.
+- Session cookie options in one place, host-only (no Domain); unit test on the Set-Cookie header
+  and an E2E check on the real login response.
+- QR labels now encode `GRAND:U-000123:<token>` (no URL). The scanner still reads the old URL
+  labels. Health returns `app` and `build`.
+- `pnpm domain:check`: CNAME, HTTPS with normal TLS checks, same app + same build; Arabic and
+  English line per step, non-zero exit on failure, result saved for the admin "الدومين" card
+  ("افحص دلوقتي" button, audited). Housekeeping runs it once a day once APP_URL is the domain.
+  The red banner (CEO/admin) shows while APP_URL is a Railway address in production or the last
+  check failed.
+- README chapter "دومين السيستم" with the owner's DNS steps (only the `stock` subdomain).
+- Tests: 19 unit (URL builder, redirect, cookie, QR formats, domain:check success + each failure,
+  banner), 1 E2E.
