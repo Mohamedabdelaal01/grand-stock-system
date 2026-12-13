@@ -59,7 +59,7 @@ export function BottomTabs({ items, badges }: { items: NavItem[]; badges?: Recor
                 <span className="relative">
                   <NavIcon name={it.icon} className="size-6" />
                   {badge > 0 ? (
-                    <span className="absolute -end-2.5 -top-1.5 min-w-5 rounded-full bg-brand px-1 text-center text-[12px] font-bold leading-5 text-ink num">
+                    <span className="absolute -end-2.5 -top-1.5 min-w-5 rounded-full bg-brand ring-2 ring-surface px-1 text-center text-[12px] font-bold leading-5 text-ink num">
                       {badge > 99 ? "99+" : badge}
                     </span>
                   ) : null}
