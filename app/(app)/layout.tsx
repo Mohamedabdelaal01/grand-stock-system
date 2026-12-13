@@ -27,7 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <aside className="no-print hidden w-64 shrink-0 bg-side lg:flex lg:flex-col" aria-label="القائمة">
           <div className="mx-3 mt-4 rounded-[10px] bg-cream px-4 py-3">
             <Link href={ROLE_HOME[user.role]} aria-label="الرئيسية">
-              <Image src="/brand/grand-logo.png" alt={company.nameAr} width={104} height={32} className="h-8 w-auto" priority />
+              <Image src={company.logoPath} alt={company.nameAr} width={104} height={32} className="h-8 w-auto" priority />
             </Link>
           </div>
           <nav className="flex-1 overflow-y-auto px-3 py-4">
@@ -66,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-sand bg-cream px-3 lg:hidden">
             <Link href={ROLE_HOME[user.role]} aria-label="الرئيسية" className="flex items-center">
-              <Image src="/brand/grand-logo.png" alt={company.nameAr} width={98} height={30} className="h-[30px] w-auto" priority />
+              <Image src={company.logoPath} alt={company.nameAr} width={98} height={30} className="h-[30px] w-auto" priority />
             </Link>
             <div className="flex items-center">
               <BellLink />

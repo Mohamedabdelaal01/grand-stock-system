@@ -5,6 +5,7 @@ import { checkLogin, changePassword } from "@/lib/auth/login";
 import { clientIp, createSession, destroySession, getSessionUser } from "@/lib/auth/session";
 import { ROLE_HOME } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
+import { safeNext } from "@/lib/auth/next";
 
 export type FormState = { error?: string } | null;
 
@@ -17,7 +18,7 @@ export async function loginAction(_prev: FormState, form: FormData): Promise<For
   await createSession(res.userId);
   if (res.mustChangePassword) redirect("/change-password");
   const u = await prisma.user.findUniqueOrThrow({ where: { id: res.userId } });
-  redirect(ROLE_HOME[u.role]);
+  redirect(safeNext(String(form.get("next") ?? "")) ?? ROLE_HOME[u.role]);
 }
 
 export async function changePasswordAction(_prev: FormState, form: FormData): Promise<FormState> {

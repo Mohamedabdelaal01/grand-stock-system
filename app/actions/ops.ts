@@ -53,3 +53,15 @@ export async function conditionAction(input: { requestId: string; unitId: string
 export async function labelsPrintedAction(input: { requestId: string; unitIds: string[] }) {
   return act((a) => markLabelsPrinted(a, input.unitIds));
 }
+
+export async function lookupUnitAction(input: { requestId: string; scan: string }) {
+  return act(async () => {
+    const { findUnitByScan } = await import("@/domain/queries/units");
+    const u = await findUnitByScan(input.scan);
+    if (!u) {
+      const { DomainError } = await import("@/domain/core/errors");
+      throw new DomainError("الكود ده مش متسجل عندنا");
+    }
+    return { id: u.id };
+  }, []);
+}

@@ -6,7 +6,8 @@ export const company = {
   nameAr: "جراند للأثاث",
   nameEn: "Grand Furniture",
   website: "https://grandfurnitureeg.com",
-  logoUrl: "https://grandfurnitureeg.com/cdn/shop/files/grand-logo.png",
+  /** Official logo, served locally (source: the owner's upload of the site logo). */
+  logoPath: "/brand/grand-logo.png",
   branches: [
     { code: "FSL", name: "فرع فيصل" },
     { code: "NSR", name: "فرع مدينة نصر" },

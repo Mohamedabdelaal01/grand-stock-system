@@ -81,9 +81,9 @@ export async function getActor(): Promise<Actor | null> {
 }
 
 /** For pages: redirect to login (or to the forced password change). */
-export async function requireUser(): Promise<SessionUser> {
+export async function requireUser(next?: string): Promise<SessionUser> {
   const u = await getSessionUser();
-  if (!u) redirect("/login");
+  if (!u) redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
   if (u.mustChangePassword) redirect("/change-password");
   return u;
 }

@@ -5,10 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { loginAction, type FormState } from "../actions";
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(loginAction, null);
   return (
     <form action={action} noValidate>
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       <Field label="رقم الموبايل أو اسم المستخدم" htmlFor="login">
         <Input id="login" name="login" autoComplete="username" inputMode="text" dir="ltr" required className="text-start" />
       </Field>
