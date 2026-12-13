@@ -1,0 +1,116 @@
+import { prisma, type Prisma } from "@/lib/db";
+import type { Actor } from "@/domain/core/actor";
+import { ForbiddenError, NotFoundError } from "@/domain/core/errors";
+import { can } from "@/lib/permissions";
+import { unitInclude, pieceName } from "./units";
+
+/** Transfers visible to the actor: warehouse/CEO see all; a branch manager sees his branch's. */
+function scopeTransfers(actor: Actor): Prisma.TransferWhereInput {
+  if (actor.role === "BRANCH_MANAGER") return { OR: [{ toLocationId: actor.locationId ?? "-" }, { fromLocationId: actor.locationId ?? "-" }] };
+  if (can(actor, "transfer.view")) return {};
+  throw new ForbiddenError();
+}
+
+export async function listTransfers(actor: Actor, opts: { status?: string } = {}) {
+  const where: Prisma.TransferWhereInput = { AND: [scopeTransfers(actor), opts.status ? { status: opts.status as Prisma.TransferWhereInput["status"] } : {}] };
+  const rows = await prisma.transfer.findMany({
+    where,
+    include: { fromLocation: true, toLocation: true, _count: { select: { items: { where: { removed: false } } } } },
+    orderBy: [{ updatedAt: "desc" }],
+    take: 200,
+  });
+  return rows;
+}
+
+export async function getTransfer(actor: Actor, id: string) {
+  const t = await prisma.transfer.findFirst({
+    where: { AND: [{ id }, scopeTransfers(actor)] },
+    include: {
+      fromLocation: true,
+      toLocation: true,
+      productionRequest: { select: { id: true, code: true } },
+      items: { where: { removed: false }, include: { unit: { include: unitInclude } } },
+    },
+  });
+  if (!t) throw new NotFoundError("التحويل مش موجود أو مش من صلاحيتك");
+  const users = await prisma.user.findMany({
+    where: { id: { in: [t.createdBy, t.receivedBy].filter((x): x is string => !!x) } },
+    select: { id: true, nameAr: true },
+  });
+  return {
+    ...t,
+    createdByName: users.find((u) => u.id === t.createdBy)?.nameAr ?? "",
+    receivedByName: users.find((u) => u.id === t.receivedBy)?.nameAr ?? "",
+    rows: t.items
+      .map((i) => ({ id: i.unit.id, serial: i.unit.serial, name: pieceName(i.unit), received: i.received, missing: i.missing, status: i.unit.status, commitment: i.unit.commitment }))
+      .sort((a, b) => a.serial.localeCompare(b.serial)),
+  };
+}
+
+export async function listCounts(actor: Actor) {
+  const where: Prisma.CountSessionWhereInput =
+    actor.role === "COUNTER" ? { assignedTo: actor.id, status: { in: ["OPEN", "SUBMITTED"] } } : actor.role === "CEO" ? { status: { in: ["SUBMITTED", "APPROVED"] } } : {};
+  return prisma.countSession.findMany({
+    where,
+    include: { location: true, _count: { select: { entries: { where: { voided: false } }, variances: { where: { resolution: null } } } } },
+    orderBy: [{ updatedAt: "desc" }],
+    take: 100,
+  });
+}
+
+export async function getCount(actor: Actor, id: string) {
+  const s = await prisma.countSession.findUnique({
+    where: { id },
+    include: {
+      location: true,
+      entries: { where: { voided: false }, orderBy: { createdAt: "desc" }, take: 5, include: { unit: { include: unitInclude } } },
+      variances: { include: { unit: { include: unitInclude } }, orderBy: { kind: "asc" } },
+      _count: { select: { entries: { where: { voided: false } } } },
+    },
+  });
+  if (!s) throw new NotFoundError("جلسة الجرد مش موجودة");
+  if (actor.role === "COUNTER" && s.assignedTo !== actor.id) throw new ForbiddenError("الجلسة دي مش متعيّنة ليك");
+  if (!["COUNTER", "WAREHOUSE_MANAGER", "CEO", "ADMIN"].includes(actor.role)) throw new ForbiddenError();
+  const users = await prisma.user.findMany({
+    where: { id: { in: [s.createdBy, s.assignedTo, s.approvedBy].filter((x): x is string => !!x) } },
+    select: { id: true, nameAr: true },
+  });
+  const category = s.scope === "CATEGORY" && s.scopeRef ? await prisma.category.findUnique({ where: { id: s.scopeRef } }) : null;
+  return {
+    ...s,
+    categoryName: category?.nameAr ?? null,
+    userName: (uid: string | null) => users.find((u) => u.id === uid)?.nameAr ?? "",
+  };
+}
+
+/** Warehouse manager home feed (W5–W9, R12). */
+export async function warehouseFeed() {
+  const [ready, dispatched, drafts, toApprove, labels, toDeliver, damaged] = await Promise.all([
+    prisma.productionRequest.findMany({
+      where: { status: "READY" },
+      include: { branch: true, variant: { include: { model: true, finish: true } }, contract: { select: { contractNumber: true } } },
+      orderBy: [{ priority: "desc" }, { readyAt: "asc" }],
+      take: 50,
+    }),
+    prisma.transfer.findMany({
+      where: { status: "DISPATCHED", toLocation: { type: "WAREHOUSE" } },
+      include: { fromLocation: true, _count: { select: { items: { where: { removed: false } } } } },
+      take: 50,
+    }),
+    prisma.transfer.findMany({
+      where: { status: "DRAFT" },
+      include: { fromLocation: true, toLocation: true, _count: { select: { items: { where: { removed: false } } } } },
+      orderBy: { createdAt: "asc" },
+      take: 50,
+    }),
+    prisma.countSession.findMany({ where: { status: "SUBMITTED" }, include: { location: true }, take: 20 }),
+    prisma.labelQueue.count({ where: { printedAt: null } }),
+    prisma.allocation.groupBy({
+      by: ["reservationId"],
+      where: { isActive: true, reservation: { status: "APPROVED", contract: { status: "OPEN" } }, unit: { status: { in: ["IN_STOCK", "ON_DISPLAY"] }, location: { type: "WAREHOUSE" } } },
+      _count: { _all: true },
+    }),
+    prisma.stockUnit.count({ where: { status: "DAMAGED", location: { type: "WAREHOUSE" } } }),
+  ]);
+  return { ready, dispatched, drafts, toApprove, labels, deliverReservations: toDeliver.length, deliverUnits: toDeliver.reduce((s, r) => s + r._count._all, 0), damaged };
+}

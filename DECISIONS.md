@@ -1,0 +1,100 @@
+# Decisions
+
+Defaults and judgment calls made while building, so nobody has to rediscover them.
+
+## Business defaults
+1. **Locations.** 6 branches as on the website (FSL فيصل, NSR مدينة نصر, MAD زهراء المعادي,
+   HLW حلوان, AIN عين شمس, ALX رشدي - الإسكندرية), one warehouse **WH1 "المخزن الرئيسي"**, one
+   factory **FAC "المصنع"**, plus a virtual **TRN "في الطريق"** for units in transit. The owner
+   confirmed 1 warehouse + 1 factory + 6 branches (one manager each, sales under him) and kept
+   the default names (editable any time in الإدارة ← الفروع والمخازن, or `config/company.ts`).
+2. **Settings** (config/company.ts, overridable in الإدارة ← الإعدادات): hold 24h, aging alert
+   30 days, display units reservable, contract numbers unique per branch, count approval
+   threshold 3, PDF max 15 MB, Latin digits, Africa/Cairo. `digits` stays config-only: the UI
+   always shows Latin digits and accepts Arabic-Indic input everywhere.
+3. **Contract numbers** are unique per branch (CONTRACT_NUMBER_SCOPE=branch). The same
+   salesperson re-entering an OPEN contract number adds lines to it; anyone else gets an error.
+4. **Delivered units keep commitment RESERVED** with status DELIVERED, so the contract and the
+   unit history keep pointing at each other.
+5. **Freed-stock offers (R8)** are made only for IN_STOCK units, not display pieces, so a
+   showroom is never emptied by an automatic offer.
+6. **Transfers** keep removed items as rows with a `removed` flag (no deletes).
+7. **A transfer closes itself** when the last unit is scanned in; "قفل الاستلام" closes it
+   early and marks the rest missing.
+8. **Production detail `/production/[id]`** is one page for every role; what you can do on it
+   depends on your role. After a full receipt the page keeps a "اطبع الملصقات" button for the
+   received units.
+9. **Dashboard** is CEO/ADMIN only (enforced in the query, not just the page). Reports are
+   offered per role and scoped to the user's branch/area.
+
+## Technical
+10. **Next.js 16 with `cacheComponents` off.** Pages are dynamic and per user; freshness comes
+    from SSE + `router.refresh()` (debounced) instead of a cache layer.
+11. **Realtime**: Postgres LISTEN/NOTIFY → one SSE stream per tab → refresh. 20 s polling
+    fallback when the stream is down.
+12. **Idempotency**: an `idempotency_keys` table keyed by the client's `requestId` (uuid per
+    form mount / per scan). Kept 30 days.
+13. **Forms** use controlled React state + zod on the server (react-hook-form was dropped as
+    unused weight). shadcn-style components are hand-written in `components/ui` for RTL.
+14. **Logo** comes from the owner's uploaded file, converted and served locally from
+    `/public/brand/grand-logo.png` (`company.logoPath`), so the app never depends on the
+    website being up.
+15. **Labels page** lives outside the app shell (`/labels`) so it prints clean A4 sheets
+    (3 × 8, QR SVG, "start after N used labels").
+16. **Manual backup** ("خد نسخة احتياطية دلوقتي") runs in the web process, fire-and-forget,
+    refusing to start if another DB backup started within 30 minutes.
+17. **Backups pick pg_dump/pg_restore matching the server's major version**; the image ships
+    clients 16, 17 and 18 side by side (`PG_BIN_DIR` overrides). A newer client can emit
+    settings an older server rejects.
+18. **One Docker image** for web, both crons and the pre-deploy step; it keeps full
+    `node_modules` and sources so tsx jobs, migrations and the restore tool run inside it.
+    No railway.json: the dashboard settings are documented in README.
+19. **The restore test runs Sundays** (Cairo time) or always with `BACKUP_RESTORE_TEST=always`;
+    PRE_DEPLOY backups skip PDFs, pruning and the integrity check to keep deploys fast.
+20. **Primary bucket URL style**: virtual-hosted by default; `S3_FORCE_PATH_STYLE=true` for
+    older Railway buckets. The off-site client uses path style whenever an endpoint is set
+    (R2, B2, MinIO).
+21. **E2E** runs against the production build on a Pixel 7 viewport with a fresh `grand_e2e`
+    database and the demo data; tests read the DB only to pick data, every change goes
+    through the UI. `PW_CHROMIUM` lets a machine use an already-installed Chromium.
+22. **Demo data** (`SEED_DEMO=true`) is created through the domain services, not raw inserts,
+    so it is consistent with every rule. Password `Demo@2026` for all demo users.
+
+## Follow-up 01
+
+23. **Live review trigger**: stock events from a contract submit carry the piece ids; events
+    without ids (other screens) re-check too. The re-check is debounced 400 ms and is the same
+    read-only preview, so it never holds anything.
+24. **Change screen wording for a branch manager**: the title is "اتسجل، بس فيه تغيير" and the
+    last line points to the contract page, because a manager registers directly instead of
+    sending to themselves. Sales see the exact wording of the spec.
+25. **Snapshot scope**: one entry per contract line and piece (`lineRef = "<line>:<piece>"`), the
+    same key the review rows use. A changed count is reported only when the snapshot was sent.
+26. **Rework clears `ready_at`** so the factory's "ready" time measures the last round; the
+    first start time is kept. `rework_count` counts receipts that rejected something.
+27. **Rejection reasons are an enum** (`RejectionReason`) with Arabic labels in
+    `domain/production/labels.ts`; "سبب تاني" needs a note of at least 3 letters (form, service
+    and a DB CHECK).
+28. **Photos are uploaded first, then linked** in the same transaction as the rejection/return,
+    like request PDFs. Unlinked photos are visible only to their uploader and are removed by the
+    housekeeping job after a day, as unlinked PDFs already are.
+29. **"جودة المصنع"** is visible to the CEO, admin and the factory manager (it has no customer
+    data); the month is the Cairo calendar month.
+30. **Where a returned piece lands**: a branch manager receives it at their own branch, the
+    warehouse at its own warehouse (or the first active one). Moving it later is a normal transfer.
+31. **`qty_required` may be 0** (CHECK relaxed from ≥ 1 to ≥ 0) so "من غير بديل" keeps the line
+    and its history instead of deleting it; the contract counts as delivered when every line has
+    delivered ≥ required.
+32. **Replacement reopens the contract** through `assertReopenForReplacement` in
+    `domain/contracts/state.ts` (DELIVERED or OPEN only); the requirement's `qty_delivered` drops
+    by one and the usual shortage flow (production or "سكّن من المخزون") takes over.
+33. **The factory sees only factory-defect returns** (`MANUFACTURING_DEFECT` items), never the
+    contract, customer or branch; photos of those items are downloadable by the factory.
+34. **"سكّن من المخزون"** uses the same allocator as contracts (warehouse first, then the
+    contract's branch, then other branches; display only when ticked and allowed) and creates an
+    approved MANAGER_DIRECT reservation, so the warehouse sees it in "التسليم" right away.
+35. **A decision note is required** for both choices (min 3 letters, form + service + DB CHECK),
+    so the CEO can read why a piece was or was not replaced.
+36. **Every rejection sends the request back to the factory** (the request can't be complete
+    while a rejected piece is missing). The demo therefore shows one request still being remade
+    and one that was remade and received, rather than a rejection that leaves the request READY.

@@ -1,0 +1,201 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { requireActor } from "@/lib/auth/session";
+import { ceoDashboard } from "@/domain/queries/dashboard";
+import { qualitySummary } from "@/domain/queries/quality";
+import { returnsSummary } from "@/domain/queries/returns";
+import { getBackupStatus } from "@/domain/backup/status";
+import { PageHeader, Section, Stat } from "@/components/domain/page";
+import { BackupCard } from "@/components/domain/backup-card";
+import { Table, THead, TH, TR, TD } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { STATUS_AR } from "@/domain/stock/state";
+import { formatNumber } from "@/lib/format";
+
+export const metadata = { title: "اللوحة" };
+
+const COLS = ["IN_STOCK", "ON_DISPLAY", "IN_TRANSIT", "DAMAGED", "LOST"] as const;
+
+function N({ v, href }: { v: number; href: string }) {
+  if (!v) return <span className="text-ink-3 num">0</span>;
+  return <Link href={href} className="font-medium underline-offset-4 hover:underline num">{formatNumber(v)}</Link>;
+}
+
+export default async function DashboardPage() {
+  const actor = await requireActor();
+  if (actor.role !== "CEO" && actor.role !== "ADMIN") redirect("/");
+  const [d, backup, quality, returns] = await Promise.all([ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor)]);
+  const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
+  return (
+    <>
+      <PageHeader title="اللوحة" action={<Button asChild><a href="/api/export/full">تنزيل نسخة كاملة Excel</a></Button>} />
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="حجوزات مستنية موافقة" value={formatNumber(d.holdsTotal)} href="/contracts?status=OPEN" />
+        <Stat label="طلبات تصنيع شغالة" value={formatNumber(d.prodOpen)} hint={`${formatNumber(d.prodReady)} جاهز للاستلام`} href="/production" />
+        <Stat label="متوسط الطلب لحد ما يجهز" value={d.avgReadyDays === null ? "—" : `${formatNumber(Math.round(d.avgReadyDays * 10) / 10)} يوم`} hint="آخر 90 يوم" href="/factory/requests" />
+        <Stat label="حجوزات قديمة ما اتسلّمتش" value={formatNumber(d.agingCount)} href="/contracts?aging=1" />
+        <Stat label="دقة الجرد" value={pct} hint={`${formatNumber(d.countSessions)} جلسة في 90 يوم`} href="/counts" />
+        <Stat label="مخزون أقدم من 90 يوم" value={formatNumber(d.agedTotal)} hint="متاح ومش متسكّن" href="/units?aged=1" />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div>
+          <Section title="القطع حسب المكان والحالة">
+            <div className="overflow-x-auto rounded-[10px] border border-sand bg-surface">
+              <Table>
+                <THead>
+                  <TR>
+                    <TH>المكان</TH>
+                    {COLS.map((c) => <TH key={c} className="text-center">{STATUS_AR[c]}</TH>)}
+                    <TH className="text-center">الإجمالي</TH>
+                  </TR>
+                </THead>
+                <tbody>
+                  {d.unitsByLocation.map((r) => (
+                    <TR key={r.id}>
+                      <TD className="font-medium">{r.name}</TD>
+                      {COLS.map((c) => <TD key={c} className="text-center"><N v={r.counts[c] ?? 0} href={`/units?loc=${r.id}&status=${c}`} /></TD>)}
+                      <TD className="text-center"><N v={r.total} href={`/units?loc=${r.id}`} /></TD>
+                    </TR>
+                  ))}
+                </tbody>
+              </Table>
+            </div>
+          </Section>
+
+          <Section title="العقود المفتوحة حسب الفرع والسيلز">
+            <ul className="grid gap-2 md:grid-cols-2">
+              {d.contractsByBranch.map((b) => (
+                <li key={b.id} className="rounded-[10px] border border-sand bg-surface p-4">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <Link href={`/contracts?branch=${b.id}`} className="font-bold underline-offset-4 hover:underline">{b.name}</Link>
+                    <span className="num">{formatNumber(b.total)} عقد{b.holds ? ` — ${formatNumber(b.holds)} مستني موافقة` : ""}</span>
+                  </div>
+                  {b.sales.length ? (
+                    <ul className="space-y-1 text-[15px]">
+                      {b.sales.map((s) => (
+                        <li key={s.id} className="flex justify-between gap-2">
+                          <Link href={`/contracts?branch=${b.id}&sales=${s.id}`} className="underline-offset-4 hover:underline">{s.name}</Link>
+                          <span className="num">{formatNumber(s.count)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="text-[15px] text-ink-3">مفيش عقود مفتوحة</p>}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        </div>
+
+        <div>
+          <Section title="النسخ الاحتياطي"><BackupCard s={backup} /></Section>
+          <Section title="المرتجعات" action={<Link href="/returns" className="text-[15px] underline underline-offset-4">التفاصيل</Link>}>
+            <div className="rounded-[10px] border border-sand bg-surface p-4">
+              <p className="mb-1">
+                <Link href="/returns" className="text-2xl font-bold num underline-offset-4 hover:underline">{formatNumber(returns.total)}</Link>{" "}
+                قطعة رجعت من العملاء الشهر ده
+                {returns.share !== null ? (
+                  <span className="text-ink-2"> — {formatNumber(Math.round(returns.share * 1000) / 10)}% من {formatNumber(returns.delivered)} قطعة اتسلّمت</span>
+                ) : null}
+              </p>
+              <p className="mb-2">
+                <Link href="/returns?pending=1" className="underline-offset-4 hover:underline">
+                  مستنية قرار: <span className="num">{formatNumber(returns.pending)}</span>
+                </Link>
+              </p>
+              {returns.byReason.length ? (
+                <>
+                  <p className="mt-3 text-[15px] font-medium">حسب السبب</p>
+                  <ul className="space-y-1">
+                    {returns.byReason.map((r) => (
+                      <li key={r.reason} className="flex justify-between gap-2">
+                        <Link href={`/returns?reason=${r.reason}`} className="underline-offset-4 hover:underline">{r.reasonAr}</Link>
+                        <span className="num">{formatNumber(r.qty)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-3 text-[15px] font-medium">حسب الموديل</p>
+                  <ul className="space-y-1">
+                    {returns.byModel.slice(0, 5).map((m) => (
+                      <li key={m.modelId} className="flex justify-between gap-2">
+                        <Link href={`/returns?model=${m.modelId}`} className="underline-offset-4 hover:underline">{m.model}</Link>
+                        <span className="num">{formatNumber(m.qty)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </div>
+          </Section>
+          <Section title="جودة المصنع" action={<Link href="/quality" className="text-[15px] underline underline-offset-4">التفاصيل</Link>}>
+            <div className="rounded-[10px] border border-sand bg-surface p-4">
+              <p className="mb-2">
+                <Link href="/quality" className="text-2xl font-bold num underline-offset-4 hover:underline">{formatNumber(quality.total)}</Link>{" "}
+                قطعة اترفضت في الاستلام الشهر ده
+                {quality.reworked ? <span className="text-ink-2"> — {formatNumber(quality.reworked)} طلب رجع للتصنيع</span> : null}
+              </p>
+              {quality.byReason.length ? (
+                <>
+                  <p className="mt-3 text-[15px] font-medium">حسب السبب</p>
+                  <ul className="space-y-1">
+                    {quality.byReason.map((r) => (
+                      <li key={r.reason} className="flex justify-between gap-2">
+                        <Link href={`/quality?reason=${r.reason}`} className="underline-offset-4 hover:underline">{r.reasonAr}</Link>
+                        <span className="num">{formatNumber(r.qty)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-3 text-[15px] font-medium">حسب الموديل</p>
+                  <ul className="space-y-1">
+                    {quality.byModel.slice(0, 5).map((m) => (
+                      <li key={m.modelId} className="flex justify-between gap-2">
+                        <Link href={`/quality?model=${m.modelId}`} className="underline-offset-4 hover:underline">{m.model}</Link>
+                        <span className="num">{formatNumber(m.qty)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : <p className="text-ink-2">مفيش قطع اترفضت الشهر ده.</p>}
+            </div>
+          </Section>
+          <Section title="طلبات التصنيع حسب الموديل">
+            {d.prodByModel.length ? (
+              <ul className="space-y-1">
+                {d.prodByModel.map((m) => (
+                  <li key={m.id} className="flex justify-between gap-2 rounded-[10px] bg-surface px-3 py-2">
+                    <Link href={`/production?model=${m.id}`} className="underline-offset-4 hover:underline">{m.name}</Link>
+                    <span className="num">{formatNumber(m.count)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-ink-2">مفيش طلبات شغالة.</p>}
+          </Section>
+          <Section title="طلبات التصنيع حسب الفرع">
+            {d.prodByBranch.length ? (
+              <ul className="space-y-1">
+                {d.prodByBranch.map((b) => (
+                  <li key={b.id} className="flex justify-between gap-2 rounded-[10px] bg-surface px-3 py-2">
+                    <Link href={`/production?branch=${b.id}`} className="underline-offset-4 hover:underline">{b.name}</Link>
+                    <span className="num">{formatNumber(b.count)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-ink-2">مفيش طلبات شغالة.</p>}
+          </Section>
+          {d.agedStock.length ? (
+            <Section title="مخزون أقدم من 90 يوم">
+              <ul className="space-y-1">
+                {d.agedStock.map((a) => (
+                  <li key={a.id} className="flex justify-between gap-2 rounded-[10px] bg-surface px-3 py-2">
+                    <Link href={`/units?aged=1&loc=${a.id}`} className="underline-offset-4 hover:underline">{a.name}</Link>
+                    <span className="num">{formatNumber(a.count)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+}

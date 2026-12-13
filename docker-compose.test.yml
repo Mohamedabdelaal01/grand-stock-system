@@ -1,0 +1,8 @@
+# Throwaway Postgres for the test suites: docker compose -f docker-compose.test.yml up -d
+# then: TEST_DATABASE_URL=postgresql://grand:grand@localhost:5433/grand_test pnpm test
+services:
+  db-test:
+    image: postgres:16
+    environment: { POSTGRES_USER: grand, POSTGRES_PASSWORD: grand, POSTGRES_DB: grand_test }
+    ports: ["5433:5432"]
+    tmpfs: [/var/lib/postgresql/data]

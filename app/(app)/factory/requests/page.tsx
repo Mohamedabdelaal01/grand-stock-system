@@ -1,0 +1,44 @@
+import { requireActor } from "@/lib/auth/session";
+import { ForbiddenError } from "@/domain/core/errors";
+import { listProduction } from "@/domain/queries/production";
+import { EmptyState, PageHeader } from "@/components/domain/page";
+import { ProductionRow } from "@/components/domain/production-row";
+
+export const metadata = { title: "الطلبات" };
+
+const COLUMNS = [
+  { status: "NEW", title: "جديد" },
+  { status: "IN_PROGRESS", title: "تحت التصنيع" },
+  { status: "READY", title: "جاهز للاستلام" },
+] as const;
+
+export default async function FactoryRequestsPage() {
+  const actor = await requireActor();
+  if (!["FACTORY_MANAGER", "CEO", "ADMIN", "WAREHOUSE_MANAGER"].includes(actor.role)) throw new ForbiddenError();
+  const rows = await listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"] });
+  return (
+    <>
+      <PageHeader title="الطلبات" subtitle="العاجل الأول، وبعده الأقدم" />
+      {rows.length === 0 ? (
+        <EmptyState title="مفيش طلبات مفتوحة" />
+      ) : (
+        <>
+          <ul className="space-y-2 lg:hidden">
+            {rows.map((r) => <li key={r.id}><ProductionRow r={r} /></li>)}
+          </ul>
+          <div className="hidden gap-4 lg:grid lg:grid-cols-3">
+            {COLUMNS.map((c) => {
+              const list = rows.filter((r) => r.status === c.status);
+              return (
+                <section key={c.status} className="rounded-[10px] bg-band p-3">
+                  <h2 className="mb-2 text-base">{c.title} <span className="num text-ink-2">({list.length})</span></h2>
+                  <ul className="space-y-2">{list.map((r) => <li key={r.id}><ProductionRow r={r} /></li>)}</ul>
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </>
+  );
+}

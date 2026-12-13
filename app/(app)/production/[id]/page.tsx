@@ -1,0 +1,205 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { FileText } from "lucide-react";
+import { requireActor } from "@/lib/auth/session";
+import { assertCan, can } from "@/lib/permissions";
+import { prisma } from "@/lib/db";
+import { getProduction } from "@/domain/queries/production";
+import { isDomainError } from "@/domain/core/errors";
+import { PageHeader, Section, Code } from "@/components/domain/page";
+import { ProductionBadge, PurposeBadge, ReworkBadge, UrgentBadge } from "@/components/domain/status-badge";
+import { RejectionList } from "@/components/domain/rejection-list";
+import { ConfirmAction } from "@/components/domain/confirm-action";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody } from "@/components/ui/card";
+import { Table, TD, TH, THead, TR } from "@/components/ui/table";
+import { advanceProductionAction, cancelProductionAction } from "@/app/actions/production";
+import { bytes, formatDateTime, formatDay, isoDay } from "@/lib/format";
+import { FactoryInfoForm } from "./factory-info";
+import { ReceiveForm } from "./receive-form";
+
+export const metadata = { title: "طلب تصنيع" };
+
+const ACTION_AR: Record<string, string> = {
+  "production.create": "اتعمل الطلب",
+  "production.in_progress": "المصنع بدأ",
+  "production.ready": "جاهز للاستلام",
+  "production.info": "تحديث من المصنع",
+  "production.cancel": "اتلغى",
+  "production.receive": "استلام في المخزن",
+  "production.contract_cancelled": "العقد اتلغى",
+  "offer.accept": "قطعة اتسكّنت من المخزون بدل التصنيع",
+  "production.rework": "اترفض قطع في الاستلام — رجع للتصنيع",
+};
+
+export default async function ProductionPage({ params }: { params: Promise<{ id: string }> }) {
+  const actor = await requireActor();
+  assertCan(actor, "production.view");
+  const { id } = await params;
+  let r;
+  try {
+    r = await getProduction(actor, id);
+  } catch (e) {
+    if (isDomainError(e)) notFound();
+    throw e;
+  }
+  const isFactory = actor.role === "FACTORY_MANAGER";
+  const isOwnBM = actor.role === "BRANCH_MANAGER" && actor.locationId === r.branchId;
+  const isWH = actor.role === "WAREHOUSE_MANAGER";
+  const warehouses = isWH && r.status === "READY" ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
+  const backHref = isFactory ? "/factory/requests" : isWH ? "/warehouse" : "/production";
+
+  return (
+    <>
+      <PageHeader
+        back={{ href: backHref, label: "الطلبات" }}
+        title={
+          <>
+            {r.variant.model.nameAr} — {r.variant.finish.nameAr}
+          </>
+        }
+        subtitle={
+          <span className="flex flex-wrap items-center gap-2">
+            <Code>{r.code}</Code>
+            <ProductionBadge status={r.status} />
+            <PurposeBadge purpose={r.purpose} contractNumber={r.contract?.contractNumber} />
+            {r.priority === "URGENT" ? <UrgentBadge /> : null}
+            {r.reworkCount > 0 ? <ReworkBadge count={r.reworkCount} /> : null}
+          </span>
+        }
+        action={
+          isFactory && r.status === "NEW" ? (
+            <ConfirmAction label="ابدأ التصنيع" variant="primary" title="تبدأ تصنيع الطلب ده؟" confirmLabel="ابدأ" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "IN_PROGRESS" }} success="المصنع بدأ — الفرع جاله إشعار" />
+          ) : isFactory && r.status === "IN_PROGRESS" ? (
+            <ConfirmAction label="جاهز للاستلام" variant="primary" title="الطلب خلص وجاهز للمخزن؟" confirmLabel="جاهز" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "READY" }} success="المخزن جاله إشعار بالاستلام" />
+          ) : undefined
+        }
+      />
+
+      <Card className="mb-5">
+        <CardBody className="grid gap-1 sm:grid-cols-2">
+          <p><span className="text-ink-2">الفرع: </span>{r.branch.nameAr}</p>
+          <p><span className="text-ink-2">طلبه: </span>{r.requesterName}</p>
+          {r.contract ? (
+            <p>
+              <span className="text-ink-2">العقد: </span>
+              {actor.role === "FACTORY_MANAGER" ? (
+                <Code>{r.contract.contractNumber}</Code>
+              ) : (
+                <Link href={`/contracts/${r.contract.id}`} className="underline underline-offset-4"><Code>{r.contract.contractNumber}</Code> — {r.contract.customerName}</Link>
+              )}
+            </p>
+          ) : null}
+          <p><span className="text-ink-2">رايح لـ: </span>{r.destination.nameAr}</p>
+          <p><span className="text-ink-2">اتعمل: </span>{formatDateTime(r.createdAt)}</p>
+          {r.neededBy ? <p><span className="text-ink-2">محتاجه يوم: </span>{formatDay(r.neededBy)}</p> : null}
+          {r.expectedReadyDate ? <p><span className="text-ink-2">المصنع متوقع يخلص: </span>{formatDay(r.expectedReadyDate)}</p> : null}
+          {r.factoryNote ? <p className="sm:col-span-2"><span className="text-ink-2">ملاحظة المصنع: </span>{r.factoryNote}</p> : null}
+          {r.notes ? <p className="sm:col-span-2"><span className="text-ink-2">ملاحظات الفرع: </span>{r.notes}</p> : null}
+          {r.cancelReason ? <p className="sm:col-span-2 text-danger">سبب الإلغاء: {r.cancelReason}</p> : null}
+        </CardBody>
+      </Card>
+
+      <Section title="القطع">
+        <Table>
+          <THead>
+            <tr><TH>القطعة</TH><TH>المطلوب</TH><TH>اتستلم</TH></tr>
+          </THead>
+          <tbody>
+            {r.lines.map((l) => (
+              <TR key={l.id}>
+                <TD>{l.pieceSku.pieceType.nameAr}</TD>
+                <TD className="num">{l.qty}</TD>
+                <TD className="num">{l.qtyReceived}</TD>
+              </TR>
+            ))}
+          </tbody>
+        </Table>
+      </Section>
+
+      {r.attachment ? (
+        <Section title="ملف المواصفات">
+          <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2">
+            <FileText className="size-5" aria-hidden />
+            <span className="flex-1">{r.attachment.originalName} <span className="text-ink-2 num">({bytes(r.attachment.sizeBytes)})</span></span>
+            <Button asChild size="sm"><a href={`/api/attachments/${r.attachment.id}`} target="_blank" rel="noopener">افتح</a></Button>
+            <Button asChild size="sm" variant="ghost"><a href={`/api/attachments/${r.attachment.id}?download=1`}>نزّل</a></Button>
+          </div>
+        </Section>
+      ) : null}
+
+      {isFactory && (r.status === "NEW" || r.status === "IN_PROGRESS" || r.status === "READY") ? (
+        <Section title="الميعاد والملاحظة">
+          <FactoryInfoForm id={r.id} expected={isoDay(r.expectedReadyDate)} note={r.factoryNote ?? ""} />
+        </Section>
+      ) : null}
+
+      {isWH && r.status === "READY" ? (
+        <Section title="استلام في المخزن">
+          <ReceiveForm
+            id={r.id}
+            purpose={r.purpose}
+            warehouses={warehouses.map((w) => ({ id: w.id, name: w.nameAr }))}
+            lines={r.lines.filter((l) => l.qty - l.qtyReceived > 0).map((l) => ({ id: l.id, name: l.pieceSku.pieceType.nameAr, remaining: l.qty - l.qtyReceived }))}
+            canReject={can(actor, "production.reject")}
+          />
+        </Section>
+      ) : null}
+
+      {r.rejections.length ? (
+        <Section title={`المرفوض (${r.rejections.reduce((n, x) => n + x.qty, 0)})`}>
+          <RejectionList rows={r.rejections} showRequest={false} />
+          {r.status === "IN_PROGRESS" || r.status === "READY" ? (
+            <p className="mt-2 text-[15px] text-ink-2">القطع المرفوضة لسه على المصنع — بتظهر على العقد &quot;تحت التصنيع&quot;.</p>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {r.receivedUnitIds.length && can(actor, "labels.print") ? (
+        <Section title={`القطع اللي اتستلمت (${r.receivedUnitIds.length})`}>
+          <Button asChild variant={r.status === "RECEIVED" ? "primary" : "secondary"}>
+            <a href={`/labels?units=${r.receivedUnitIds.join(",")}`} target="_blank" rel="noopener">اطبع الملصقات</a>
+          </Button>
+        </Section>
+      ) : null}
+
+      {r.transfers.length ? (
+        <Section title="تحويلات العرض">
+          <ul className="space-y-2">
+            {r.transfers.map((t) => (
+              <li key={t.id}><Link className="underline underline-offset-4" href={`/transfers/${t.id}`}><Code>{t.code}</Code></Link></li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      <Section title="اللي حصل">
+        <ol className="space-y-2 border-s-2 border-sand ps-4">
+          {r.timeline.map((t) => (
+            <li key={t.id}>
+              <p className="font-medium">{ACTION_AR[t.action] ?? t.action}</p>
+              <p className="text-[14px] text-ink-2">{t.userName} — {formatDateTime(t.createdAt)}</p>
+            </li>
+          ))}
+        </ol>
+      </Section>
+
+      {(isOwnBM && r.status === "NEW") || (isFactory && (r.status === "NEW" || r.status === "IN_PROGRESS")) ? (
+        <div className="mt-8 border-t border-sand pt-4">
+          <ConfirmAction
+            label="الغي الطلب"
+            variant="danger"
+            title="تلغي طلب التصنيع؟"
+            description={isFactory ? "الفرع هيجيله إشعار بالسبب" : "المصنع هيجيله إشعار، والقطع هترجع ناقصة على العقد"}
+            confirmLabel="الغي"
+            confirmVariant="dangerSolid"
+            reason="required"
+            action={cancelProductionAction}
+            payload={{ productionRequestId: r.id }}
+            success="الطلب اتلغى"
+          />
+        </div>
+      ) : null}
+    </>
+  );
+}

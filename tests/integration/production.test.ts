@@ -1,0 +1,294 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { prisma } from "@/lib/db";
+import type { Actor } from "@/domain/core/actor";
+import { createContractRequest, cancelContract, cancelReservation, decideReservation } from "@/domain/contracts/service";
+import {
+  advanceProduction,
+  cancelProduction,
+  createProductionRequest,
+  receiveProduction,
+  setFactoryInfo,
+} from "@/domain/production/service";
+import { acceptFreedOffer } from "@/domain/production/offers";
+import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid } from "../helpers/fixtures";
+
+let sales: Actor, manager: Actor, manager2: Actor, otherBranchManager: Actor, factory: Actor, wh: Actor;
+const phone = "01112345678";
+
+beforeAll(async () => {
+  sales = await makeUser("SALES", "MAD");
+  manager = await makeUser("BRANCH_MANAGER", "MAD");
+  manager2 = await makeUser("BRANCH_MANAGER", "HLW");
+  otherBranchManager = await makeUser("BRANCH_MANAGER", "AIN");
+  factory = await makeUser("FACTORY_MANAGER");
+  wh = await makeUser("WAREHOUSE_MANAGER", "WH1");
+});
+
+async function shortContract(by: Actor = sales, pieces: [string, number][] = [["سرير", 1], ["كومود", 2]], inStock: Record<string, number> = { "سرير": 1 }) {
+  const v = await makeVariant(pieces);
+  for (const [name, n] of Object.entries(inStock)) await addUnits(v.skus[name]!.id, "WH1", n);
+  const res = await createContractRequest(by, {
+    requestId: rid(), contractNumber: `S-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, customerName: "عميل", customerPhone: phone,
+    lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
+  });
+  const rs = await reqStatus(res.contractId);
+  return { ...v, res, rs };
+}
+
+async function contractRequest(mgr: Actor, c: Awaited<ReturnType<typeof shortContract>>, name = "كومود", qty?: number) {
+  const r = c.rs.find((x) => x.pieceSkuId === c.skus[name]!.id)!;
+  const pdf = await makePdf(mgr.id);
+  return createProductionRequest(mgr, {
+    requestId: rid(),
+    purpose: "CONTRACT",
+    contractId: c.res.contractId,
+    variantId: c.variant.id,
+    attachmentId: pdf.id,
+    lines: [{ pieceSkuId: c.skus[name]!.id, qty: qty ?? r.qtyShort, requirementId: r.requirementId }],
+  });
+}
+
+describe("R4 production request creation", () => {
+  it("requests only the missing pieces; over-requesting is rejected", async () => {
+    const c = await shortContract();
+    const r = c.rs.find((x) => x.pieceSkuId === c.skus["كومود"]!.id)!;
+    expect(r.qtyShort).toBe(2);
+    await expect(contractRequest(manager, c, "كومود", 3)).rejects.toThrow(/2 بس/);
+    const bed = c.rs.find((x) => x.pieceSkuId === c.skus["سرير"]!.id)!;
+    expect(bed.qtyShort).toBe(0);
+    await expect(contractRequest(manager, c, "سرير", 1)).rejects.toThrow(/مش ناقصة/);
+    const pr = await contractRequest(manager, c);
+    const after = await reqStatus(c.res.contractId);
+    expect(after.find((x) => x.pieceSkuId === c.skus["كومود"]!.id)).toMatchObject({ qtyInProduction: 2, qtyShort: 0 });
+    expect(await prisma.notification.count({ where: { userId: factory.id, type: "production.new" } })).toBeGreaterThan(0);
+    const att = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id }, include: { attachment: true } });
+    expect(att.attachment!.linked).toBe(true);
+  });
+
+  it("PDF is required for CONTRACT and optional for DISPLAY/STOCK", async () => {
+    const c = await shortContract();
+    const r = c.rs.find((x) => x.pieceSkuId === c.skus["كومود"]!.id)!;
+    await expect(
+      createProductionRequest(manager, {
+        requestId: rid(), purpose: "CONTRACT", contractId: c.res.contractId, variantId: c.variant.id,
+        lines: [{ pieceSkuId: c.skus["كومود"]!.id, qty: 1, requirementId: r.requirementId }],
+      }),
+    ).rejects.toThrow();
+    const d = await createProductionRequest(manager, {
+      requestId: rid(), purpose: "DISPLAY", variantId: c.variant.id,
+      lines: [{ pieceSkuId: c.skus["سرير"]!.id, qty: 1 }],
+    });
+    const dpr = await prisma.productionRequest.findUniqueOrThrow({ where: { id: d.id } });
+    expect(dpr.destinationLocationId).toBe(manager.locationId);
+    const wh1 = await loc("WH1");
+    const s = await createProductionRequest(manager, {
+      requestId: rid(), purpose: "STOCK", variantId: c.variant.id, destinationLocationId: wh1.id,
+      lines: [{ pieceSkuId: c.skus["سرير"]!.id, qty: 2 }],
+    });
+    expect(s.code).toMatch(/^PRQ-/);
+  });
+
+  it("only the branch manager of the contract's branch can create", async () => {
+    const c = await shortContract();
+    await expect(contractRequest(sales, c)).rejects.toThrow();
+    await expect(contractRequest(otherBranchManager, c)).rejects.toThrow(/فرعك/);
+    await expect(contractRequest(factory, c)).rejects.toThrow();
+  });
+});
+
+describe("R6 production state machine", () => {
+  it("factory advances NEW → IN_PROGRESS → READY; invalid jumps are refused", async () => {
+    const c = await shortContract();
+    const pr = await contractRequest(manager, c);
+    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" })).rejects.toThrow();
+    await expect(advanceProduction(manager, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" })).rejects.toThrow();
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await setFactoryInfo(factory, { requestId: rid(), productionRequestId: pr.id, expectedReadyDate: "2027-01-10", factoryNote: "الخشب وصل" });
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+    const p = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } });
+    expect(p.status).toBe("READY");
+    expect(p.factoryNote).toBe("الخشب وصل");
+    expect(await prisma.notification.count({ where: { userId: sales.id, type: "production.update" } })).toBeGreaterThan(0);
+  });
+
+  it("cancel rules: BM only while NEW, factory while NEW or IN_PROGRESS; requirement returns to short", async () => {
+    const c = await shortContract();
+    const pr = await contractRequest(manager, c);
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await expect(cancelProduction(manager, { requestId: rid(), productionRequestId: pr.id, reason: "مش محتاجينه" })).rejects.toThrow(/جديد/);
+    await cancelProduction(factory, { requestId: rid(), productionRequestId: pr.id, reason: "الخامة مش متوفرة" });
+    const rs = await reqStatus(c.res.contractId);
+    expect(rs.find((x) => x.pieceSkuId === c.skus["كومود"]!.id)!.qtyShort).toBe(2);
+    const c2 = await shortContract();
+    const pr2 = await contractRequest(manager, c2);
+    await expect(cancelProduction(manager, { requestId: rid(), productionRequestId: pr2.id, reason: "x" })).rejects.toThrow();
+    await cancelProduction(manager, { requestId: rid(), productionRequestId: pr2.id, reason: "العميل غيّر رأيه" });
+  });
+});
+
+describe("R7 production receipt", () => {
+  it("receipt reserves the new units for the SAME contract; partial receipt keeps READY", async () => {
+    const c = await shortContract();
+    const pr = await contractRequest(manager, c);
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+    const line = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: pr.id } });
+    const wh1 = await loc("WH1");
+    const r1 = await receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] });
+    expect(r1.complete).toBe(false);
+    expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).status).toBe("READY");
+    const r2 = await receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] });
+    expect(r2.complete).toBe(true);
+    const units = await prisma.stockUnit.findMany({ where: { productionRequestId: pr.id }, include: { allocations: { include: { reservation: true } } } });
+    expect(units).toHaveLength(2);
+    for (const u of units) {
+      expect(u.commitment).toBe("RESERVED");
+      expect(u.allocations[0]!.reservation.contractId).toBe(c.res.contractId);
+      expect(u.allocations[0]!.reservation.source).toBe("PRODUCTION_RECEIPT");
+    }
+    const rs = await reqStatus(c.res.contractId);
+    expect(rs.find((x) => x.pieceSkuId === c.skus["كومود"]!.id)).toMatchObject({ qtyReserved: 2, qtyInProduction: 0, qtyShort: 0 });
+    expect(await prisma.labelQueue.count({ where: { unitId: { in: units.map((u) => u.id) } } })).toBe(2);
+    await expect(
+      receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] }),
+    ).rejects.toThrow();
+  });
+
+  it("DISPLAY creates a draft transfer to the branch; STOCK stays free", async () => {
+    const v = await makeVariant([["فوتيه", 2]]);
+    const wh1 = await loc("WH1");
+    const d = await createProductionRequest(manager, { requestId: rid(), purpose: "DISPLAY", variantId: v.variant.id, lines: [{ pieceSkuId: v.skus["فوتيه"]!.id, qty: 2 }] });
+    const s = await createProductionRequest(manager, { requestId: rid(), purpose: "STOCK", variantId: v.variant.id, destinationLocationId: wh1.id, lines: [{ pieceSkuId: v.skus["فوتيه"]!.id, qty: 1 }] });
+    for (const id of [d.id, s.id]) {
+      await advanceProduction(factory, { requestId: rid(), productionRequestId: id, to: "IN_PROGRESS" });
+      await advanceProduction(factory, { requestId: rid(), productionRequestId: id, to: "READY" });
+    }
+    const dl = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: d.id } });
+    const rd = await receiveProduction(wh, { requestId: rid(), productionRequestId: d.id, warehouseId: wh1.id, lines: [{ lineId: dl.id, qty: 2 }] });
+    const t = await prisma.transfer.findUniqueOrThrow({ where: { id: rd.transferId! }, include: { items: true } });
+    expect(t.status).toBe("DRAFT");
+    expect(t.reason).toBe("DISPLAY");
+    expect(t.toLocationId).toBe(manager.locationId);
+    expect(t.items).toHaveLength(2);
+    const sl = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: s.id } });
+    const rs = await receiveProduction(wh, { requestId: rid(), productionRequestId: s.id, warehouseId: wh1.id, lines: [{ lineId: sl.id, qty: 1 }] });
+    const u = await prisma.stockUnit.findUniqueOrThrow({ where: { id: rs.units[0]!.id } });
+    expect(u.commitment).toBe("FREE");
+    expect(u.status).toBe("IN_STOCK");
+  });
+});
+
+describe("R8 freed-stock offer", () => {
+  it("a freed unit is offered to the manager of a NEW contract request; accepting assigns it and reduces the request", async () => {
+    const v = await makeVariant([["كومود", 1]]);
+    const [unitId] = await addUnits(v.skus["كومود"]!.id, "WH1", 1);
+    // Contract A (branch MAD) takes the only unit.
+    const a = await createContractRequest(sales, {
+      requestId: rid(), contractNumber: `FA-${Date.now()}`, customerName: "عميل", customerPhone: phone,
+      lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
+    });
+    // Contract B (branch MAD) is short → production request NEW.
+    const b = await createContractRequest(sales, {
+      requestId: rid(), contractNumber: `FB-${Date.now()}`, customerName: "عميل", customerPhone: phone,
+      lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
+    });
+    const rsB = await reqStatus(b.contractId);
+    const pdf = await makePdf(manager.id);
+    const pr = await createProductionRequest(manager, {
+      requestId: rid(), purpose: "CONTRACT", contractId: b.contractId, variantId: v.variant.id, attachmentId: pdf.id,
+      lines: [{ pieceSkuId: v.skus["كومود"]!.id, qty: 1, requirementId: rsB[0]!.requirementId }],
+    });
+    // A's hold is cancelled → unit is free → offer goes to MAD's branch manager.
+    await cancelReservation(sales, { requestId: rid(), reservationId: a.reservationId! });
+    const offer = await prisma.scheduledOffer.findFirstOrThrow({ where: { unitId, managerId: manager.id, status: "OPEN" } });
+    const note = await prisma.notification.findFirstOrThrow({ where: { userId: manager.id, type: "freed.offer" }, orderBy: { createdAt: "desc" } });
+    expect(note.titleAr).toContain("تسكّنها على العقد بدل التصنيع");
+    const res = await acceptFreedOffer(manager, { requestId: rid(), offerId: offer.id });
+    expect(res.requestCancelled).toBe(true);
+    const u = await prisma.stockUnit.findUniqueOrThrow({ where: { id: unitId } });
+    expect(u.commitment).toBe("RESERVED");
+    const p = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } });
+    expect(p.status).toBe("CANCELLED");
+    const rs = await reqStatus(b.contractId);
+    expect(rs[0]).toMatchObject({ qtyReserved: 1, qtyShort: 0, qtyInProduction: 0 });
+    expect(await prisma.notification.count({ where: { userId: factory.id, type: "production.cancelled" } })).toBeGreaterThan(0);
+  });
+
+  it("race between two managers: first wins, second gets 'اتسكّنت على عقد تاني'", async () => {
+    const v = await makeVariant([["تسريحة", 1]]);
+    const [unitId] = await addUnits(v.skus["تسريحة"]!.id, "WH1", 1);
+    const salesH = await makeUser("SALES", "HLW");
+    const holder = await createContractRequest(sales, {
+      requestId: rid(), contractNumber: `RH-${Date.now()}`, customerName: "عميل", customerPhone: phone,
+      lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
+    });
+    const mk = async (s: Actor, m: Actor, tag: string) => {
+      const c = await createContractRequest(s, {
+        requestId: rid(), contractNumber: `${tag}-${Date.now()}`, customerName: "عميل", customerPhone: phone,
+        lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
+      });
+      const rs = await reqStatus(c.contractId);
+      const pdf = await makePdf(m.id);
+      await createProductionRequest(m, {
+        requestId: rid(), purpose: "CONTRACT", contractId: c.contractId, variantId: v.variant.id, attachmentId: pdf.id,
+        lines: [{ pieceSkuId: v.skus["تسريحة"]!.id, qty: 1, requirementId: rs[0]!.requirementId }],
+      });
+    };
+    await mk(sales, manager, "R1");
+    await mk(salesH, manager2, "R2");
+    await decideReservation(manager, { requestId: rid(), reservationId: holder.reservationId!, approve: false, reason: "العميل اتراجع" });
+    const o1 = await prisma.scheduledOffer.findFirstOrThrow({ where: { unitId, managerId: manager.id, status: "OPEN" } });
+    const o2 = await prisma.scheduledOffer.findFirstOrThrow({ where: { unitId, managerId: manager2.id, status: "OPEN" } });
+    const results = await Promise.allSettled([
+      acceptFreedOffer(manager, { requestId: rid(), offerId: o1.id }),
+      acceptFreedOffer(manager2, { requestId: rid(), offerId: o2.id }),
+    ]);
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const bad = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+    expect(ok).toHaveLength(1);
+    expect(bad).toHaveLength(1);
+    expect(String(bad[0]!.reason.message)).toContain("اتسكّنت على عقد تاني");
+    expect(await prisma.allocation.count({ where: { unitId, isActive: true } })).toBe(1);
+  });
+
+  it("no offer once the request is IN_PROGRESS", async () => {
+    const v = await makeVariant([["شوفونيرة", 1]]);
+    const [unitId] = await addUnits(v.skus["شوفونيرة"]!.id, "WH1", 1);
+    const holder = await createContractRequest(sales, {
+      requestId: rid(), contractNumber: `IP-${Date.now()}`, customerName: "عميل", customerPhone: phone,
+      lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
+    });
+    const c = await createContractRequest(sales, {
+      requestId: rid(), contractNumber: `IQ-${Date.now()}`, customerName: "عميل", customerPhone: phone,
+      lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
+    });
+    const rs = await reqStatus(c.contractId);
+    const pdf = await makePdf(manager.id);
+    const pr = await createProductionRequest(manager, {
+      requestId: rid(), purpose: "CONTRACT", contractId: c.contractId, variantId: v.variant.id, attachmentId: pdf.id,
+      lines: [{ pieceSkuId: v.skus["شوفونيرة"]!.id, qty: 1, requirementId: rs[0]!.requirementId }],
+    });
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await cancelReservation(sales, { requestId: rid(), reservationId: holder.reservationId! });
+    expect(await prisma.scheduledOffer.count({ where: { unitId, status: "OPEN" } })).toBe(0);
+  });
+});
+
+describe("R10 contract cancel converts in-progress requests to STOCK", () => {
+  it("NEW → cancelled, IN_PROGRESS → STOCK with contract link cleared", async () => {
+    const c = await shortContract(manager, [["سرير", 1], ["كومود", 2]], {});
+    const pNew = await contractRequest(manager, c, "سرير");
+    const pRun = await contractRequest(manager, c, "كومود");
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pRun.id, to: "IN_PROGRESS" });
+    await cancelContract(manager, { requestId: rid(), contractId: c.res.contractId, reason: "العميل لغى" });
+    const a = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pNew.id } });
+    const b = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pRun.id }, include: { lines: true } });
+    expect(a.status).toBe("CANCELLED");
+    expect(b.status).toBe("IN_PROGRESS");
+    expect(b.purpose).toBe("STOCK");
+    expect(b.contractId).toBeNull();
+    expect(b.originalContractId).toBe(c.res.contractId);
+    expect(b.lines.every((l) => l.requirementId === null)).toBe(true);
+    expect(await prisma.notification.count({ where: { userId: factory.id, type: "production.contract_cancelled" } })).toBeGreaterThan(0);
+  });
+});

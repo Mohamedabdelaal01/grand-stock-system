@@ -1,0 +1,101 @@
+# Progress
+
+## Done
+- **P1–P2** Scaffold, schema with triggers and views, domain services, first integration tests,
+  unit tests, durability trigger tests, migration linter.
+- **P3–P5** Auth, server actions, storage, realtime, core screens (stock, contract wizard,
+  contracts, inbox, production, factory).
+- **P6–P8** Warehouse home, scan delivery, units + QR redirect, transfers, counts, labels,
+  opening balance, catalog editor, notifications.
+- **P10** CEO dashboard with drill-downs, reports per role, full Excel export, audit viewer.
+- **P11** Encrypted off-site backup with restore test and integrity check, restore tool,
+  backups page, health/backups and v1 APIs, admin screens, Excel import/export,
+  housekeeping job, `db:deploy` with pre-deploy backup, env check at boot.
+- **Demo data** through domain services: 18 users, 12 models / 25 variants, ~392 units,
+  25 contracts in every state, production, transfers, an approved count.
+- **P12 QA** 44 screenshots (22 pages × mobile/desktop) with no HTTP, page or console errors.
+- **Tests** 587 unit + integration tests green; /domain coverage 86% statements, 92% lines.
+  Durability: backup → decrypt → restore cycle, truncated dump detection, PDF mirror
+  checksum, integrity tamper, failure alerts + banner + webhook, heartbeat, db:deploy guard,
+  retention. Mobile E2E (Pixel 7) for the four workflows, green three runs in a row.
+- **Delivery** Dockerfile, docker-compose (app) and docker-compose.test (DB), CI
+  (typecheck, lint, migration lint, tests + coverage, E2E, image build), .env.example,
+  README (Arabic, owner-facing), RESTORE.md (three cases), CLAUDE.md, DECISIONS.md.
+
+## Fixed along the way
+- Add-to-contract button had a hidden label overriding its spoken name.
+- Labels for a fully received production request were lost on refresh; now kept on the page.
+- Dashboard query now refuses non-CEO/ADMIN callers itself.
+
+## Next
+- Owner: set up Railway per README, create the off-site
+  bucket + age key, run the first restore drill.
+- The Docker image is built in CI (the build sandbox could not pull base images).
+
+## Follow-up 01
+
+### A — change notice between review and submit
+- The review step listens to SSE stock/hold events for the pieces on screen and re-runs the
+  read-only check; changed rows show "اتغيّرت دلوقتي". Typed data stays.
+- Submit sends a snapshot of "موجود" per line/piece; the server holds as before and returns
+  `pieces` and `changes` (TAKEN / BECAME_AVAILABLE). A change screen needs "تمام"; with no
+  change the old confirmation is shown. Who took a piece is never revealed.
+- Fixed: the live context handed out a new `subscribe` on every render, which dropped
+  pending listeners on each refresh; it is stable now.
+- Tests: 3 integration (TAKEN with no double booking, BECAME_AVAILABLE reserved by a branch
+  manager, no-change), E2E with three sessions.
+
+### B — rejecting defective pieces at production receipt
+- Migration `20261213191243_production_rejections` (additive): enums `AttachmentKind`,
+  `RejectionReason`; `attachments.kind`; `production_requests.rework_count`; tables
+  `production_rejections` and `entity_attachments` with no-delete/no-truncate triggers; the
+  PDF-only CHECK replaced by a per-kind CHECK (PDF for request files, JPEG/PNG/WebP ≤ 10 MB for photos).
+- Receipt form: per line "سليم ووصل" and "مرفوض" with reason, note (required for "سبب تاني")
+  and up to 3 photos; good + rejected ≤ remaining.
+- Rejected pieces create no units; the request goes READY → IN_PROGRESS only from the receipt
+  service (rework_count + 1, audited); a partial receipt without rejections stays READY. The
+  contract keeps them as "تحت التصنيع". Factory, requesting manager and salesperson are notified.
+- Screens: "المرفوض" section on the request page (read-only for branch and sales), "اترفض قبل
+  كده" badge in request lists, CEO card "جودة المصنع" + `/quality` drill-down (factory too).
+- Photos download only through `/api/attachments/:id` with the rejection's permissions and are
+  mirrored off-site with the PDFs. Full Excel export has an "المرفوض في الاستلام" sheet.
+- Migration linter: tests that `ALTER TYPE … ADD VALUE` passes and `ALTER COLUMN … TYPE` fails.
+- Tests: 7 integration, kind CHECK + triggers, permissions, E2E (reject with a photo → factory).
+
+### C — customer returns
+- Migration `20261213192340_customer_returns` (additive): `MovementType` gains
+  `CUSTOMER_RETURN` (`ALTER TYPE … ADD VALUE`); enums `ReturnCondition`, `ReturnReason`,
+  `ReturnStatus`, `ReturnDecision`; tables `customer_returns` and `customer_return_items` with
+  no-delete/no-truncate triggers; `return_code_seq` for `RET-YYYY-000001`; a decided return needs
+  a note; `contract_requirements.qty_required` may now be 0 (a piece the customer gave back
+  without a replacement).
+- Recording: the warehouse from العمليات → "مرتجع من عميل", the branch manager from the contract
+  page → "مرتجع". Each scan is checked (delivered on this contract, not another, registered
+  label). Per piece: سليمة/تالفة, reason, note, up to 3 photos.
+- One transaction per return: DELIVERED → IN_STOCK (good) or DAMAGED (damaged) only through the
+  return service, a `CUSTOMER_RETURN` movement, the unit becomes FREE, good units run the R8
+  offers; the branch manager, the salesperson and (for عيب تصنيع) the factory are notified, the
+  factory without any customer data.
+- Decision (branch manager, reason required): replacement → the contract opens again with the
+  piece short; no replacement → the piece leaves the contract and the contract is delivered if
+  nothing else is left. Pending returns show in the inbox "مرتجعات محتاجة قرار".
+- Shortage card: "متاح في المخزن: N" and "سكّن من المخزون" (manager-direct hold, auto-approved,
+  optional "من المعروض"); a lost race says "القطعة اتمسكت لطلب تاني".
+- Screens: returns on the contract and `/returns` (filters), "مرتجع — مستني قرار" on the
+  contract progress, the unit timeline shows "مرتجع من عميل", the warehouse can still mark a
+  damaged unit REPAIRED, CEO card "المرتجعات" (share of delivered, by reason, by model),
+  `/quality` lists factory-defect returns. Full Excel export has an "المرتجعات" sheet.
+- Tests: 8 integration (good/damaged, scan errors, replacement → fill → re-deliver, no
+  replacement down to 0, permissions and photos, transitions refused outside the service, CEO
+  summary), E2E (deliver → damaged return with a photo → replacement → fill from stock → deliver).
+
+### D — docs, demo data, final checks
+- CLAUDE.md: rules for A/B/C (where each status change is allowed, photos, migrations).
+- README (Arabic): the new flows and what each role does with them; `docs/project-plan-ar.md`
+  has an "إضافات بعد البناء" section.
+- Demo data: HLW's ROMA request had a scratched nightstand rejected (back in the factory,
+  rework 1); FSL's CLASSIC request had an armchair rejected, remade and received. Three returns:
+  HLW waiting for a decision (damaged in installation, with a photo), NSR replaced from stock and
+  delivered again (factory defect), AIN taken back without a replacement (good piece).
+- Final grep clean. typecheck, lint, migration lint, 658 unit+integration tests (domain coverage
+  87% statements / 93% lines), build and 7 E2E all green.

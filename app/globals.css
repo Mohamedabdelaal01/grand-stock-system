@@ -1,26 +1,93 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@custom-variant rtl (&:where([dir="rtl"], [dir="rtl"] *));
+
+/*
+ * Grand Furniture design tokens (mega prompt Section 8). Every color used in the UI
+ * must come from this list. Orange is reserved for the single primary action, the
+ * active navigation marker, the focus ring and "needs your action" counters.
+ */
+@theme {
+  --color-cream: #faf7f2;
+  --color-band: #ede9e2;
+  --color-surface: #ffffff;
+  --color-ink: #1c1917;
+  --color-ink-2: #57534e;
+  --color-ink-3: #78716c;
+  --color-sand: #e8e2d9;
+  --color-sand-2: #ddd5c9;
+  --color-brand: #f5851f;
+  --color-brand-hover: #e5761a;
+  --color-brand-pressed: #a4500b;
+  --color-brand-tint: #fef1e4;
+  --color-side: #1c1917;
+  --color-side-text: #e7e5e4;
+  --color-side-line: #44403c;
+  --color-danger: #b42318;
+  --color-danger-tint: #fde7e4;
+  --color-success: #2f6b4a;
+  --color-success-tint: #e3efe8;
+  --color-held: #854d0e;
+  --color-held-tint: #fef9c3;
+  --color-transit: #1e40af;
+  --color-transit-tint: #dbeafe;
+  --color-display: #0f766e;
+  --color-display-tint: #ccfbf1;
+  --color-prod: #475569;
+  --color-prod-tint: #e2e8f0;
+
+  --font-sans: var(--font-tajawal), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --radius-card: 10px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    background: var(--color-cream);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.6;
+    font-weight: 400;
+    min-height: 100dvh;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: var(--color-brand-tint);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer utilities {
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff;
+  }
+  .no-print {
+    display: none !important;
+  }
 }

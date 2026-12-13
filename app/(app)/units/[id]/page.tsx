@@ -1,0 +1,83 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireActor } from "@/lib/auth/session";
+import { assertCan, can } from "@/lib/permissions";
+import { getUnit, movementLabel, pieceName } from "@/domain/queries/units";
+import { isDomainError } from "@/domain/core/errors";
+import { PageHeader, Section, Code } from "@/components/domain/page";
+import { UnitStatusBadge } from "@/components/domain/status-badge";
+import { Button } from "@/components/ui/button";
+import { formatDateTime } from "@/lib/format";
+import { UnitConditionActions } from "./condition";
+
+export const metadata = { title: "قطعة" };
+
+export default async function UnitPage({ params }: { params: Promise<{ id: string }> }) {
+  const actor = await requireActor();
+  assertCan(actor, "units.view");
+  const { id } = await params;
+  let u;
+  try {
+    u = await getUnit(id);
+  } catch (e) {
+    if (isDomainError(e)) notFound();
+    throw e;
+  }
+  const alloc = u.allocations[0];
+  const showContract = alloc && (actor.role !== "BRANCH_MANAGER" || alloc.reservation.contract.branchId === actor.locationId) && actor.role !== "FACTORY_MANAGER";
+  return (
+    <>
+      <PageHeader
+        back={{ href: "/units", label: "الوحدات" }}
+        title={<Code>{u.serial}</Code>}
+        subtitle={pieceName(u)}
+        action={can(actor, "labels.print") ? <Button asChild><a href={`/labels?units=${u.id}`} target="_blank" rel="noopener">اطبع الملصق</a></Button> : undefined}
+      />
+      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+        <div className="space-y-4">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-[10px] border border-sand bg-surface p-4">
+            <dt className="text-ink-2">الحالة</dt>
+            <dd><UnitStatusBadge status={u.status} commitment={u.commitment} /></dd>
+            <dt className="text-ink-2">المكان</dt>
+            <dd>{u.location.nameAr}</dd>
+            <dt className="text-ink-2">الكود</dt>
+            <dd><Code>{u.pieceSku.sku}</Code></dd>
+            {showContract ? (
+              <>
+                <dt className="text-ink-2">العقد</dt>
+                <dd>
+                  <Link href={`/contracts/${alloc.reservation.contractId}`} className="underline underline-offset-4">
+                    <Code>{alloc.reservation.contract.contractNumber}</Code> — {alloc.reservation.contract.customerName}
+                  </Link>
+                </dd>
+              </>
+            ) : null}
+            {u.productionRequest ? (
+              <>
+                <dt className="text-ink-2">من طلب</dt>
+                <dd><Link href={`/production/${u.productionRequest.id}`} className="underline underline-offset-4"><Code>{u.productionRequest.code}</Code></Link></dd>
+              </>
+            ) : null}
+            <dt className="text-ink-2">الملصق</dt>
+            <dd>{u.labelPrintedAt ? `اتطبع ${formatDateTime(u.labelPrintedAt)}` : "لسه ما اتطبعش"}</dd>
+          </dl>
+          {can(actor, "units.condition") ? <UnitConditionActions unitId={u.id} status={u.status} commitment={u.commitment} /> : null}
+        </div>
+        <Section title="تاريخ القطعة">
+          <ol className="relative space-y-3 border-s-2 border-sand ps-4">
+            {u.movements.map((m) => (
+              <li key={String(m.id)}>
+                <p className="font-medium">{movementLabel(m.type)}</p>
+                <p className="text-[15px] text-ink-2">
+                  {formatDateTime(m.createdAt)} — {u.userName(m.userId)}
+                  {m.fromLocation && m.toLocation && m.fromLocationId !== m.toLocationId ? ` — من ${m.fromLocation.nameAr} إلى ${m.toLocation.nameAr}` : m.toLocation && !m.fromLocation ? ` — ${m.toLocation.nameAr}` : ""}
+                </p>
+                {m.note ? <p className="text-[15px] text-ink-3">{m.note}</p> : null}
+              </li>
+            ))}
+          </ol>
+        </Section>
+      </div>
+    </>
+  );
+}
