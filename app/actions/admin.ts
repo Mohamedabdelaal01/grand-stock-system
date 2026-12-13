@@ -35,3 +35,43 @@ export async function createVariantAction(input: z.input<typeof variantSchema> &
 export async function setVariantPiecesAction(input: { variantId: string; isActive?: boolean; pieces: { pieceTypeId: string; qtyPerSet: number }[] } & R) {
   return act((a) => setVariantPieces(a, input));
 }
+
+export async function runBackupNowAction(input: R) {
+  void input.requestId;
+  return act(async (a) => {
+    const { assertCan } = await import("@/lib/permissions");
+    assertCan(a, "backup.run", "النسخ اليدوي للأدمن بس");
+    const { startManualBackup } = await import("@/domain/backup/manual");
+    return startManualBackup(a);
+  }, ["/backups"]);
+}
+
+export async function resolveIntegrityAction(input: R & { alertId: string; note: string }) {
+  return act(async (a) => {
+    const { resolveIntegrityAlert } = await import("@/domain/backup/manual");
+    return resolveIntegrityAlert(a, input.alertId, input.note);
+  }, ["/backups", "layout"]);
+}
+
+async function fileFrom(form: FormData) {
+  const f = form.get("file");
+  if (!(f instanceof File) || f.size === 0) throw new (await import("@/domain/core/errors")).DomainError("اختار ملف Excel");
+  if (f.size > 10 * 1024 * 1024) throw new (await import("@/domain/core/errors")).DomainError("الملف أكبر من 10 ميجا");
+  return Buffer.from(await f.arrayBuffer());
+}
+
+export async function importCatalogAction(form: FormData) {
+  return act(async (a) => {
+    const { importCatalog } = await import("@/domain/catalog/excel");
+    return importCatalog(a, await fileFrom(form));
+  });
+}
+
+export async function importOpeningAction(form: FormData) {
+  return act(async (a) => {
+    const { importOpeningBalance } = await import("@/domain/catalog/excel");
+    const requestId = String(form.get("requestId") ?? "");
+    const locationId = String(form.get("locationId") ?? "");
+    return importOpeningBalance(a, { requestId, locationId, file: await fileFrom(form) });
+  });
+}
