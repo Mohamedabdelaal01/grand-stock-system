@@ -30,6 +30,7 @@ export default async function MePage() {
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
+        <Button asChild><Link href="/me/notifications">إعدادات الإشعارات</Link></Button>
         <Button asChild><Link href="/change-password">غيّر الباسورد</Link></Button>
         <form action={logoutAction}>
           <Button type="submit" variant="ghost">خروج</Button>

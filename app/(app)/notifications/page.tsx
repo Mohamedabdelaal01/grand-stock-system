@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { EmptyState, PageHeader } from "@/components/domain/page";
@@ -12,7 +13,7 @@ export default async function NotificationsPage() {
   const unread = items.filter((i) => !i.readAt).length;
   return (
     <>
-      <PageHeader title="الإشعارات" subtitle={unread ? `${unread} جديدة` : undefined} action={unread ? <MarkAllRead /> : undefined} />
+      <PageHeader title="الإشعارات" subtitle={unread ? `${unread} جديدة` : undefined} action={<div className="flex flex-wrap items-center gap-2">{unread ? <MarkAllRead /> : null}<Link href="/me/notifications" className="text-[15px] underline underline-offset-4">إعدادات واتساب</Link></div>} />
       {items.length === 0 ? (
         <EmptyState title="مفيش إشعارات" hint="هيوصلك هنا أي حاجة محتاجاك أو حصلت على شغلك." />
       ) : (

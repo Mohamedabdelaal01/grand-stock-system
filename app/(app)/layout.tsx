@@ -12,6 +12,9 @@ import { BottomTabs, SidebarLinks } from "@/components/shell/nav-links";
 import { BellLink } from "@/components/shell/bell";
 import { logoutAction } from "@/app/(auth)/actions";
 import { inboxCount } from "@/domain/queries/inbox";
+import { needsWhatsappPrompt, whatsappProblems } from "@/domain/queries/whatsapp";
+import { waConfig } from "@/domain/notifications/whatsapp/config";
+import { WhatsappPrompt } from "@/components/domain/whatsapp-prompt";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -20,6 +23,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const showBanner = user.role === "ADMIN" || user.role === "CEO";
   const backup = showBanner ? await getBackupStatus() : null;
   const domain = showBanner ? await domainStatus() : null;
+  const wa = showBanner ? await whatsappProblems() : [];
+  const askWhatsapp = await needsWhatsappPrompt(user.id);
   const badges: Record<string, number> = {};
   if (user.role === "BRANCH_MANAGER" && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
 
@@ -91,7 +96,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
             </div>
           ) : null}
+          {wa.length ? (
+            <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
+              <Link href={user.role === "ADMIN" ? "/admin/whatsapp" : "/dashboard"} className="underline-offset-4 hover:underline">
+                تنبيه واتساب: {wa.join(" — ")}
+              </Link>
+            </div>
+          ) : null}
           <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-4 lg:px-8 lg:pb-10 lg:pt-6">
+            {askWhatsapp ? <WhatsappPrompt phone={user.phone} enabled={waConfig().enabled} /> : null}
             {children}
           </main>
         </div>

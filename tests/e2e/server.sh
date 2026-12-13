@@ -12,6 +12,8 @@ export STORAGE_LOCAL_DIR="${E2E_STORAGE_DIR:-/tmp/grand-e2e-storage}"
 export APP_URL="http://127.0.0.1:$PORT"
 export TZ=Africa/Cairo
 export ADMIN_NAME="أدمن" ADMIN_PHONE="01099999999" ADMIN_PASSWORD="Admin@2026" SEED_DEMO=true
+# WhatsApp with the log driver: deliveries are queued and checked, nothing leaves the machine.
+export WHATSAPP_ENABLED=true WHATSAPP_DRIVER=log
 
 rm -rf "$STORAGE_LOCAL_DIR"
 psql "$BASE/postgres" -tAc "SELECT 1 FROM pg_database WHERE datname='$DB'" | grep -q 1 || psql "$BASE/postgres" -c "CREATE DATABASE \"$DB\"" >/dev/null

@@ -92,6 +92,21 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   blocked by the linter. New tables add their no-delete/no-truncate triggers inside their own
   migration (`forbid_delete()`), not in init_extra.sql.
 
+## Follow-up 02 rules (domain, WhatsApp)
+- Absolute URLs only from `APP_URL` (`domain/site/urls.ts`), never from the request host. The
+  session cookie is host-only. QR labels carry no URL (`GRAND:U-000123:<token>`).
+- grandfurnitureeg.com is the live Shopify store: only the `stock` CNAME and Railway's TXT. Never
+  suggest touching `@`, `www`, MX or the store.
+- Notifications go through `notify()` (`domain/notifications/notify.ts`, re-exported as
+  `notifyUsers`). Pass `event` (catalog key) + `wa.params` to get a WhatsApp copy; never put a
+  customer phone in params, and pass the customer name in `wa.hideFromFactory`.
+- Templates live in code (`lib/notifications/whatsapp/templates.ts`) and must pass the linter
+  test. An approved template is never edited: wording changes are a new `_v2`.
+- The worker is the only sender (`domain/notifications/whatsapp/worker.ts`); the webhook only
+  records statuses and the وقف / شغّل words. Opt-in is the user's own act; ADMIN can't do it.
+- `pnpm wa:templates:sync` refuses until APP_URL is the production domain and domain:check
+  passes. No override flag. Never log the access token (`redact()`).
+
 ## Durability (D1–D10)
 No hard deletes (triggers) · append-only ledgers · migration linter + PRE_DEPLOY backup ·
 nightly encrypted off-site dump (age public key only on the server) · PDF mirror with

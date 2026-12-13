@@ -5,6 +5,7 @@ import { ceoDashboard } from "@/domain/queries/dashboard";
 import { qualitySummary } from "@/domain/queries/quality";
 import { returnsSummary } from "@/domain/queries/returns";
 import { getBackupStatus } from "@/domain/backup/status";
+import { whatsappCeoCard } from "@/domain/queries/whatsapp";
 import { PageHeader, Section, Stat } from "@/components/domain/page";
 import { BackupCard } from "@/components/domain/backup-card";
 import { Table, THead, TH, TR, TD } from "@/components/ui/table";
@@ -24,7 +25,7 @@ function N({ v, href }: { v: number; href: string }) {
 export default async function DashboardPage() {
   const actor = await requireActor();
   if (actor.role !== "CEO" && actor.role !== "ADMIN") redirect("/");
-  const [d, backup, quality, returns] = await Promise.all([ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor)]);
+  const [d, backup, quality, returns, wa] = await Promise.all([ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor), whatsappCeoCard()]);
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
   return (
     <>
@@ -89,6 +90,16 @@ export default async function DashboardPage() {
 
         <div>
           <Section title="النسخ الاحتياطي"><BackupCard s={backup} /></Section>
+          <Section title="واتساب" action={actor.role === "ADMIN" ? <Link href="/admin/whatsapp" className="text-[15px] underline underline-offset-4">التفاصيل</Link> : <Link href="/me/notifications" className="text-[15px] underline underline-offset-4">إعداداتي</Link>}>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-[10px] border border-sand bg-surface p-4 text-[15px]">
+              <dt className="text-ink-2">الحالة</dt><dd className="font-medium">{wa.enabled ? "شغال" : "مقفول"}</dd>
+              <dt className="text-ink-2">رسايل الشهر</dt><dd className="font-medium num">{formatNumber(wa.used)} / {formatNumber(wa.limit)}</dd>
+              <dt className="text-ink-2">التكلفة التقريبية</dt><dd className="font-medium num">${formatNumber(wa.estCostUsd)}</dd>
+              <dt className="text-ink-2">اتبعت النهارده</dt><dd className="font-medium num">{formatNumber(wa.sentToday)}</dd>
+              <dt className="text-ink-2">فشل النهارده</dt><dd className={wa.failedToday ? "font-medium text-danger num" : "font-medium num"}>{formatNumber(wa.failedToday)}</dd>
+              <dt className="text-ink-2">شغّلوا واتساب</dt><dd className="font-medium num">{formatNumber(wa.optedIn)} من {formatNumber(wa.active)}</dd>
+            </dl>
+          </Section>
           <Section title="المرتجعات" action={<Link href="/returns" className="text-[15px] underline underline-offset-4">التفاصيل</Link>}>
             <div className="rounded-[10px] border border-sand bg-surface p-4">
               <p className="mb-1">

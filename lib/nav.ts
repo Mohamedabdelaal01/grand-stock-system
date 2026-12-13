@@ -96,6 +96,7 @@ export const MORE: Record<Role, NavItem[]> = {
     { href: "/admin/locations", label: "الفروع والمخازن", icon: "map-pin" },
     { href: "/admin/settings", label: "الإعدادات", icon: "settings" },
     { href: "/admin/excel", label: "استيراد وتصدير Excel", icon: "sheet" },
+    { href: "/admin/whatsapp", label: "واتساب", icon: "bell" },
     { href: "/stock", label: "المخزون", icon: "boxes" },
     { href: "/units", label: "الوحدات", icon: "scan" },
     { href: "/labels", label: "طباعة ملصقات", icon: "printer" },

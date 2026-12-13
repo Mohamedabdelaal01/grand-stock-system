@@ -17,6 +17,7 @@ const LINKS: { href: string; label: string; hint: string; icon: IconName }[] = [
   { href: "/catalog", label: "الكتالوج", hint: "الموديلات والتشطيبات ومكونات الطقم", icon: "tags" },
   { href: "/admin/settings", label: "الإعدادات", hint: "مهلة المسك، حد اعتماد الجرد، وغيرها", icon: "settings" },
   { href: "/admin/excel", label: "استيراد وتصدير Excel", hint: "الكتالوج والرصيد الافتتاحي", icon: "sheet" },
+  { href: "/admin/whatsapp", label: "واتساب", hint: "إشعارات واتساب: القوالب والرسايل والحد الشهري", icon: "bell" },
   { href: "/backups", label: "النسخ الاحتياطي", hint: "حالة النسخ واختبارات الاسترجاع", icon: "shield" },
   { href: "/audit", label: "سجل العمليات", hint: "مين عمل إيه وإمتى", icon: "history" },
   { href: "/labels", label: "طباعة ملصقات", hint: "ملصقات QR", icon: "printer" },

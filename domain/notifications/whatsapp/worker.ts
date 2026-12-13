@@ -65,17 +65,19 @@ export interface Claim {
   fetched: number;
 }
 
-export async function claimDue(now: Date, cfg: WaConfig = waConfig(), limit = CLAIM_LIMIT): Promise<Claim> {
+/** `userIds` limits a pass to some people (tests, and a future "send now" for one person). */
+export async function claimDue(now: Date, cfg: WaConfig = waConfig(), limit = CLAIM_LIMIT, userIds?: string[]): Promise<Claim> {
   return withTx(async (tx) => {
     // A worker that died mid-send leaves SENDING rows behind; give them back.
     await tx.whatsappDelivery.updateMany({
-      where: { status: "SENDING", claimedAt: { lt: new Date(now.getTime() - STALE_SENDING_MS) } },
+      where: { status: "SENDING", claimedAt: { lt: new Date(now.getTime() - STALE_SENDING_MS) }, ...(userIds ? { userId: { in: userIds } } : {}) },
       data: { status: "PENDING", claimedAt: null },
     });
     const due = await tx.$queryRaw<DueRow[]>`
       SELECT id, user_id, event_type, template_name, template_lang, params, button_path, urgent, status::text AS status, attempts, created_at
         FROM whatsapp_deliveries
        WHERE status IN ('PENDING', 'DEFERRED') AND next_attempt_at <= ${now.toISOString()}::timestamptz
+         AND (${userIds ?? null}::uuid[] IS NULL OR user_id = ANY(${userIds ?? null}::uuid[]))
        ORDER BY urgent DESC, created_at, id
        LIMIT ${limit}
        FOR UPDATE SKIP LOCKED`;
@@ -251,10 +253,10 @@ export async function sendClaimed(rows: ToSend[], driver: WhatsAppDriver, now = 
 }
 
 /** One pass: claim and send until nothing is due (bounded). */
-export async function tick(driver: WhatsAppDriver, now = new Date(), cfg: WaConfig = waConfig()) {
+export async function tick(driver: WhatsAppDriver, now = new Date(), cfg: WaConfig = waConfig(), userIds?: string[]) {
   const total = { claimed: 0, sent: 0, retry: 0, failed: 0 };
   for (let i = 0; i < 10; i++) {
-    const { toSend, fetched } = await claimDue(now, cfg);
+    const { toSend, fetched } = await claimDue(now, cfg, CLAIM_LIMIT, userIds);
     total.claimed += fetched;
     const r = await sendClaimed(toSend, driver, now);
     total.sent += r.sent;

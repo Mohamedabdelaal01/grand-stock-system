@@ -109,8 +109,8 @@
 - Dockerfile fixes for Railway: no BuildKit cache mount (Railway wants service-scoped ids), pnpm
   prepared at build time, dependencies installed on the runtime OS layer so Prisma ships the
   OpenSSL 3 schema engine.
-- Custom domain `stock.grandfurnitureeg.com` added on Railway; waiting for the owner's CNAME +
-  TXT records. `SEED_DEMO=false` in production.
+- Custom domain `stock.grandfurnitureeg.com`: the owner added the CNAME + TXT in Shopify, Railway
+  verified it and issued the certificate; shared `APP_URL` switched to it. `SEED_DEMO=false`.
 
 ### A — production domain
 - `domain/site/urls.ts`: every absolute URL comes from APP_URL; `productionDomain()` from
@@ -130,3 +130,26 @@
 - README chapter "دومين السيستم" with the owner's DNS steps (only the `stock` subdomain).
 - Tests: 19 unit (URL builder, redirect, cookie, QR formats, domain:check success + each failure,
   banner), 1 E2E.
+
+### B–D — WhatsApp notifications (log driver)
+- Schema (additive migration): user WhatsApp fields, `notification_prefs`, `whatsapp_deliveries`
+  (outbox, unique client key, NOTIFY trigger), `whatsapp_templates`, `whatsapp_inbound`,
+  `worker_heartbeats`; no-delete triggers on all of them.
+- `notify()` creates the in-app row and, in the same transaction, one outbox row per opted-in
+  recipient whose role and switch allow the event (CEO "everything" mode gets a copy). Every
+  notification call site is mapped to the Section 4 catalog; factory messages never carry the
+  customer name; phone-like params become "-".
+- 33 templates in code, all passing the linter (no param at start/end, none adjacent, ≤ 1 per 3
+  fixed words, ≤ 550 chars, no emoji/URL); params sanitized at send time.
+- Worker (`pnpm worker:notifications`): LISTEN + 5 s poll, SKIP LOCKED claims of 20, opt-in →
+  phone (201…) → budget → quiet hours → approved template → coalescing → send; backoff
+  30s/2m/10m/30m/2h, 6 attempts; daily summary; heartbeat; budget/failure alerts; SIGTERM.
+- Drivers: log and Meta Cloud API (token redacted from every error).
+- `pnpm wa:templates:sync` with the A4 gate; webhook with HMAC check, statuses by wamid, وقف /
+  شغّل and one auto-reply per 24 h; template status updates.
+- Screens: first-login card, حسابي ← إعدادات الإشعارات (per event, number, test message, CEO
+  mode), الإدارة ← واتساب (status, heartbeat, templates + sync, deliveries + filters + resend,
+  month vs limit and cost, not opted in, invalid numbers), CEO dashboard card, banner lines.
+- Demo seed: deliveries in every status, 2 opted-out users, 1 invalid number, templates
+  APPROVED / PENDING / REJECTED, one user left unasked.
+- Tests: 31 unit + 34 integration (WhatsApp) + demo assertions + 2 E2E.
