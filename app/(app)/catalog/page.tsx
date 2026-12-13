@@ -20,7 +20,8 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const actor = await requireActor();
   assertCan(actor, "catalog.view");
   const edit = can(actor, "catalog.edit");
-  const tab = TABS.find((t) => t.v === (await searchParams).tab)?.v ?? "models";
+  const sp = await searchParams;
+  const tab = TABS.find((t) => t.v === sp.tab)?.v ?? "models";
   const [categories, finishes, pieceTypes, models] = await Promise.all([
     prisma.category.findMany({ orderBy: [{ sort: "asc" }, { nameAr: "asc" }] }),
     prisma.finish.findMany({ orderBy: { nameAr: "asc" } }),
