@@ -15,7 +15,8 @@ import { addOpeningBalance, changeCondition } from "@/domain/stock/service";
 import { createContractRequest, decideReservation, cancelContract } from "@/domain/contracts/service";
 import { requirementStatus } from "@/domain/contracts/requirements";
 import { deliverScan } from "@/domain/contracts/delivery";
-import { uploadPdf } from "@/domain/production/attachments";
+import { uploadPdf, uploadPhoto } from "@/domain/production/attachments";
+import { decideReturn, fillShortageFromStock, recordReturn } from "@/domain/returns/service";
 import { advanceProduction, createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
 import { createTransfer, dispatchTransfer, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, submitCount } from "@/domain/counts/service";
@@ -67,6 +68,9 @@ async function samplePdf(title: string): Promise<Buffer> {
   page.drawText("Sample drawing for the demo data.", { x: 50, y: 720, size: 12, font });
   return Buffer.from(await doc.save());
 }
+
+/** A tiny real PNG so demo rejections and returns have a photo to open. */
+const DEMO_PHOTO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 async function makeUser(nameAr: string, username: string, role: Actor["role"], locationId: string | null): Promise<Actor> {
   const existing = await prisma.user.findUnique({ where: { username } });
@@ -223,11 +227,25 @@ export async function seedDemo() {
     await approve(b, r.reservationId!);
     await produceFor(b, r.contractId, "LOTUS-WALD", "الكومودينو بنفس لون الطقم بالظبط", b === "NSR");
   }
-  // 2 fully manufactured, IN_PROGRESS
+  const linesOf = (requestId: string) => prisma.productionRequestLine.findMany({ where: { requestId }, include: { pieceSku: { include: { pieceType: true } } } });
+  const rejectionPhoto = async () => [(await uploadPhoto(wm, "REJECTION_PHOTO", { name: "rejected.png", bytes: DEMO_PHOTO })).id];
+  // 2 fully manufactured, IN_PROGRESS (HLW's went back to the factory: one nightstand came scratched)
   for (const b of ["MAD", "HLW"]) {
     const r = await contract(bm[b]!, ["ROMA-WHT"]);
     const pr = await produceFor(b, r.contractId, "ROMA-WHT", "مقاس السرير 180×200");
     await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    if (b === "HLW") {
+      await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+      const photoIds = await rejectionPhoto();
+      await receiveProduction(wm, {
+        requestId: rid(), productionRequestId: pr.id, warehouseId: WH.id,
+        lines: (await linesOf(pr.id)).map((l) =>
+          l.pieceSku.pieceType.nameAr === "كومود"
+            ? { lineId: l.id, qty: l.qty - 1, rejectedQty: 1, reason: "BROKEN_OR_SCRATCHED", note: "خدش في وش الدرج", photoIds }
+            : { lineId: l.id, qty: l.qty },
+        ),
+      });
+    }
     await setFactoryInfo(fm, { requestId: rid(), productionRequestId: pr.id, expectedReadyDate: new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10), factoryNote: "الخشب وصل" });
   }
   // 2 READY
@@ -238,18 +256,59 @@ export async function seedDemo() {
     await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
   }
   // 2 received from the factory and assigned to the same contract
+  // (FSL's had one armchair rejected for a manufacturing defect; the factory remade it and it was received)
   for (const b of ["FSL", "MAD"]) {
     const r = await contract(bm[b]!, ["CLASSIC-WALD"]);
     const pr = await produceFor(b, r.contractId, "CLASSIC-WALD", "");
     await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
     await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
-    const lines = await prisma.productionRequestLine.findMany({ where: { requestId: pr.id } });
-    await receiveProduction(wm, { requestId: rid(), productionRequestId: pr.id, warehouseId: WH.id, lines: lines.map((l) => ({ lineId: l.id, qty: l.qty })) });
+    if (b === "FSL") {
+      await receiveProduction(wm, {
+        requestId: rid(), productionRequestId: pr.id, warehouseId: WH.id,
+        lines: (await linesOf(pr.id)).map((l) =>
+          l.pieceSku.pieceType.nameAr === "فوتيه"
+            ? { lineId: l.id, qty: l.qty - 1, rejectedQty: 1, reason: "MANUFACTURING_DEFECT", note: "الرجل مايلة", photoIds: [] }
+            : { lineId: l.id, qty: l.qty },
+        ),
+      });
+      await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+    }
+    const lines = await linesOf(pr.id);
+    await receiveProduction(wm, { requestId: rid(), productionRequestId: pr.id, warehouseId: WH.id, lines: lines.filter((l) => l.qty > l.qtyReceived).map((l) => ({ lineId: l.id, qty: l.qty - l.qtyReceived })) });
   }
   // 3 delivered (+1 partly delivered)
+  const delivered: Record<string, string> = {};
   for (const [b, c] of [["NSR", "NOVA-WALD"], ["AIN", "STAR-OAK"], ["HLW", "OSLO-GRY"]] as const) {
     const r = await contract(bm[b]!, [c]);
     await deliverAll(r.contractId);
+    delivered[b] = r.contractId;
+  }
+  // 3 customer returns on them: one waiting for the manager's decision, one replaced from stock
+  // and delivered again, one taken back without a replacement.
+  const deliveredSerial = async (contractId: string, pieceType: string) =>
+    (await prisma.stockUnit.findFirstOrThrow({
+      where: { status: "DELIVERED", pieceSku: { pieceType: { nameAr: pieceType } }, allocations: { some: { reservation: { contractId } } } },
+      orderBy: { serial: "asc" },
+    })).serial;
+  await recordReturn(wm, {
+    requestId: rid(), contractId: delivered.HLW!,
+    items: [{ scan: await deliveredSerial(delivered.HLW!, "ترابيزة وسط"), condition: "DAMAGED", reason: "TRANSPORT_OR_INSTALL_DAMAGE", note: "الإزاز اتشرخ في التركيب", photoIds: [(await uploadPhoto(wm, "RETURN_PHOTO", { name: "return.png", bytes: DEMO_PHOTO })).id] }],
+  });
+  {
+    const ret = await recordReturn(bm.NSR!, {
+      requestId: rid(), contractId: delivered.NSR!,
+      items: [{ scan: await deliveredSerial(delivered.NSR!, "ترابيزة وسط"), condition: "DAMAGED", reason: "MANUFACTURING_DEFECT", note: "الرجل بتتهز من أول يوم", photoIds: [] }],
+    });
+    await decideReturn(bm.NSR!, { requestId: rid(), returnId: ret.returnId, decision: "REPLACEMENT", note: "العميل عايز نفس الترابيزة سليمة" });
+    for (const s of await shortLines(delivered.NSR!)) await fillShortageFromStock(bm.NSR!, { requestId: rid(), contractId: delivered.NSR!, requirementId: s.requirementId });
+    await deliverAll(delivered.NSR!);
+  }
+  {
+    const ret = await recordReturn(wm, {
+      requestId: rid(), contractId: delivered.AIN!,
+      items: [{ scan: await deliveredSerial(delivered.AIN!, "دولاب أطفال"), condition: "GOOD", reason: "CUSTOMER_CHANGED_MIND", note: null, photoIds: [] }],
+    });
+    await decideReturn(bm.AIN!, { requestId: rid(), returnId: ret.returnId, decision: "NO_REPLACEMENT", note: "العميل لقى دولاب عنده ومش محتاجه" });
   }
   {
     const r = await contract(bm.ALX!, ["VENICE-GRY"]);

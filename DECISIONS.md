@@ -95,3 +95,6 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     approved MANAGER_DIRECT reservation, so the warehouse sees it in "التسليم" right away.
 35. **A decision note is required** for both choices (min 3 letters, form + service + DB CHECK),
     so the CEO can read why a piece was or was not replaced.
+36. **Every rejection sends the request back to the factory** (the request can't be complete
+    while a rejected piece is missing). The demo therefore shows one request still being remade
+    and one that was remade and received, rather than a rejection that leaves the request READY.

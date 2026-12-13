@@ -88,3 +88,14 @@
 - Tests: 8 integration (good/damaged, scan errors, replacement → fill → re-deliver, no
   replacement down to 0, permissions and photos, transitions refused outside the service, CEO
   summary), E2E (deliver → damaged return with a photo → replacement → fill from stock → deliver).
+
+### D — docs, demo data, final checks
+- CLAUDE.md: rules for A/B/C (where each status change is allowed, photos, migrations).
+- README (Arabic): the new flows and what each role does with them; `docs/project-plan-ar.md`
+  has an "إضافات بعد البناء" section.
+- Demo data: HLW's ROMA request had a scratched nightstand rejected (back in the factory,
+  rework 1); FSL's CLASSIC request had an armchair rejected, remade and received. Three returns:
+  HLW waiting for a decision (damaged in installation, with a photo), NSR replaced from stock and
+  delivered again (factory defect), AIN taken back without a replacement (good piece).
+- Final grep clean. typecheck, lint, migration lint, 658 unit+integration tests (domain coverage
+  87% statements / 93% lines), build and 7 E2E all green.

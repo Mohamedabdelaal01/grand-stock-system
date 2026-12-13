@@ -63,7 +63,7 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - R1 Hold/reserve in ONE tx with row locks; a unit is on at most one active allocation.
 - R2 SALES (own branch) or BRANCH_MANAGER registers; same OPEN number by same person adds lines.
 - R3 Only the contract branch's manager approves/rejects (reason required).
-- R4 Production requests: BRANCH_MANAGER for his branch only; quantity ≤ shortage.
+- R4 Production requests: BRANCH_MANAGER for their own branch only; quantity ≤ shortage.
 - R5 PDF only (magic bytes), size limit, random key, sha256; download by permission.
 - R6 Production state machine; cancel: BM while NEW, factory while NEW/IN_PROGRESS, reason.
 - R7 Receipt assigns to the same contract.  R8 Freed-stock offers.  R9 Scan-to-deliver.
@@ -72,6 +72,25 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - R13 Statuses change only through state machines.  R14 Server-side scoping everywhere.
 - R15 Idempotency keys.  R16 UTC stored, Cairo shown, phone `01[0125]xxxxxxxx`.
 - R17 Every mutation writes audit_logs with before/after.
+
+## Follow-up 01 rules (changes, rejections, returns)
+- A Submit sends a snapshot of what the review showed; the service returns `changes`
+  (TAKEN / BECAME_AVAILABLE) and the UI shows the change screen. Never reveal who took a piece.
+  The review step re-checks live (SSE → read-only preview); keep `useLive().subscribe` stable.
+- B Receipt lines carry good + rejected (reason enum, note, ≤ 3 photos). Rejected pieces
+  create no units. READY → IN_PROGRESS (rework) happens ONLY in `receiveProduction`, via
+  `assertReworkFromReceipt`; it bumps `rework_count` and is audited.
+- C A DELIVERED unit leaves that status ONLY through `recordReturn` (`planCustomerReturn` +
+  `applyCustomerReturn`, CUSTOMER_RETURN movement); it comes back FREE, good units run R8.
+  Requirements change only in `decideReturn` (REPLACEMENT: delivered − 1, contract reopens via
+  `assertReopenForReplacement`; NO_REPLACEMENT: delivered − 1 and required − 1). The factory
+  sees MANUFACTURING_DEFECT items only, never contract or customer data.
+- Photos: upload first (`uploadPhoto`, magic bytes JPEG/PNG/WebP ≤ 10 MB), then
+  `linkPhotos` in the same tx as the rejection/return (`entity_attachments`). Downloads go
+  through `/api/attachments/:id` → `authorizeAttachment` (same rights as the linked row).
+- New migrations: additive only. `ALTER TYPE … ADD VALUE` is fine; `ALTER COLUMN … TYPE` is
+  blocked by the linter. New tables add their no-delete/no-truncate triggers inside their own
+  migration (`forbid_delete()`), not in init_extra.sql.
 
 ## Durability (D1–D10)
 No hard deletes (triggers) · append-only ledgers · migration linter + PRE_DEPLOY backup ·

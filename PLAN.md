@@ -24,7 +24,7 @@ Phases from the build spec (Section 13), in order. All are done; see PROGRESS.md
 | A Change notice | live review step (SSE → read-only re-check, "اتغيّرت دلوقتي"), submit snapshot, `changes` in the response, change screen | done |
 | B Rejections at receipt | good/rejected per line with reason + photos, `production_rejections`, READY→IN_PROGRESS rework (receipt service only), notifications, factory/BM/sales history, CEO "جودة المصنع" | done |
 | C Customer returns | `customer_returns(+items)`, CUSTOMER_RETURN movement, DELIVERED→IN_STOCK/DAMAGED (return service only), decision REPLACEMENT/NO_REPLACEMENT, "سكّن من المخزون" on the shortage card, CEO "المرتجعات", factory defect list | done |
-| D Docs & demo | CLAUDE.md rules, README per role, plan addendum, demo seed, PROGRESS/DECISIONS | planned |
+| D Docs & demo | CLAUDE.md rules, README per role, plan addendum, demo seed, PROGRESS/DECISIONS | done |
 
 Migrations stay additive: new enums/values (`ALTER TYPE … ADD VALUE`), new columns with defaults,
 new tables with the no-delete/no-truncate triggers; the PDF-only CHECK on attachments is
