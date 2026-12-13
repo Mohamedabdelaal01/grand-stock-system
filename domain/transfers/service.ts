@@ -139,6 +139,8 @@ export async function dispatchTransfer(actor: Actor, input: { requestId: string;
       titleAr: `تحويل ${t.code} في الطريق ليك`,
       bodyAr: `${units.length} قطعة من ${t.fromLocation.nameAr} — امسحها وانت بتستلم`,
       link: `/transfers/${t.id}`,
+      event: "transfer.dispatched",
+      wa: { params: [t.code, t.fromLocation.nameAr, units.length], path: `/transfers/${t.id}` },
     });
     await emit(tx, { type: "transfer", ids: [t.id] });
     await emit(tx, { type: "stock" });

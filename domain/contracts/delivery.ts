@@ -75,6 +75,8 @@ export async function deliverScan(actor: Actor, input: { requestId: string; cont
         titleAr: `عقد ${contract.contractNumber} اتسلّم بالكامل`,
         bodyAr: contract.customerName,
         link: `/contracts/${contract.id}`,
+        event: "contract.delivered",
+        wa: { params: [reqs.reduce((s, r) => s + r.qtyDelivered, 0), contract.contractNumber, 0], path: `/contracts/${contract.id}` },
       });
     }
     await audit(tx, actor, "delivery.unit", "stock_unit", unit.id, { status: unitRow.status }, {

@@ -39,6 +39,8 @@ export async function housekeeping(now = new Date()) {
         titleAr: `الحجز على عقد ${r.contract.contractNumber} هيخلص ${countdown(r.holdExpiresAt!, now)}`,
         bodyAr: `${r.contract.customerName} — وافق أو ارفض قبل ما القطع ترجع متاحة`,
         link: "/inbox",
+        event: "contract.hold_reminder",
+        wa: { params: [r.contract.contractNumber, countdown(r.holdExpiresAt!, now).replace(/^فاضل\s+/, "")], path: "inbox" },
       });
     });
   }
@@ -65,6 +67,8 @@ export async function housekeeping(now = new Date()) {
         titleAr: `عقد ${r.contract.contractNumber} متسكّن من أكتر من ${s.reservationAgingDays} يوم وما اتسلّمش`,
         bodyAr: `${r.contract.customerName} — كلّم العميل يحدد معاد تسليم`,
         link: `/contracts/${r.contract.id}`,
+        event: "contract.reservation_aging",
+        wa: { params: [r.contract.contractNumber, s.reservationAgingDays], path: `/contracts/${r.contract.id}` },
       });
     });
   }

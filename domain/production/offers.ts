@@ -6,6 +6,7 @@ import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, factoryManagers, notifyUsers } from "@/domain/core/notify";
+import { locationName } from "@/domain/notifications/facts";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import type { ReleasedUnit } from "@/domain/reservations/allocate";
 
@@ -42,6 +43,8 @@ export async function afterRelease(tx: Tx, _actor: Actor, released: ReleasedUnit
           bodyAr: `${unit.pieceSku.pieceType.nameAr} ${unit.pieceSku.variant.model.nameAr} ${unit.pieceSku.variant.finish.nameAr} (${unit.serial}) — عقد ${line.contract_number ?? ""} — طلب ${line.code}`,
           link: "/inbox",
           action: { kind: "freed_offer", offerId: offer.id, label: "سكّن من المخزون" },
+          event: "stock.freed_offer",
+          wa: { params: [1, line.contract_number ?? "-"], path: "inbox" },
         });
       }
     }
@@ -134,6 +137,11 @@ export async function acceptFreedOffer(actor: Actor, input: { requestId: string;
         ? "كل القطع اتسكّنت من المخزون — مش محتاج يتصنّع"
         : `قطعة اتسكّنت من المخزون بدل التصنيع — عقد ${request.contract.contractNumber}`,
       link: `/production/${request.id}`,
+      event: "production.cancelled_by_branch",
+      wa: {
+        params: [request.code, await locationName(tx, request.branchId), "قطع اتسكّنت من المخزون بدل التصنيع"],
+        path: `/production/${request.id}`,
+      },
     });
     await emit(tx, { type: "production", ids: [request.id] });
     await emit(tx, { type: "reservation", ids: [request.contract.id], branchId: request.branchId });

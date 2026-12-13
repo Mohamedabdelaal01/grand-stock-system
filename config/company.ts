@@ -47,3 +47,25 @@ export type Settings = typeof settings;
 export const deployment = {
   productionDomain: "stock.grandfurnitureeg.com",
 } as const;
+
+/**
+ * WhatsApp notifications (follow-up 02, Section 0). Every value can be overridden by the
+ * environment variable of the same name (see .env.example).
+ */
+export const whatsapp = {
+  /** Stays false until the Meta setup in the README is done. */
+  enabled: false,
+  /** "log" = writes the message to the delivery row and the log, never calls the network. */
+  driver: "log" as "log" | "cloud",
+  graphVersion: "v26.0",
+  ceoMode: "summary" as "summary" | "everything",
+  /** Africa/Cairo, before showrooms open at 11:00. */
+  dailySummaryTime: "10:45",
+  /** Africa/Cairo; non-urgent messages wait until it ends. */
+  quietHours: "00:30-10:30",
+  coalesceWindowSeconds: 90,
+  coalesceMinEvents: 4,
+  monthlyLimit: 20000,
+  /** Per delivered message, shown on screen as an estimate. */
+  estCostUsd: 0.0045,
+} as const;

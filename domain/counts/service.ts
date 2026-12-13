@@ -54,6 +54,14 @@ export async function createCountSession(actor: Actor, raw: z.input<typeof creat
         titleAr: `جرد جديد ${s.code}`,
         bodyAr: `${loc.nameAr} — افتح الجلسة وابدأ امسح`,
         link: `/counts/${s.id}`,
+        event: "count.session_assigned",
+        wa: {
+          params: [
+            loc.nameAr,
+            input.categoryId ? ((await tx.category.findUnique({ where: { id: input.categoryId }, select: { nameAr: true } }))?.nameAr ?? "-") : "كل الأقسام",
+          ],
+          path: `/counts/${s.id}`,
+        },
       });
     }
     await emit(tx, { type: "count", ids: [s.id] });
@@ -196,6 +204,8 @@ export async function submitCount(actor: Actor, input: { requestId: string; sess
       titleAr: `جرد ${s.code} مستني اعتماد`,
       bodyAr: `${s.location.nameAr} — ${variances.length} فرق`,
       link: `/counts/${s.id}`,
+      event: "count.approval_needed",
+      wa: { params: [s.location.nameAr, variances.length], path: `/counts/${s.id}` },
     });
     await emit(tx, { type: "count", ids: [s.id] });
     return { variances: variances.length, expected: expected.length, scanned: entries.length };

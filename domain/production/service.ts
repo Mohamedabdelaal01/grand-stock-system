@@ -8,6 +8,9 @@ import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { cairoDay, locationName } from "@/domain/notifications/facts";
+import type { NotificationInput } from "@/domain/notifications/notify";
+import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { qtySchema, reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
@@ -156,6 +159,12 @@ export async function createProductionRequest(actor: Actor, raw: ProductionReque
       titleAr: `${input.urgent ? "عاجل: " : ""}طلب تصنيع ${pr.code}`,
       bodyAr: `${variant.model.nameAr} ${variant.finish.nameAr} — ${branch?.nameAr ?? ""}${contract ? ` — عقد ${contract.contractNumber}` : input.purpose === "DISPLAY" ? " — للعرض" : " — للمخزون"}`,
       link: `/production/${pr.id}`,
+      event: "production.new_request",
+      wa: {
+        params: [pr.code, branch?.nameAr, `${variant.model.nameAr} ${variant.finish.nameAr}`, input.neededBy ? cairoDay(new Date(`${input.neededBy}T12:00:00Z`)) : "مفيش ميعاد"],
+        path: `/production/${pr.id}`,
+        urgent: !!input.urgent,
+      },
     });
     await emit(tx, { type: "production", ids: [pr.id], branchId });
     if (contract) await emit(tx, { type: "contract", ids: [contract.id], branchId });
@@ -173,10 +182,16 @@ async function lockRequest(tx: Tx, id: string) {
   return pr;
 }
 
-async function notifyRequester(tx: Tx, pr: Awaited<ReturnType<typeof lockRequest>>, titleAr: string, bodyAr: string) {
+async function notifyRequester(
+  tx: Tx,
+  pr: Awaited<ReturnType<typeof lockRequest>>,
+  titleAr: string,
+  bodyAr: string,
+  whatsapp?: Pick<NotificationInput, "event" | "wa">,
+) {
   const ids = [pr.requestedBy, ...(await branchManagers(tx, pr.branchId))];
   if (pr.contract) ids.push(pr.contract.salesUserId);
-  await notifyUsers(tx, ids, { type: "production.update", titleAr, bodyAr, link: `/production/${pr.id}` });
+  await notifyUsers(tx, ids, { type: "production.update", titleAr, bodyAr, link: `/production/${pr.id}`, ...whatsapp });
 }
 
 /** R6: FACTORY_MANAGER moves NEW → IN_PROGRESS → READY. */
@@ -201,6 +216,7 @@ export async function advanceProduction(
       pr,
       input.to === "IN_PROGRESS" ? `المصنع بدأ في طلب ${pr.code}` : `طلب ${pr.code} جاهز في المصنع`,
       label,
+      { event: "production.status_changed", wa: { params: [pr.code, input.to === "IN_PROGRESS" ? "بدأ التصنيع" : "جاهز للاستلام"], path: `/production/${pr.id}` } },
     );
     if (input.to === "READY") {
       await notifyUsers(tx, await warehouseManagers(tx), {
@@ -208,6 +224,8 @@ export async function advanceProduction(
         titleAr: `طلب ${pr.code} جاهز للاستلام`,
         bodyAr: label,
         link: `/production/${pr.id}`,
+        event: "production.ready_to_receive",
+        wa: { params: [pr.code, await locationName(tx, pr.branchId)], path: `/production/${pr.id}` },
       });
     }
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
@@ -244,6 +262,9 @@ export async function setFactoryInfo(actor: Actor, raw: z.input<typeof factoryIn
       pr,
       `تحديث من المصنع على طلب ${pr.code}`,
       [input.expectedReadyDate ? `متوقع يجهز ${input.expectedReadyDate}` : null, input.factoryNote].filter(Boolean).join(" — ") || "اتشال الميعاد المتوقع",
+      input.expectedReadyDate && input.expectedReadyDate !== pr.expectedReadyDate?.toISOString().slice(0, 10)
+        ? { event: "production.expected_date_set", wa: { params: [pr.code, cairoDay(new Date(`${input.expectedReadyDate}T12:00:00Z`))], path: `/production/${pr.id}` } }
+        : undefined,
     );
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
     return { ok: true };
@@ -273,9 +294,14 @@ export async function cancelProduction(
         titleAr: `طلب ${pr.code} اتلغى من الفرع`,
         bodyAr: reason,
         link: `/production/${pr.id}`,
+        event: "production.cancelled_by_branch",
+        wa: { params: [pr.code, await locationName(tx, pr.branchId), reason], path: `/production/${pr.id}`, hideFromFactory: [pr.contract?.customerName] },
       });
     } else {
-      await notifyRequester(tx, pr, `المصنع لغى طلب ${pr.code}`, reason);
+      await notifyRequester(tx, pr, `المصنع لغى طلب ${pr.code}`, reason, {
+        event: "production.cancelled_by_factory",
+        wa: { params: [pr.code, reason], path: `/production/${pr.id}` },
+      });
     }
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
     if (pr.contractId) await emit(tx, { type: "contract", ids: [pr.contractId], branchId: pr.branchId });
@@ -325,6 +351,12 @@ export async function onContractCancelled(tx: Tx, actor: Actor, contract: Contra
       titleAr: pr.status === "NEW" ? `طلب ${pr.code} اتلغى` : `طلب ${pr.code} بقى للمخزون`,
       bodyAr: `عقد ${contract.contractNumber} اتلغى${pr.status === "NEW" ? "" : " — كمّل التصنيع والقطع هتدخل المخزن متاحة"}`,
       link: `/production/${pr.id}`,
+      event: "production.cancelled_by_branch",
+      wa: {
+        params: [pr.code, await locationName(tx, pr.branchId), pr.status === "NEW" ? "العقد اتلغى" : "العقد اتلغى والطلب بقى للمخزون"],
+        path: `/production/${pr.id}`,
+        hideFromFactory: [contract.customerName],
+      },
     });
     await emit(tx, { type: "production", ids: [pr.id] });
   }
@@ -450,17 +482,26 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
       const model = `${pr.variant.model.nameAr} ${pr.variant.finish.nameAr}`;
       for (const r of rejected) {
         const title = `اترفض ${r.qty} ${r.pieceName} من طلب ${pr.code} — السبب: ${r.reason}`;
+        const wa = {
+          params: [`${r.qty} ${r.pieceName}`, pr.code, r.reason],
+          path: `/production/${pr.id}`,
+          hideFromFactory: [pr.contract?.customerName],
+        };
         await notifyUsers(tx, await factoryManagers(tx), {
           type: "production.rejected",
           titleAr: title,
           bodyAr: `${model} — هيرجع للتصنيع`,
           link: `/production/${pr.id}`,
+          event: "production.rejected_at_receipt",
+          wa,
         });
         await notifyUsers(tx, [pr.requestedBy, ...(pr.contract ? [pr.contract.salesUserId] : [])], {
           type: "production.rejected",
           titleAr: title,
           bodyAr: `${model} — المصنع هيعمله تاني${pr.contract ? ` — عقد ${pr.contract.contractNumber}` : ""}`,
           link: `/production/${pr.id}`,
+          event: "production.rejected_at_receipt",
+          wa,
         });
       }
     }
@@ -501,7 +542,10 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
         titleAr: `وصلت المخزن واتسكّنت على عقد رقم ${pr.contract.contractNumber}`,
         bodyAr: `${created.length} قطعة من ${pr.variant.model.nameAr} ${pr.variant.finish.nameAr} — جاهزة للتسليم`,
         link: `/contracts/${pr.contract.id}`,
+        event: "production.received",
+        wa: { params: [created.length, pr.code], path: `/production/${pr.id}` },
       });
+      await notifyIfReadyForDelivery(tx, pr.contract.id);
       await emit(tx, { type: "contract", ids: [pr.contract.id], branchId: pr.contract.branchId });
     } else if (pr.purpose === "DISPLAY") {
       const t = await tx.transfer.create({
@@ -523,6 +567,8 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
         titleAr: `طلب العرض ${pr.code} وصل المخزن`,
         bodyAr: `${created.length} قطعة — اتعمل تحويل ${t.code} لفرعك`,
         link: `/production/${pr.id}`,
+        event: "production.received",
+        wa: { params: [created.length, pr.code], path: `/production/${pr.id}` },
       });
       await emit(tx, { type: "transfer", ids: [t.id] });
     } else {
@@ -531,6 +577,8 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
         titleAr: `طلب ${pr.code} دخل المخزن`,
         bodyAr: `${created.length} قطعة بقت متاحة في ${wh.nameAr}`,
         link: `/production/${pr.id}`,
+        event: "production.received",
+        wa: { params: [created.length, pr.code], path: `/production/${pr.id}` },
       });
       await afterRelease(
         tx,

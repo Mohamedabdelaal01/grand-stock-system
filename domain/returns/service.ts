@@ -8,6 +8,8 @@ import { DomainError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { locationName } from "@/domain/notifications/facts";
+import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { getSettings } from "@/domain/core/settings";
 import { requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
@@ -173,12 +175,16 @@ export async function recordReturn(actor: Actor, raw: RecordReturnInput) {
       titleAr: `مرتجع على عقد ${contract.contractNumber} محتاج قرارك`,
       bodyAr: `${summary} — اتستلم في ${location.nameAr}`,
       link: `/returns/${ret.id}`,
+      event: "return.recorded",
+      wa: { params: [ret.code, contract.contractNumber, items.length], path: `/returns/${ret.id}` },
     });
     await notifyUsers(tx, [contract.salesUserId], {
       type: "return.recorded",
       titleAr: `العميل رجّع ${items.length} قطعة من عقد ${contract.contractNumber}`,
       bodyAr: `${summary} — مدير الفرع هياخد قرار`,
       link: `/contracts/${contract.id}`,
+      event: "return.recorded",
+      wa: { params: [ret.code, contract.contractNumber, items.length], path: `/returns/${ret.id}` },
     });
     const defects = items.filter((i) => i.reason === "MANUFACTURING_DEFECT");
     if (defects.length) {
@@ -188,6 +194,8 @@ export async function recordReturn(actor: Actor, raw: RecordReturnInput) {
         titleAr: `مرتجع عيب تصنيع: ${defects.map((d) => d.label).join("، ")}`,
         bodyAr: `${ret.code} — ${RETURN_REASON_AR.MANUFACTURING_DEFECT}`,
         link: "/quality",
+        event: "return.manufacturing_defect",
+        wa: { params: [defects.length, [...new Set(defects.map((d) => d.label))].join("، ")], path: "quality", hideFromFactory: [contract.customerName] },
       });
     }
     await afterRelease(tx, actor, released);
@@ -264,6 +272,11 @@ export async function decideReturn(actor: Actor, raw: z.input<typeof decideRetur
           : `مرتجع عقد ${contract.contractNumber}: من غير بديل`,
       bodyAr: `${actor.nameAr} — ${input.note}`,
       link: `/contracts/${contract.id}`,
+      event: "return.decided",
+      wa: {
+        params: [contract.contractNumber, input.decision === "REPLACEMENT" ? "العميل هياخد بديل" : "من غير بديل"],
+        path: `/contracts/${contract.id}`,
+      },
     });
     await emit(tx, { type: "contract", ids: [contract.id], branchId: contract.branchId });
     return { status: "DECIDED" as const, contractStatus };
@@ -331,7 +344,10 @@ export async function fillShortageFromStock(actor: Actor, raw: z.input<typeof fi
       titleAr: `اتسكّن ${units.length} قطعة على عقد ${contract.contractNumber}`,
       bodyAr: `من المخزون — ${actor.nameAr}`,
       link: `/contracts/${contract.id}`,
+      event: "contract.hold_approved",
+      wa: { params: [contract.contractNumber, await locationName(tx, contract.branchId), units.length], path: `/contracts/${contract.id}` },
     });
+    await notifyIfReadyForDelivery(tx, contract.id);
     await emit(tx, { type: "reservation", ids: [contract.id], branchId: contract.branchId });
     await emit(tx, { type: "stock", ids: [status.pieceSkuId] });
     return { reserved: units.length, stillShort: status.qtyShort - units.length, reservationId: reservation.id };
