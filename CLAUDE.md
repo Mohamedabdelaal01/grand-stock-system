@@ -1,0 +1,80 @@
+# Grand Stock — notes for coding agents
+
+Stock, contract and factory system for Grand Furniture (6 branches, 1 warehouse, 1 factory).
+Arabic RTL, mobile first. Spec: `docs/mega-prompt-furniture-stock-system.md` (wins over
+`docs/project-plan-ar.md`). Defaults and judgment calls: `DECISIONS.md`.
+Next.js here is newer than most training data: read `AGENTS.md` and `node_modules/next/dist/docs/`.
+
+## Commands
+```
+pnpm dev                     # local app (needs Postgres + .env)
+pnpm typecheck && pnpm lint  # tsc + eslint --max-warnings=0
+pnpm test                    # vitest: unit + integration (integration recreates grand_test)
+pnpm vitest run --coverage   # /domain coverage gate ≥ 80% lines/statements
+pnpm build && pnpm test:e2e  # Playwright, Pixel 7 viewport, fresh grand_e2e + demo data
+pnpm db:migrate              # new migration (dev)  — must pass pnpm db:lint
+pnpm db:deploy               # lint → pre-deploy backup if pending → migrate → seed
+pnpm job:housekeeping | job:backup | restore
+```
+Test DB: `TEST_DATABASE_URL` (default postgresql://grand:grand@localhost:5432/grand_test).
+The role needs CREATEDB (restore test makes `restore_test_<ts>` databases).
+E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the server.
+
+## Layout
+- `domain/<area>/service.ts` — every write. `state.ts` — the state machines (R13).
+- `domain/queries/*` — read models, always scoped by role (R14).
+- `domain/core` — actor, audit, codes (U-000123, C-…), errors, events (SSE), idempotency,
+  notify, settings (config/company.ts + app_settings overrides), validation (digits, phone).
+- `domain/stock/movements.ts` — `createUnit` / `moveUnit` / `lockUnit`: the only way a unit
+  changes; each call appends a stock_movement.
+- `domain/backup/*` — D3–D10 (dump, age encrypt, off-site, retention, restore test, integrity).
+- `app/(app)/**` — pages; `app/actions/*` — server actions (thin: parse → domain → revalidate).
+- `app/api/*` — health, health/backups, export, reports, excel, attachments, stream (SSE), v1.
+- `lib/` — db (lazy Prisma proxy + `withTx`), auth, permissions (MATRIX, scope*), storage
+  (local | s3), env (fail fast, Arabic + English), realtime listener.
+- `jobs/`, `scripts/` — run with tsx; must NOT import `server-only` modules.
+- `prisma/sql/init_extra.sql` — triggers (no delete, append-only ledgers) and views.
+
+## Conventions
+- Mutations: server action → `domain` service → `withTx` → state machine → `moveUnit` →
+  `audit()` → `emit()`; client passes a `requestId` (uuid per form/scan) for idempotency.
+- Never delete business rows; DB triggers block DELETE/TRUNCATE. Use status/isActive.
+- Never UPDATE stock_movements or audit_logs (append-only).
+- Store UTC, show Africa/Cairo (`lib/format`). Latin digits; inputs accept Arabic-Indic.
+- UI copy is Egyptian Arabic. Orange (#F5851F) only for the primary action, active nav,
+  focus and counters. Pill buttons, 10px radius, Tajawal.
+- No dead buttons and no unfinished-work markers in code or copy.
+- Errors users see: `DomainError` with an Arabic message; `ForbiddenError`, `NotFoundError`.
+
+## Workflow (W1–W9)
+1. W1 Sales registers a contract (number, customer, phone, lines: full set or pieces).
+2. W2 Pieces that exist are HELD (temporary, APPROVAL_HOLD_HOURS); missing ones are SHORT.
+   Never fails on partial stock. Warehouse sees holds live.
+3. W3 Branch manager approves → RESERVED on the contract; rejects/expires → FREE.
+   Approved reservations never expire; aging alert after RESERVATION_AGING_DAYS.
+4. W4–W5 Branch manager creates a production request (CONTRACT needs a PDF; DISPLAY; STOCK).
+5. W6 Factory: NEW → IN_PROGRESS → READY (expected date + note any time).
+6. W7 Warehouse receives READY → new units with QR; CONTRACT purpose → reserved on the same
+   contract; DISPLAY → draft transfer to the branch; STOCK → free stock.
+7. W8 A unit that becomes FREE is offered to contracts short of that piece.
+8. W9 Delivery by contract, scanning every unit; contract closes when all delivered.
+
+## Rules (R1–R17, short)
+- R1 Hold/reserve in ONE tx with row locks; a unit is on at most one active allocation.
+- R2 SALES (own branch) or BRANCH_MANAGER registers; same OPEN number by same person adds lines.
+- R3 Only the contract branch's manager approves/rejects (reason required).
+- R4 Production requests: BRANCH_MANAGER for his branch only; quantity ≤ shortage.
+- R5 PDF only (magic bytes), size limit, random key, sha256; download by permission.
+- R6 Production state machine; cancel: BM while NEW, factory while NEW/IN_PROGRESS, reason.
+- R7 Receipt assigns to the same contract.  R8 Freed-stock offers.  R9 Scan-to-deliver.
+- R10 Cancellations release units.  R11 Transfers: DRAFT → DISPATCHED (IN_TRANSIT) → RECEIVED.
+- R12 Counts: blind; variance ≤ COUNT_APPROVAL_THRESHOLD → warehouse manager, else CEO.
+- R13 Statuses change only through state machines.  R14 Server-side scoping everywhere.
+- R15 Idempotency keys.  R16 UTC stored, Cairo shown, phone `01[0125]xxxxxxxx`.
+- R17 Every mutation writes audit_logs with before/after.
+
+## Durability (D1–D10)
+No hard deletes (triggers) · append-only ledgers · migration linter + PRE_DEPLOY backup ·
+nightly encrypted off-site dump (age public key only on the server) · PDF mirror with
+checksum · Sunday restore test · nightly integrity check · red banner + alerts + heartbeat ·
+manual backup + full Excel export · `pnpm restore` + RESTORE.md.

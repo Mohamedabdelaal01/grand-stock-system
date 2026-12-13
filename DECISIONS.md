@@ -1,0 +1,63 @@
+# Decisions
+
+Defaults and judgment calls made while building, so nobody has to rediscover them.
+Owner confirmation pending on the first two.
+
+## Business defaults
+1. **Locations.** 6 branches as on the website (FSL فيصل, NSR مدينة نصر, MAD زهراء المعادي,
+   HLW حلوان, AIN عين شمس, ALX رشدي - الإسكندرية), one warehouse **WH1 "المخزن الرئيسي"**, one
+   factory **FAC "المصنع"**, plus a virtual **TRN "في الطريق"** for units in transit. The owner
+   confirmed 1 warehouse + 1 factory + 6 branches (one manager each, sales under him); the
+   warehouse and factory names are defaults until the owner gives the real ones
+   (editable in الإدارة ← الفروع والمخازن, or `config/company.ts`).
+2. **Settings** (config/company.ts, overridable in الإدارة ← الإعدادات): hold 24h, aging alert
+   30 days, display units reservable, contract numbers unique per branch, count approval
+   threshold 3, PDF max 15 MB, Latin digits, Africa/Cairo. `digits` stays config-only: the UI
+   always shows Latin digits and accepts Arabic-Indic input everywhere.
+3. **Contract numbers** are unique per branch (CONTRACT_NUMBER_SCOPE=branch). The same
+   salesperson re-entering an OPEN contract number adds lines to it; anyone else gets an error.
+4. **Delivered units keep commitment RESERVED** with status DELIVERED, so the contract and the
+   unit history keep pointing at each other.
+5. **Freed-stock offers (R8)** are made only for IN_STOCK units, not display pieces, so a
+   showroom is never emptied by an automatic offer.
+6. **Transfers** keep removed items as rows with a `removed` flag (no deletes).
+7. **A transfer closes itself** when the last unit is scanned in; "قفل الاستلام" closes it
+   early and marks the rest missing.
+8. **Production detail `/production/[id]`** is one page for every role; what you can do on it
+   depends on your role. After a full receipt the page keeps a "اطبع الملصقات" button for the
+   received units.
+9. **Dashboard** is CEO/ADMIN only (enforced in the query, not just the page). Reports are
+   offered per role and scoped to the user's branch/area.
+
+## Technical
+10. **Next.js 16 with `cacheComponents` off.** Pages are dynamic and per user; freshness comes
+    from SSE + `router.refresh()` (debounced) instead of a cache layer.
+11. **Realtime**: Postgres LISTEN/NOTIFY → one SSE stream per tab → refresh. 20 s polling
+    fallback when the stream is down.
+12. **Idempotency**: an `idempotency_keys` table keyed by the client's `requestId` (uuid per
+    form mount / per scan). Kept 30 days.
+13. **Forms** use controlled React state + zod on the server (react-hook-form was dropped as
+    unused weight). shadcn-style components are hand-written in `components/ui` for RTL.
+14. **Logo** comes from the owner's uploaded file, converted and served locally from
+    `/public/brand/grand-logo.png` (`company.logoPath`), so the app never depends on the
+    website being up.
+15. **Labels page** lives outside the app shell (`/labels`) so it prints clean A4 sheets
+    (3 × 8, QR SVG, "start after N used labels").
+16. **Manual backup** ("خد نسخة احتياطية دلوقتي") runs in the web process, fire-and-forget,
+    refusing to start if another DB backup started within 30 minutes.
+17. **Backups pick pg_dump/pg_restore matching the server's major version**; the image ships
+    clients 16, 17 and 18 side by side (`PG_BIN_DIR` overrides). A newer client can emit
+    settings an older server rejects.
+18. **One Docker image** for web, both crons and the pre-deploy step; it keeps full
+    `node_modules` and sources so tsx jobs, migrations and the restore tool run inside it.
+    No railway.json: the dashboard settings are documented in README.
+19. **The restore test runs Sundays** (Cairo time) or always with `BACKUP_RESTORE_TEST=always`;
+    PRE_DEPLOY backups skip PDFs, pruning and the integrity check to keep deploys fast.
+20. **Primary bucket URL style**: virtual-hosted by default; `S3_FORCE_PATH_STYLE=true` for
+    older Railway buckets. The off-site client uses path style whenever an endpoint is set
+    (R2, B2, MinIO).
+21. **E2E** runs against the production build on a Pixel 7 viewport with a fresh `grand_e2e`
+    database and the demo data; tests read the DB only to pick data, every change goes
+    through the UI. `PW_CHROMIUM` lets a machine use an already-installed Chromium.
+22. **Demo data** (`SEED_DEMO=true`) is created through the domain services, not raw inserts,
+    so it is consistent with every rule. Password `Demo@2026` for all demo users.

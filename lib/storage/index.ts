@@ -67,7 +67,7 @@ export class S3Driver implements StorageDriver {
     this.client = new S3Client({
       endpoint: cfg.endpoint,
       region: cfg.region,
-      forcePathStyle: false,
+      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === "true",
       credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
     });
   }
