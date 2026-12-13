@@ -61,6 +61,10 @@ export async function seedBase() {
 async function main() {
   await seedBase();
   console.log("seed: base data ok");
+  if (process.env.SEED_DEMO === "true") {
+    const { seedDemo } = await import("./seed-demo");
+    await seedDemo();
+  }
 }
 
 if (process.argv[1]?.endsWith("seed.ts")) {
