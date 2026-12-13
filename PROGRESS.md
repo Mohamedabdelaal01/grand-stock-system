@@ -99,3 +99,57 @@
   delivered again (factory defect), AIN taken back without a replacement (good piece).
 - Final grep clean. typecheck, lint, migration lint, 658 unit+integration tests (domain coverage
   87% statements / 93% lines), build and 7 E2E all green.
+
+## Follow-up 02
+
+### Deploy (2026-12-13)
+- Railway project "grand-stock": Postgres 18 in Amsterdam with daily/weekly/monthly backups and
+  point-in-time recovery, bucket "files", web service (pre-deploy `pnpm db:deploy`, healthcheck
+  `/api/health`, port 3000), housekeeping and backup crons, all built from `main`.
+- Dockerfile fixes for Railway: no BuildKit cache mount (Railway wants service-scoped ids), pnpm
+  prepared at build time, dependencies installed on the runtime OS layer so Prisma ships the
+  OpenSSL 3 schema engine.
+- Custom domain `stock.grandfurnitureeg.com`: the owner added the CNAME + TXT in Shopify, Railway
+  verified it and issued the certificate; shared `APP_URL` switched to it. `SEED_DEMO=false`.
+
+### A — production domain
+- `domain/site/urls.ts`: every absolute URL comes from APP_URL; `productionDomain()` from
+  PRODUCTION_DOMAIN or config/company.ts.
+- `proxy.ts` (Next 16's middleware): 308 from `*.up.railway.app` to APP_URL when
+  `DOMAIN_REDIRECT_ENABLED=true`, except `/api/health*` and `/api/webhooks/*`, and never while
+  APP_URL is itself a Railway address.
+- Session cookie options in one place, host-only (no Domain); unit test on the Set-Cookie header
+  and an E2E check on the real login response.
+- QR labels now encode `GRAND:U-000123:<token>` (no URL). The scanner still reads the old URL
+  labels. Health returns `app` and `build`.
+- `pnpm domain:check`: CNAME, HTTPS with normal TLS checks, same app + same build; Arabic and
+  English line per step, non-zero exit on failure, result saved for the admin "الدومين" card
+  ("افحص دلوقتي" button, audited). Housekeeping runs it once a day once APP_URL is the domain.
+  The red banner (CEO/admin) shows while APP_URL is a Railway address in production or the last
+  check failed.
+- README chapter "دومين السيستم" with the owner's DNS steps (only the `stock` subdomain).
+- Tests: 19 unit (URL builder, redirect, cookie, QR formats, domain:check success + each failure,
+  banner), 1 E2E.
+
+### B–D — WhatsApp notifications (log driver)
+- Schema (additive migration): user WhatsApp fields, `notification_prefs`, `whatsapp_deliveries`
+  (outbox, unique client key, NOTIFY trigger), `whatsapp_templates`, `whatsapp_inbound`,
+  `worker_heartbeats`; no-delete triggers on all of them.
+- `notify()` creates the in-app row and, in the same transaction, one outbox row per opted-in
+  recipient whose role and switch allow the event (CEO "everything" mode gets a copy). Every
+  notification call site is mapped to the Section 4 catalog; factory messages never carry the
+  customer name; phone-like params become "-".
+- 33 templates in code, all passing the linter (no param at start/end, none adjacent, ≤ 1 per 3
+  fixed words, ≤ 550 chars, no emoji/URL); params sanitized at send time.
+- Worker (`pnpm worker:notifications`): LISTEN + 5 s poll, SKIP LOCKED claims of 20, opt-in →
+  phone (201…) → budget → quiet hours → approved template → coalescing → send; backoff
+  30s/2m/10m/30m/2h, 6 attempts; daily summary; heartbeat; budget/failure alerts; SIGTERM.
+- Drivers: log and Meta Cloud API (token redacted from every error).
+- `pnpm wa:templates:sync` with the A4 gate; webhook with HMAC check, statuses by wamid, وقف /
+  شغّل and one auto-reply per 24 h; template status updates.
+- Screens: first-login card, حسابي ← إعدادات الإشعارات (per event, number, test message, CEO
+  mode), الإدارة ← واتساب (status, heartbeat, templates + sync, deliveries + filters + resend,
+  month vs limit and cost, not opted in, invalid numbers), CEO dashboard card, banner lines.
+- Demo seed: deliveries in every status, 2 opted-out users, 1 invalid number, templates
+  APPROVED / PENDING / REJECTED, one user left unasked.
+- Tests: 31 unit + 34 integration (WhatsApp) + demo assertions + 2 E2E.

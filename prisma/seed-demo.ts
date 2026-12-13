@@ -21,6 +21,7 @@ import { advanceProduction, createProductionRequest, receiveProduction, setFacto
 import { createTransfer, dispatchTransfer, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, submitCount } from "@/domain/counts/service";
 import { saveFinish, saveModel, createVariant } from "@/domain/catalog/service";
+import { seedWhatsappDemo } from "./seed-demo-whatsapp";
 
 export const DEMO_PASSWORD = "Demo@2026";
 const rid = () => randomUUID();
@@ -368,6 +369,8 @@ export async function seedDemo() {
   // A damaged display piece in a branch (condition change) for the dashboards.
   const disp = await prisma.stockUnit.findFirst({ where: { locationId: WH.id, status: "IN_STOCK", commitment: "FREE", pieceSku: { variant: { model: { code: "OSLO" } } } } });
   if (disp) await changeCondition(wm, { requestId: rid(), unitId: disp.id, action: "MARK_DAMAGED", note: "خدش في الجنب" });
+
+  await seedWhatsappDemo();
 
   const total = await prisma.stockUnit.count();
   console.log(`seed-demo: ${await prisma.user.count()} users, ${Object.keys(variant).length} products, ${total} units (${units} opening), ${n} contracts. Password: ${DEMO_PASSWORD}`);

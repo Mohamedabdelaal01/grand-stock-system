@@ -11,6 +11,10 @@ import { lockUnit, moveUnit } from "@/domain/stock/movements";
 /** Accepts a scanned QR payload, a serial or a qr token; returns the lookup value. */
 export function parseScan(raw: string): { serial?: string; token?: string } {
   const s = normalizeDigits(raw).trim();
+  // Current labels: GRAND:U-000123:<token> (no domain inside, so labels outlive any address change).
+  const g = s.match(/^GRAND:U-?\d+:([0-9a-f-]{36})$/i);
+  if (g) return { token: g[1]!.toLowerCase() };
+  // Older labels encoded a URL (…/u/<token>); they keep working whatever the domain.
   const m = s.match(/(?:\/u\/|token=)([0-9a-f-]{36})/i);
   if (m) return { token: m[1]!.toLowerCase() };
   if (/^[0-9a-f-]{36}$/i.test(s)) return { token: s.toLowerCase() };
@@ -71,6 +75,8 @@ export async function deliverScan(actor: Actor, input: { requestId: string; cont
         titleAr: `عقد ${contract.contractNumber} اتسلّم بالكامل`,
         bodyAr: contract.customerName,
         link: `/contracts/${contract.id}`,
+        event: "contract.delivered",
+        wa: { params: [reqs.reduce((s, r) => s + r.qtyDelivered, 0), contract.contractNumber, 0], path: `/contracts/${contract.id}` },
       });
     }
     await audit(tx, actor, "delivery.unit", "stock_unit", unit.id, { status: unitRow.status }, {

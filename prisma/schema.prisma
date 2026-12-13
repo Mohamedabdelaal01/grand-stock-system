@@ -246,8 +246,19 @@ model User {
   lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(3)
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// WhatsApp (follow-up 02). Null whatsapp_phone = use the login phone.
+  whatsappPhone      String?   @map("whatsapp_phone")
+  whatsappOptIn      Boolean   @default(false) @map("whatsapp_opt_in")
+  whatsappOptInAt    DateTime? @map("whatsapp_opt_in_at") @db.Timestamptz(3)
+  whatsappOptOutAt   DateTime? @map("whatsapp_opt_out_at") @db.Timestamptz(3)
+  /// When the one-time "تستلم إشعارات السيستم على واتساب؟" card was answered.
+  whatsappPromptedAt DateTime? @map("whatsapp_prompted_at") @db.Timestamptz(3)
+  /// CEO only: null = CEO_WHATSAPP_MODE default.
+  ceoWhatsappMode    CeoWhatsappMode? @map("ceo_whatsapp_mode")
 
   location      Location?             @relation(fields: [locationId], references: [id])
+  notificationPrefs NotificationPref[] @relation("PrefUser")
+  whatsappDeliveries WhatsappDelivery[]
   sessions      Session[]
   notifications Notification[]
   rejections    ProductionRejection[] @relation("RejectionCreator")
@@ -937,4 +948,120 @@ model ScheduledOffer {
   @@index([unitId, status])
   @@index([requestLineId, status])
   @@map("freed_stock_offers")
+}
+
+// ───────── WhatsApp notifications (follow-up 02) ─────────
+
+enum CeoWhatsappMode {
+  SUMMARY
+  EVERYTHING
+}
+
+enum WaDeliveryStatus {
+  PENDING
+  DEFERRED
+  GROUPED
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  SKIPPED
+}
+
+enum WaTemplateStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  PAUSED
+  DISABLED
+}
+
+/// Per-user WhatsApp switch per event type. Missing row = the role default from the catalog.
+model NotificationPref {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  eventType String   @map("event_type")
+  whatsapp  Boolean
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation("PrefUser", fields: [userId], references: [id])
+
+  @@unique([userId, eventType])
+  @@map("notification_prefs")
+}
+
+/// The WhatsApp outbox and delivery log. One row per (notification, recipient); never deleted.
+model WhatsappDelivery {
+  id              String           @id @default(uuid()) @db.Uuid
+  notificationId  String?          @map("notification_id") @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  eventType       String           @map("event_type")
+  templateName    String           @map("template_name")
+  templateLang    String           @default("ar") @map("template_lang")
+  params          Json             @default("[]")
+  buttonPath      String           @map("button_path")
+  urgent          Boolean          @default(false)
+  status          WaDeliveryStatus @default(PENDING)
+  skipReason      String?          @map("skip_reason")
+  attempts        Int              @default(0)
+  nextAttemptAt   DateTime         @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  claimedAt       DateTime?        @map("claimed_at") @db.Timestamptz(3)
+  toPhone         String?          @map("to_phone")
+  wamid           String?          @unique
+  errorCode       String?          @map("error_code")
+  errorMessage    String?          @map("error_message")
+  pricingCategory String?          @map("pricing_category")
+  billable        Boolean?
+  groupId         String?          @map("group_id") @db.Uuid
+  clientKey       String           @unique @map("client_key")
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt          DateTime?        @map("sent_at") @db.Timestamptz(3)
+  deliveredAt     DateTime?        @map("delivered_at") @db.Timestamptz(3)
+  readAt          DateTime?        @map("read_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([status, nextAttemptAt])
+  @@index([userId, eventType, status])
+  @@index([createdAt])
+  @@map("whatsapp_deliveries")
+}
+
+model WhatsappTemplate {
+  name           String           @id
+  version        Int              @default(1)
+  lang           String           @default("ar")
+  category       String           @default("UTILITY")
+  body           String
+  status         WaTemplateStatus @default(DRAFT)
+  metaTemplateId String?          @map("meta_template_id")
+  rejectedReason String?          @map("rejected_reason")
+  lastSyncedAt   DateTime?        @map("last_synced_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("whatsapp_templates")
+}
+
+model WhatsappInbound {
+  id          String   @id @default(uuid()) @db.Uuid
+  waMessageId String   @unique @map("wa_message_id")
+  fromPhone   String   @map("from_phone")
+  userId      String?  @map("user_id") @db.Uuid
+  text        String?
+  receivedAt  DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+  handledAs   String   @map("handled_as")
+
+  @@index([userId, receivedAt])
+  @@map("whatsapp_inbound")
+}
+
+model WorkerHeartbeat {
+  name       String   @id
+  lastBeatAt DateTime @map("last_beat_at") @db.Timestamptz(3)
+  info       Json     @default("{}")
+
+  @@map("worker_heartbeats")
 }

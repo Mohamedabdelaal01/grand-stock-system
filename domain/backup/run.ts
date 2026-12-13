@@ -4,7 +4,8 @@ import path from "node:path";
 import { Client } from "pg";
 import { prisma, withTx } from "@/lib/db";
 import type { BackupKind, BackupReason } from "@/lib/generated/prisma/enums";
-import { ceoAndAdmins, notifyUsers, usersByRole } from "@/domain/core/notify";
+import { ceoAndAdmins, notifyUsers } from "@/domain/core/notify";
+import { cairoDay } from "@/domain/notifications/facts";
 import { storage, type StorageDriver } from "@/lib/storage";
 import { offsiteFromEnv, type OffsiteStore } from "./offsite";
 import { backupKey, selectForDeletion } from "./retention";
@@ -188,11 +189,13 @@ export async function integrityCheck() {
           actual: { locationId: r.location_id, status: r.status, commitment: r.commitment },
         })),
       });
-      await notifyUsers(tx, await usersByRole(tx, "ADMIN"), {
+      await notifyUsers(tx, await ceoAndAdmins(tx), {
         type: "integrity.alert",
         titleAr: `تنبيه سلامة بيانات: ${fresh.length} قطعة حالتها مش مطابقة لسجل الحركات`,
         bodyAr: "راجع صفحة النسخ الاحتياطي",
         link: "/backups",
+        event: "system.integrity_alert",
+        wa: { params: [`${fresh.length} قطعة حالتها مش مطابقة لسجل الحركات`], path: "backups" },
       });
     });
   }
@@ -214,6 +217,8 @@ async function alertFailure(deps: BackupDeps, kind: string, error: string) {
       titleAr: "النسخ الاحتياطي فشل",
       bodyAr: `${kind}: ${error.slice(0, 200)}`,
       link: "/backups",
+      event: "system.backup_failed",
+      wa: { params: [cairoDay(new Date())], path: "backups" },
     });
   }).catch(() => undefined);
   if (deps.webhookUrl) await postJson(deps.fetchImpl ?? fetch, deps.webhookUrl, { app: "grand-stock", event: "backup.failed", kind, error, at: new Date().toISOString() });

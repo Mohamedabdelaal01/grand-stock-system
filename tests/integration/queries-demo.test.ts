@@ -250,3 +250,17 @@ describe("R5 PDF uploads and download permission", () => {
     await expect(authorizeAttachment(A.counter!, pr.attachmentId!)).rejects.toThrow();
   });
 });
+
+describe("WhatsApp demo data (follow-up 02)", () => {
+  it("has deliveries in every status, two opted-out users, one invalid number and template states", async () => {
+    const statuses = (await prisma.whatsappDelivery.groupBy({ by: ["status"], where: { clientKey: { startsWith: "demo:" } } })).map((s) => s.status).sort();
+    expect(statuses).toEqual(["DEFERRED", "DELIVERED", "FAILED", "GROUPED", "PENDING", "READ", "SENDING", "SENT", "SKIPPED"]);
+    expect(await prisma.user.count({ where: { username: { in: ["sales.alx", "sales.ain"] }, whatsappOptIn: false, whatsappOptOutAt: { not: null } } })).toBe(2);
+    const { whatsappAdminView } = await import("@/domain/queries/whatsapp");
+    const v = await whatsappAdminView();
+    // Other test files may add their own users; the demo contributes exactly one invalid number.
+    expect(v.invalidNumbers.filter((u) => !/^[A-Z_]+ /.test(u.nameAr)).map((u) => u.nameAr)).toEqual(["عدّاد الجرد"]);
+    const t = new Set(v.templates.map((x) => x.status));
+    for (const s of ["APPROVED", "PENDING", "REJECTED"] as const) expect(t.has(s)).toBe(true);
+  });
+});

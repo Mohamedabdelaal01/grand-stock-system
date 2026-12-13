@@ -5,6 +5,7 @@ import { getSettings } from "@/domain/core/settings";
 import { expireHolds } from "@/domain/contracts/service";
 import { storage } from "@/lib/storage";
 import { countdown } from "@/lib/format";
+import { dailyDomainCheck } from "@/domain/site/status";
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -38,6 +39,8 @@ export async function housekeeping(now = new Date()) {
         titleAr: `الحجز على عقد ${r.contract.contractNumber} هيخلص ${countdown(r.holdExpiresAt!, now)}`,
         bodyAr: `${r.contract.customerName} — وافق أو ارفض قبل ما القطع ترجع متاحة`,
         link: "/inbox",
+        event: "contract.hold_reminder",
+        wa: { params: [r.contract.contractNumber, countdown(r.holdExpiresAt!, now).replace(/^فاضل\s+/, "")], path: "inbox" },
       });
     });
   }
@@ -64,6 +67,8 @@ export async function housekeeping(now = new Date()) {
         titleAr: `عقد ${r.contract.contractNumber} متسكّن من أكتر من ${s.reservationAgingDays} يوم وما اتسلّمش`,
         bodyAr: `${r.contract.customerName} — كلّم العميل يحدد معاد تسليم`,
         link: `/contracts/${r.contract.id}`,
+        event: "contract.reservation_aging",
+        wa: { params: [r.contract.contractNumber, s.reservationAgingDays], path: `/contracts/${r.contract.id}` },
       });
     });
   }
@@ -87,5 +92,11 @@ export async function housekeeping(now = new Date()) {
   out.sessions = (await prisma.session.deleteMany({ where: { expiresAt: { lt: now } } })).count;
   out.loginAttempts = (await prisma.loginAttempt.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - DAY) } } })).count;
   out.idempotencyKeys = (await prisma.idempotencyKey.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - 30 * DAY) } } })).count;
+  // Phase A: once a day, confirm the production domain still reaches this system.
+  try {
+    out.domainCheck = (await dailyDomainCheck(now)) ? 1 : 0;
+  } catch {
+    out.domainCheck = 0;
+  }
   return out;
 }

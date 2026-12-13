@@ -98,3 +98,44 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
 36. **Every rejection sends the request back to the factory** (the request can't be complete
     while a rejected piece is missing). The demo therefore shows one request still being remade
     and one that was remade and received, rather than a rejection that leaves the request READY.
+
+## Follow-up 02
+
+37. **Production stays free of demo data**: `SEED_DEMO=false` on Railway, because no-delete
+    triggers would keep demo rows forever. Trying the system with demo data needs a separate
+    environment.
+38. **Railway layout**: Amsterdam region (closest to Cairo among Railway's regions) for the
+    database, the services and the bucket; the web service listens on a fixed `PORT=3000` so the
+    public domains' target port matches the Dockerfile.
+39. **domain:check "same deployment"** compares the build in `/api/health` (the deployed commit)
+    with the web service's own health via `DOMAIN_CHECK_ORIGIN_URL` when set, else with the
+    checker's own commit; when neither is known the build comparison is skipped and only "this is
+    grand-stock" is checked.
+40. **The last domain check is stored in `app_settings` (key `domain_check`)**; it is status, not
+    a business row, and the settings reader ignores unknown keys.
+41. **The redirect is a 308 for every method** and skips `/api/health*` (Railway's healthcheck
+    hits the internal address) and `/api/webhooks/*` (Meta must reach the exact callback URL).
+42. **The log driver skips the "approved template" check**: templates can only be approved by
+    Meta, and the sync is refused until the domain is live, so with the log driver every message
+    is "sent" to the log. The cloud driver sends only APPROVED templates (24 h wait, then SKIPPED).
+43. **Coalescing needs the rows to be claimed together**: the worker debounces NOTIFY by 1.5 s, so
+    a burst from one action is claimed in one pass. Rows already sent in the 90 s window count
+    toward the 4-event threshold, so a long burst switches to one batch for the rest.
+44. **The batch message is a new delivery row** (`id = group_id`, client key `batch:<group>:…`);
+    the grouped rows keep their own keys with status GROUPED, so history stays complete.
+45. **Unknown Meta error codes are retryable** (attempts still stop at 6), so a new code never
+    drops a message silently. Codes are kept on the row and shown in Arabic on the admin page.
+46. **A worker that died mid-send** leaves SENDING rows; after 5 minutes they go back to PENDING.
+    Meta has no idempotency key, so this can duplicate a message in that rare case; losing it
+    would be worse.
+47. **The webhook answers 500 when processing fails** so Meta retries; inbound rows are deduped by
+    message id and statuses never move backwards (read → delivered is ignored).
+48. **Daily summary covers yesterday** (Cairo), sent at 10:45 before showrooms open; branch
+    managers who switch it on get their branch's numbers, everyone else the company's.
+49. **The first-login card shows even while WhatsApp is off**, so consent is collected before
+    launch; the test message is queued only when WHATSAPP_ENABLED is true.
+50. **Integrity alerts now go to the CEO too** (they were ADMIN only), to match the catalog's
+    system events (ADMIN + CEO).
+51. **"Ready for delivery" is computed after approvals, factory receipts and fills from stock**:
+    when everything still owed on a contract is reserved, sales, the branch manager and the
+    warehouse get `contract.ready_for_delivery`.

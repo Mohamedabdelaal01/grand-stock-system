@@ -75,3 +75,11 @@ export async function importOpeningAction(form: FormData) {
     return importOpeningBalance(a, { requestId, locationId, file: await fileFrom(form) });
   });
 }
+
+export async function runDomainCheckAction(input: R) {
+  void input.requestId;
+  return act(async (a) => {
+    const { runDomainCheckNow } = await import("@/domain/site/status");
+    return runDomainCheckNow(a);
+  }, ["/admin/settings", "layout"]);
+}

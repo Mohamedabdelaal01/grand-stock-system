@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { assertWaBootConfig } from "@/domain/notifications/whatsapp/config";
 
 /**
  * Environment validation. Fails fast at boot with a clear Arabic + English line.
@@ -52,6 +53,7 @@ export function env(): Env {
       throw new Error(line);
     }
   }
+  assertWaBootConfig(process.env);
   cached = e;
   return e;
 }

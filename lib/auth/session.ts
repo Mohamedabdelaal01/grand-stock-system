@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
-import { SESSION_COOKIE, SESSION_DAYS, newToken, tokenHash } from "./tokens";
+import { SESSION_COOKIE, SESSION_DAYS, newToken, sessionCookieOptions, tokenHash } from "./tokens";
 
 const DAY = 86_400_000;
 
@@ -21,13 +21,7 @@ export async function createSession(userId: string) {
     data: { userId, tokenHash: tokenHash(token), expiresAt, ip: await clientIp(), ua: h.get("user-agent")?.slice(0, 300) ?? null },
   });
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    expires: expiresAt,
-  });
+  jar.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
 }
 
 export async function destroySession() {

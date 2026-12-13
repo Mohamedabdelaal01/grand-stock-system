@@ -135,7 +135,7 @@
    - **Deploy ← Pre-deploy Command**: `pnpm db:deploy`
    - **Deploy ← Healthcheck Path**: `/api/health`
    - **Deploy ← Restart Policy**: `On Failure`
-   - **Networking ← Generate Domain** (أو اربط دومين الشركة)، وحط العنوان في `APP_URL`.
+   - **Networking ← Generate Domain**، وحط العنوان في `APP_URL` لحد ما دومين الشركة يشتغل (فصل "دومين السيستم").
 3. **Variables**: حط الجدول اللي تحت.
 
 ### 4) خدمتين Cron من نفس الريبو
@@ -147,12 +147,19 @@
 لكل واحدة: **Create ← GitHub Repo** (نفس الريبو) ← غيّر أمر التشغيل والجدول ← وحط نفس المتغيرات.
 أسهل طريقة: اعمل المتغيرات **Shared Variables** في إعدادات المشروع واربطها بالخدمات التلاتة.
 
+**خدمة الإشعارات (`notifications-worker`)**: نفس الطريقة (Create ← GitHub Repo، نفس الريبو)،
+أمر التشغيل `pnpm worker:notifications`، **من غير** Cron ومن غير دومين، و Restart policy
+"On failure". بتفضل شغالة على طول، وبتكتب نبضة كل 30 ثانية بتبان في الإدارة ← واتساب. ونفس
+المتغيرات المشتركة.
+
 ### 5) جدول المتغيرات
 | المتغير | القيمة |
 |---|---|
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
 | `SESSION_SECRET` | 48 حرف عشوائي (`openssl rand -base64 48`) |
-| `APP_URL` | عنوان الموقع، مثلاً `https://stock.grandfurnitureeg.com` |
+| `APP_URL` | عنوان الموقع: عنوان Railway في الأول، وبعدين `https://stock.grandfurnitureeg.com` |
+| `PRODUCTION_DOMAIN` | `stock.grandfurnitureeg.com` (الافتراضي) |
+| `DOMAIN_REDIRECT_ENABLED` | `false`، وبعد ما `pnpm domain:check` ينجح `true` |
 | `TZ` | `Africa/Cairo` |
 | `NODE_ENV` | `production` |
 | `ADMIN_NAME` / `ADMIN_PHONE` / `ADMIN_PASSWORD` | بيانات أول أدمن (بتُستخدم مرة واحدة) |
@@ -167,11 +174,105 @@
 | `BACKUP_ALERT_WEBHOOK_URL` | اختياري: رابط يوصله تنبيه لو النسخة فشلت |
 | `BACKUP_HEARTBEAT_URL` | اختياري: رابط مراقبة (زي Healthchecks.io) بيتنده بعد كل نسخة ناجحة |
 | `ALLOW_MIGRATE_WITHOUT_BACKUP` | `false` |
+| `WHATSAPP_ENABLED` | `false` لحد ما خطوات ميتا تخلص (فصل "إشعارات واتساب") |
+| `WHATSAPP_DRIVER` | `log` (بيسجل الرسالة بس) أو `cloud` (ميتا) |
+| `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_WABA_ID` / `WHATSAPP_ACCESS_TOKEN` / `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN` | من ميتا؛ لازم كلهم لو `cloud` ومتشغّل، وإلا الخدمة مش هتقوم |
+| `QUIET_HOURS` / `DAILY_SUMMARY_TIME` / `WHATSAPP_MONTHLY_LIMIT` | الافتراضي `00:30-10:30` و`10:45` و`20000` |
 
 اسم `Bucket` و`Postgres` في المراجع هو اسم الخدمة عندك على Railway. لو الـ Credentials بتقول استخدم
 path-style زوّد `S3_FORCE_PATH_STYLE=true`. باقي المتغيرات الاختيارية موجودة في
 [`.env.example`](.env.example). لو متغير مهم ناقص، الموقع بيقف أول ما يشتغل ويكتب في الـ Logs
 سطر بالعربي والإنجليزي بالمتغير الناقص.
+
+---
+
+## دومين السيستم
+
+السيستم بيشتغل على `https://stock.grandfurnitureeg.com`. عنوان Railway (`….up.railway.app`) بيفضل
+موجود كاحتياطي، وبعد ما الدومين يشتغل بيحوّل لوحده على الدومين.
+
+> **مهم:** `grandfurnitureeg.com` هو متجر Shopify الشغال. بنضيف سجلين **للـ subdomain بس**
+> (`stock`). ما تلمسش سجل الـ `@` ولا `www` ولا سجلات الإيميل ولا أي حاجة تانية، وما تلمسش
+> المتجر ولا الثيم.
+
+1. **Railway ← خدمة web ← Settings ← Networking ← Custom Domain** واكتب
+   `stock.grandfurnitureeg.com` (معمولة بالفعل في مشروع grand-stock). Railway بيطلّع سجلين: CNAME
+   و TXT، والاتنين لازم يتضافوا.
+2. ضيف السجلين في المكان اللي بيدير الـ DNS بتاع الدومين:
+   - **لو Shopify**: Shopify admin ← Settings ← Domains ← الدومين ← Domain settings ← Edit DNS
+     settings ← Add custom record:
+     - CNAME: الاسم `stock` بس، ويشاور على الـ target اللي Railway كاتبه.
+     - TXT: الاسم والقيمة زي ما هما في Railway بالظبط.
+   - **لو عند شركة الدومين أو Cloudflare**: نفس السجلين هناك. في Cloudflare خلّي الـ CNAME
+     "DNS only" (السحابة رمادي) لحد ما Railway يأكّد.
+   - ما تغيّرش أي حاجة تانية.
+3. استنى لحد ما Railway يكتب إن الدومين اتأكد وطلعله شهادة (من دقايق لحد 24 ساعة).
+4. غيّر `APP_URL` لـ `https://stock.grandfurnitureeg.com` (في Shared Variables، فبيتطبق على الخدمات
+   كلها)، والخدمات هتعيد التشغيل. بعدها شغّل `pnpm domain:check` (Railway ← web ← … ← Shell)
+   أو دوس **"افحص دلوقتي"** في الإدارة ← الإعدادات ← كارت "الدومين". لما ينجح، حط
+   `DOMAIN_REDIRECT_ENABLED=true`.
+
+بعد التحويل كل الناس هتدخل مرة واحدة تاني (الكوكي مربوطة بالعنوان بالظبط، ومش بتتبعت للمتجر
+أبداً). ملصقات الـ QR مش فيها أي عنوان (`GRAND:U-000123:…`)، فالملصقات اللي اتلزقت على القطع
+بتفضل شغالة مهما الدومين اتغير، والقديمة اللي فيها لينك بتتقري برضه.
+
+`pnpm domain:check` بيفحص: سجل الـ CNAME موجود، الموقع بيفتح بـ https والشهادة سليمة، والدومين
+بيفتح نفس النسخة الشغالة من السيستم. خدمة housekeeping بتعمله مرة في اليوم، ولو فشل أو
+`APP_URL` لسه عنوان Railway بيظهر شريط أحمر لمدير الشركة والأدمن.
+
+---
+
+## إشعارات واتساب
+
+كل إشعار في السيستم ممكن يوصل كمان على واتساب، للناس اللي شغّلوه بنفسهم بس. الإشعار جوه
+السيستم هو الأساس؛ واتساب نسخة منه بزرار "افتح في السيستم" بيفتح الصفحة على طول. الرسايل مفيهاش
+أبداً رقم عميل، ومدير المصنع ما بيوصلوش اسم عميل.
+
+**إزاي بيشتغل:** كل إشعار بيتسجل مع رسالة واتساب في نفس اللحظة (لو العملية اتلغت، ولا حاجة
+بتتبعت). خدمة `notifications-worker` شغالة على طول وبتبعت الرسايل: الرسايل العادية اللي بتيجي
+في ساعات الهدوء (`QUIET_HOURS`، الافتراضي 12:30 بالليل لـ 10:30 الصبح) بتستنى لآخرها، والعاجلة
+بتوصل على طول. لو نفس الشخص جاله 4 إشعارات أو أكتر من نفس النوع في دقيقة ونص، بتوصله رسالة
+واحدة "عندك 5 إشعارات جديدة". الملخص اليومي بيوصل 10:45 الصبح (للمدير التنفيذي، ولأي مدير
+يشغّله). لو الرسايل وصلت 90% من `WHATSAPP_MONTHLY_LIMIT` بييجي تنبيه، وعند 100% العاجل بس اللي
+بيتبعت.
+
+**الموظف:** أول دخول بيسأله "تستلم إشعارات السيستم على واتساب؟". من **حسابي ← إعدادات الإشعارات**
+يشغّل أو يقفل كل نوع، يغيّر رقم الواتساب، ويبعت رسالة تجربة. لو كتب «وقف» على واتساب بتتقفل،
+و«شغّل» بترجع. الأدمن ما يقدرش يشغّلها لحد.
+
+**الأدمن ← واتساب:** حالة الخدمة وآخر نبضة (أحمر لو أكتر من دقيقتين)، القوالب وحالتها عند ميتا
+وزرار "زامن القوالب"، كل الرسايل بفلترة وزرار "إعادة إرسال" للي فشلت، رسايل الشهر قصاد الحد
+والتكلفة التقريبية، ومين ما شغّلش واتساب، والأرقام الغلط.
+
+### خطوات صاحب الشركة مع ميتا (مرة واحدة)
+
+اعملها **بعد** ما الدومين يشتغل (فصل "دومين السيستم")، لأن زرار القالب بيتسجل عند ميتا بالدومين
+ومينفعش يتغير بعد الموافقة.
+
+1. **رقم مخصوص للإشعارات:** رقم موبايل جديد مش متسجل على أي واتساب (ولا واتساب بيزنس على
+   الموبايل). الرقم ده هيبقى "رقم إشعارات سيستم جراند" بس.
+2. **حساب Meta Business:** من business.facebook.com، وكمّل توثيق النشاط (Business verification)
+   ببيانات الشركة، عشان الحد اليومي للرسايل يعلى.
+3. **تطبيق على developers.facebook.com:** Create App ← نوع Business ← ضيف منتج **WhatsApp**.
+   ضيف الرقم من **WhatsApp ← API Setup** وأكّده بالكود. من الصفحة دي هتاخد
+   **Phone number ID** و **WhatsApp Business Account ID**.
+4. **توكن دايم:** من Business Settings ← Users ← **System users** اعمل System user (Admin)، ادّيله
+   التطبيق وحساب واتساب، وطلّع توكن بصلاحيات `whatsapp_business_messaging` و
+   `whatsapp_business_management` من غير تاريخ انتهاء.
+5. **App secret:** من التطبيق ← App settings ← Basic ← App secret.
+6. **وسيلة دفع:** في WhatsApp Manager ← Payment settings (رسايل الـ Utility بتتحسب بالرسالة).
+7. **المتغيرات على Railway** (Shared Variables، والخدمات هتعيد التشغيل):
+   `WHATSAPP_PHONE_NUMBER_ID`، `WHATSAPP_WABA_ID`، `WHATSAPP_ACCESS_TOKEN`، `WHATSAPP_APP_SECRET`،
+   و`WHATSAPP_VERIFY_TOKEN` (أي كلمة سر طويلة انت تختارها)، و`WHATSAPP_DRIVER=cloud`.
+   سيب `WHATSAPP_ENABLED=false` لحد الخطوة 10.
+8. **الـ Webhook:** في التطبيق ← WhatsApp ← Configuration: Callback URL
+   `https://stock.grandfurnitureeg.com/api/webhooks/whatsapp`، و Verify token نفس
+   `WHATSAPP_VERIFY_TOKEN`، واشترك في `messages` و `message_template_status_update`.
+9. **القوالب:** الإدارة ← واتساب ← **"زامن القوالب"** (أو `pnpm wa:templates:sync` من Shell خدمة
+   web). المزامنة بترفض لو `APP_URL` لسه مش الدومين أو فحص الدومين فاشل. ميتا بتراجع القوالب في
+   دقايق لساعات؛ دوس "زامن القوالب" تاني تشوف الحالة.
+10. **التشغيل:** `WHATSAPP_ENABLED=true`. شغّل واتساب من حسابك وابعت رسالة تجربة. أي رسالة
+    قالبها لسه مش متوافق عليه بتستنى لحد 24 ساعة وبعدين بتتخطى.
 
 ---
 

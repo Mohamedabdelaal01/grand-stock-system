@@ -6,6 +6,8 @@ import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { cairoTime, firstName, locationName } from "@/domain/notifications/facts";
+import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { getSettings } from "@/domain/core/settings";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
@@ -300,13 +302,41 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
           ? `${actor.nameAr} مسك ${held} قطعة${short ? ` و${short} ناقصة` : ""} — وافق قبل ${settings.approvalHoldHours} ساعة`
           : `${actor.nameAr} سجّل عقد ومفيش قطع متاحة (${short} ناقصة) — اعمل طلب تصنيع`,
         link: "/inbox",
+        ...(held
+          ? {
+              event: "contract.hold_pending_approval" as const,
+              wa: { params: [contractNo, firstName(actor.nameAr), held, cairoTime(new Date(Date.now() + settings.approvalHoldHours * 3600_000))], path: "inbox" },
+            }
+          : { event: "contract.shortage_needs_request" as const, wa: { params: [contractNo, short], path: link } }),
       });
+      if (held) {
+        await notifyUsers(tx, await warehouseManagers(tx), {
+          type: "hold.new",
+          titleAr: `اتمسك ${held} قطعة مؤقتاً لعقد ${contractNo}`,
+          bodyAr: `${branch.nameAr} — مستنية موافقة مدير الفرع`,
+          link: "/warehouse",
+          event: "contract.new_hold",
+          wa: { params: [held, contractNo, branch.nameAr], path: "warehouse" },
+        });
+      }
     } else if (held) {
       await notifyUsers(tx, await warehouseManagers(tx), {
         type: "reservation.approved",
         titleAr: `اتسكّن ${held} قطعة على عقد ${contractNo}`,
         bodyAr: `${branch.nameAr} — ${actor.nameAr}`,
         link,
+        event: "contract.hold_approved",
+        wa: { params: [contractNo, branch.nameAr, held], path: link },
+      });
+    }
+    if (isManager && short) {
+      await notifyUsers(tx, [actor.id], {
+        type: "contract.short",
+        titleAr: `عقد ${contractNo} ناقصه ${short} قطعة`,
+        bodyAr: "اعمل طلب تصنيع أو سكّن من المخزون من صفحة العقد",
+        link,
+        event: "contract.shortage_needs_request",
+        wa: { params: [contractNo, short], path: link },
       });
     }
     await emit(tx, { type: "reservation", ids: [contractId], branchId });
@@ -373,18 +403,25 @@ export async function decideReservation(
         where: { id: r.id },
         data: { status: "APPROVED", decidedBy: actor.id, decidedAt: new Date(), holdExpiresAt: null },
       });
+      const branchNm = await locationName(tx, r.branchId);
+      const approvedWa = { params: [r.contract.contractNumber, branchNm, r.allocations.length], path: `/contracts/${r.contractId}` };
       await notifyUsers(tx, [r.requestedBy], {
         type: "reservation.approved",
         titleAr: `اتسكّنت على العقد ${r.contract.contractNumber}`,
         bodyAr: `مدير الفرع وافق على ${r.allocations.length} قطعة`,
         link: `/contracts/${r.contractId}`,
+        event: "contract.hold_approved",
+        wa: approvedWa,
       });
       await notifyUsers(tx, await warehouseManagers(tx), {
         type: "reservation.approved",
         titleAr: `اتسكّن ${r.allocations.length} قطعة على عقد ${r.contract.contractNumber}`,
         bodyAr: `وافق ${actor.nameAr}`,
         link: `/contracts/${r.contractId}`,
+        event: "contract.hold_approved",
+        wa: approvedWa,
       });
+      await notifyIfReadyForDelivery(tx, r.contractId);
     } else {
       for (const a of r.allocations) {
         const freed = await releaseAllocation(tx, actor, a, `رفض: ${input.reason}`);
@@ -399,7 +436,19 @@ export async function decideReservation(
         titleAr: `مدير الفرع رفض حجز عقد ${r.contract.contractNumber}`,
         bodyAr: `السبب: ${input.reason}`,
         link: `/contracts/${r.contractId}`,
+        event: "contract.hold_rejected",
+        wa: { params: [r.contract.contractNumber, input.reason], path: `/contracts/${r.contractId}` },
       });
+      if (r.allocations.length) {
+        await notifyUsers(tx, await warehouseManagers(tx), {
+          type: "hold.released",
+          titleAr: `القطع الممسوكة لعقد ${r.contract.contractNumber} رجعت متاحة`,
+          bodyAr: "مدير الفرع رفض الحجز",
+          link: "/warehouse",
+          event: "contract.hold_released",
+          wa: { params: [r.contract.contractNumber, await locationName(tx, r.branchId), "مدير الفرع رفض الحجز"], path: "warehouse" },
+        });
+      }
     }
     await audit(tx, actor, input.approve ? "reservation.approve" : "reservation.reject", "reservation", r.id, before, {
       status: input.approve ? "APPROVED" : "REJECTED",
@@ -428,11 +477,14 @@ async function expireOne(tx: Tx, actor: Actor, reservationId: string): Promise<R
   await tx.reservation.update({ where: { id: r.id }, data: { status: "EXPIRED", decidedAt: new Date() } });
   await audit(tx, actor, "reservation.expire", "reservation", r.id, { status: "PENDING" }, { status: "EXPIRED" });
   const managers = await branchManagers(tx, r.branchId);
-  await notifyUsers(tx, [r.requestedBy, ...managers], {
+  const expiredWa = { params: [r.contract.contractNumber, await locationName(tx, r.branchId)], path: `/contracts/${r.contractId}` };
+  await notifyUsers(tx, [r.requestedBy, ...managers, ...(r.allocations.length ? await warehouseManagers(tx) : [])], {
     type: "reservation.expired",
     titleAr: `مهلة حجز عقد ${r.contract.contractNumber} خلصت`,
     bodyAr: "القطع اتفكت ورجعت متاحة لأن مدير الفرع ما وافقش في الوقت",
     link: `/contracts/${r.contractId}`,
+    event: "contract.hold_expired",
+    wa: expiredWa,
   });
   await emit(tx, { type: "reservation", ids: [r.contractId], branchId: r.branchId });
   return released;
@@ -509,6 +561,16 @@ export async function cancelReservation(
       bodyAr: `${actor.nameAr}${input.reason ? ` — ${input.reason}` : ""}`,
       link: `/contracts/${r.contractId}`,
     });
+    if (r.allocations.length) {
+      await notifyUsers(tx, await warehouseManagers(tx), {
+        type: "hold.released",
+        titleAr: `القطع اللي كانت على عقد ${r.contract.contractNumber} رجعت متاحة`,
+        bodyAr: `الحجز اتلغى${input.reason ? ` — ${input.reason}` : ""}`,
+        link: "/warehouse",
+        event: "contract.hold_released",
+        wa: { params: [r.contract.contractNumber, await locationName(tx, r.branchId), input.reason?.trim() || "الحجز اتلغى"], path: "warehouse" },
+      });
+    }
     await afterRelease(tx, actor, released);
     await emit(tx, { type: "reservation", ids: [r.contractId], branchId: r.branchId });
     await emit(tx, { type: "stock" });
@@ -552,11 +614,13 @@ export async function cancelContract(actor: Actor, input: { requestId: string; c
     const prodChanges = await onContractCancelled(tx, actor, c, input.reason);
     await tx.contract.update({ where: { id: c.id }, data: { status: "CANCELLED", cancelReason: input.reason } });
     await audit(tx, actor, "contract.cancel", "contract", c.id, { status: "OPEN" }, { status: "CANCELLED", reason: input.reason, ...prodChanges });
-    await notifyUsers(tx, [c.salesUserId], {
+    await notifyUsers(tx, [c.salesUserId, ...(released.length ? await warehouseManagers(tx) : [])], {
       type: "contract.cancelled",
       titleAr: `عقد ${c.contractNumber} اتلغى`,
       bodyAr: `${actor.nameAr} — ${input.reason}`,
       link: `/contracts/${c.id}`,
+      event: "contract.cancelled",
+      wa: { params: [c.contractNumber, await locationName(tx, c.branchId), input.reason], path: `/contracts/${c.id}`, hideFromFactory: [c.customerName] },
     });
     await afterRelease(tx, actor, released);
     await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
