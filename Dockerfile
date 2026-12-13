@@ -50,7 +50,10 @@ COPY --from=build /app/config ./config
 COPY --from=build /app/jobs ./jobs
 COPY --from=build /app/scripts ./scripts
 COPY --from=build /app/.next/standalone ./.next/standalone
-RUN useradd --create-home --uid 1001 app && mkdir -p /app/storage && chown -R app /app/storage
+# Next writes optimized images to .next/cache at runtime; the app user must own it.
+RUN useradd --create-home --uid 1001 app \
+ && mkdir -p /app/storage /app/.next/standalone/.next/cache \
+ && chown -R app /app/storage /app/.next/standalone/.next/cache
 USER app
 EXPOSE 3000
 CMD ["node", ".next/standalone/server.js"]
