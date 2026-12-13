@@ -1,0 +1,800 @@
+// Grand Furniture stock, contract reservation and factory request system.
+// Tables are snake_case; Prisma fields are camelCase mapped with @map.
+// Row locks, triggers, partial indexes and views live in migration SQL.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../lib/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+enum LocationType {
+  WAREHOUSE
+  BRANCH
+  FACTORY
+  TRANSIT
+}
+
+enum Role {
+  SALES
+  BRANCH_MANAGER
+  WAREHOUSE_MANAGER
+  COUNTER
+  FACTORY_MANAGER
+  CEO
+  ADMIN
+}
+
+enum UnitStatus {
+  IN_STOCK
+  ON_DISPLAY
+  IN_TRANSIT
+  DAMAGED
+  DELIVERED
+  LOST
+}
+
+enum Commitment {
+  FREE
+  HELD
+  RESERVED
+}
+
+enum MovementType {
+  OPENING_BALANCE
+  PRODUCTION_RECEIPT
+  HOLD
+  RESERVE
+  RELEASE
+  DELIVER
+  TRANSFER_DISPATCH
+  TRANSFER_RECEIVE
+  DISPLAY_ON
+  DISPLAY_OFF
+  MARK_DAMAGED
+  REPAIRED
+  COUNT_ADJUST_LOST
+  COUNT_ADJUST_FOUND
+  COUNT_RELOCATE
+}
+
+enum ContractStatus {
+  OPEN
+  DELIVERED
+  CANCELLED
+}
+
+enum LineKind {
+  SET
+  PIECE
+}
+
+enum ReservationSource {
+  SALES_REQUEST
+  MANAGER_DIRECT
+  PRODUCTION_RECEIPT
+  FREED_STOCK
+}
+
+enum ReservationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum ProductionPurpose {
+  CONTRACT
+  DISPLAY
+  STOCK
+}
+
+enum Priority {
+  NORMAL
+  URGENT
+}
+
+enum ProductionStatus {
+  NEW
+  IN_PROGRESS
+  READY
+  RECEIVED
+  CANCELLED
+}
+
+enum TransferReason {
+  DISPLAY
+  DELIVERY
+  REBALANCE
+  RETURN
+}
+
+enum TransferStatus {
+  DRAFT
+  DISPATCHED
+  RECEIVED
+  CANCELLED
+}
+
+enum CountScope {
+  FULL
+  CATEGORY
+}
+
+enum CountStatus {
+  OPEN
+  SUBMITTED
+  APPROVED
+  CANCELLED
+}
+
+enum VarianceKind {
+  MISSING
+  UNEXPECTED
+  WRONG_LOCATION
+  UNKNOWN_LABEL
+}
+
+enum VarianceResolution {
+  ADJUST
+  IGNORE
+}
+
+enum BackupKind {
+  DB
+  FILES
+  RESTORE_TEST
+  INTEGRITY
+}
+
+enum BackupReason {
+  SCHEDULED
+  PRE_DEPLOY
+  MANUAL
+}
+
+enum RunStatus {
+  RUNNING
+  OK
+  FAILED
+}
+
+// ───────────────────────── Organization ─────────────────────────
+
+model Location {
+  id       String       @id @default(uuid()) @db.Uuid
+  code     String       @unique
+  nameAr   String       @map("name_ar")
+  type     LocationType
+  isActive Boolean      @default(true) @map("is_active")
+  sort     Int          @default(0)
+
+  users            User[]
+  units            StockUnit[]
+  contracts        Contract[]           @relation("ContractBranch")
+  reservations     Reservation[]        @relation("ReservationBranch")
+  prodRequests     ProductionRequest[]  @relation("PrqBranch")
+  prodDestinations ProductionRequest[]  @relation("PrqDestination")
+  transfersFrom    Transfer[]           @relation("TransferFrom")
+  transfersTo      Transfer[]           @relation("TransferTo")
+  countSessions    CountSession[]
+  receipts         ProductionReceipt[]
+  movementsFrom    StockMovement[]      @relation("MoveFrom")
+  movementsTo      StockMovement[]      @relation("MoveTo")
+
+  @@map("locations")
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  nameAr             String    @map("name_ar")
+  phone              String    @unique
+  username           String    @unique
+  passwordHash       String    @map("password_hash")
+  role               Role
+  locationId         String?   @map("location_id") @db.Uuid
+  isActive           Boolean   @default(true) @map("is_active")
+  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  location      Location?      @relation(fields: [locationId], references: [id])
+  sessions      Session[]
+  notifications Notification[]
+
+  @@index([role, locationId])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  ip        String?
+  ua        String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model LoginAttempt {
+  id        BigInt   @id @default(autoincrement())
+  ip        String
+  login     String?
+  success   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([ip, createdAt])
+  @@map("login_attempts")
+}
+
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("app_settings")
+}
+
+model IdempotencyKey {
+  key       String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  action    String
+  result    Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("idempotency_keys")
+}
+
+// ───────────────────────── Catalog ─────────────────────────
+
+model Category {
+  id       String         @id @default(uuid()) @db.Uuid
+  nameAr   String         @unique @map("name_ar")
+  sort     Int            @default(0)
+  isActive Boolean        @default(true) @map("is_active")
+  models   ProductModel[]
+
+  @@map("categories")
+}
+
+model PieceType {
+  id       String     @id @default(uuid()) @db.Uuid
+  nameAr   String     @unique @map("name_ar")
+  isActive Boolean    @default(true) @map("is_active")
+  skus     PieceSku[]
+
+  @@map("piece_types")
+}
+
+model Finish {
+  id       String    @id @default(uuid()) @db.Uuid
+  code     String    @unique
+  nameAr   String    @map("name_ar")
+  isActive Boolean   @default(true) @map("is_active")
+  variants Variant[]
+
+  @@map("finishes")
+}
+
+model ProductModel {
+  id          String    @id @default(uuid()) @db.Uuid
+  code        String    @unique
+  nameAr      String    @map("name_ar")
+  categoryId  String    @map("category_id") @db.Uuid
+  description String?
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  category Category  @relation(fields: [categoryId], references: [id])
+  variants Variant[]
+
+  @@map("product_models")
+}
+
+model Variant {
+  id       String  @id @default(uuid()) @db.Uuid
+  modelId  String  @map("model_id") @db.Uuid
+  finishId String  @map("finish_id") @db.Uuid
+  sku      String  @unique
+  isActive Boolean @default(true) @map("is_active")
+
+  model         ProductModel        @relation(fields: [modelId], references: [id])
+  finish        Finish              @relation(fields: [finishId], references: [id])
+  pieces        PieceSku[]
+  contractLines ContractLine[]
+  prodRequests  ProductionRequest[]
+
+  @@unique([modelId, finishId])
+  @@map("variants")
+}
+
+model PieceSku {
+  id          String  @id @default(uuid()) @db.Uuid
+  variantId   String  @map("variant_id") @db.Uuid
+  pieceTypeId String  @map("piece_type_id") @db.Uuid
+  sku         String  @unique
+  qtyPerSet   Int     @default(1) @map("qty_per_set")
+  isActive    Boolean @default(true) @map("is_active")
+
+  variant      Variant                 @relation(fields: [variantId], references: [id])
+  pieceType    PieceType               @relation(fields: [pieceTypeId], references: [id])
+  units        StockUnit[]
+  requirements ContractRequirement[]
+  contractLines ContractLine[]
+  prodLines    ProductionRequestLine[]
+
+  @@unique([variantId, pieceTypeId])
+  @@map("piece_skus")
+}
+
+// ───────────────────────── Stock ─────────────────────────
+
+model StockUnit {
+  id                  String     @id @default(uuid()) @db.Uuid
+  serial              String     @unique
+  qrToken             String     @unique @map("qr_token")
+  pieceSkuId          String     @map("piece_sku_id") @db.Uuid
+  locationId          String     @map("location_id") @db.Uuid
+  status              UnitStatus @default(IN_STOCK)
+  commitment          Commitment @default(FREE)
+  productionRequestId String?    @map("production_request_id") @db.Uuid
+  labelPrintedAt      DateTime?  @map("label_printed_at") @db.Timestamptz(3)
+  version             Int        @default(0)
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  pieceSku          PieceSku           @relation(fields: [pieceSkuId], references: [id])
+  location          Location           @relation(fields: [locationId], references: [id])
+  productionRequest ProductionRequest? @relation(fields: [productionRequestId], references: [id])
+  movements         StockMovement[]
+  allocations       Allocation[]
+  transferItems     TransferItem[]
+  countEntries      CountEntry[]
+  countVariances    CountVariance[]
+  integrityAlerts   IntegrityAlert[]
+
+  @@index([pieceSkuId, locationId, status, commitment])
+  @@map("stock_units")
+}
+
+model StockMovement {
+  id             BigInt       @id @default(autoincrement())
+  unitId         String       @map("unit_id") @db.Uuid
+  type           MovementType
+  fromLocationId String?      @map("from_location_id") @db.Uuid
+  toLocationId   String?      @map("to_location_id") @db.Uuid
+  fromStatus     UnitStatus?  @map("from_status")
+  toStatus       UnitStatus?  @map("to_status")
+  fromCommitment Commitment?  @map("from_commitment")
+  toCommitment   Commitment?  @map("to_commitment")
+  refType        String?      @map("ref_type")
+  refId          String?      @map("ref_id")
+  userId         String?      @map("user_id") @db.Uuid
+  note           String?
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  unit         StockUnit @relation(fields: [unitId], references: [id])
+  fromLocation Location? @relation("MoveFrom", fields: [fromLocationId], references: [id])
+  toLocation   Location? @relation("MoveTo", fields: [toLocationId], references: [id])
+
+  @@index([unitId, id])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
+
+// ───────────────────────── Contracts and reservations ─────────────────────────
+
+model Contract {
+  id              String         @id @default(uuid()) @db.Uuid
+  branchId        String         @map("branch_id") @db.Uuid
+  salesUserId     String         @map("sales_user_id") @db.Uuid
+  contractNumber  String         @map("contract_number")
+  customerName    String         @map("customer_name")
+  customerPhone   String         @map("customer_phone")
+  status          ContractStatus @default(OPEN)
+  cancelReason    String?        @map("cancel_reason")
+  notes           String?
+  clientRequestId String         @unique @map("client_request_id") @db.Uuid
+  deliveredAt     DateTime?      @map("delivered_at") @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch       Location              @relation("ContractBranch", fields: [branchId], references: [id])
+  lines        ContractLine[]
+  requirements ContractRequirement[]
+  reservations Reservation[]
+  prodRequests ProductionRequest[]
+
+  @@unique([branchId, contractNumber])
+  @@index([contractNumber])
+  @@index([salesUserId])
+  @@map("contracts")
+}
+
+model ContractLine {
+  id         String   @id @default(uuid()) @db.Uuid
+  contractId String   @map("contract_id") @db.Uuid
+  variantId  String   @map("variant_id") @db.Uuid
+  kind       LineKind
+  pieceSkuId String?  @map("piece_sku_id") @db.Uuid
+  qty        Int
+  fromDisplay Boolean @default(false) @map("from_display")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  contract     Contract              @relation(fields: [contractId], references: [id])
+  variant      Variant               @relation(fields: [variantId], references: [id])
+  pieceSku     PieceSku?             @relation(fields: [pieceSkuId], references: [id])
+  requirements ContractRequirement[]
+
+  @@map("contract_lines")
+}
+
+model ContractRequirement {
+  id             String @id @default(uuid()) @db.Uuid
+  contractId     String @map("contract_id") @db.Uuid
+  contractLineId String @map("contract_line_id") @db.Uuid
+  pieceSkuId     String @map("piece_sku_id") @db.Uuid
+  qtyRequired    Int    @map("qty_required")
+  qtyDelivered   Int    @default(0) @map("qty_delivered")
+
+  contract     Contract                @relation(fields: [contractId], references: [id])
+  contractLine ContractLine            @relation(fields: [contractLineId], references: [id])
+  pieceSku     PieceSku                @relation(fields: [pieceSkuId], references: [id])
+  allocations  Allocation[]
+  prodLines    ProductionRequestLine[]
+
+  @@index([contractId])
+  @@index([pieceSkuId])
+  @@map("contract_requirements")
+}
+
+model Reservation {
+  id              String            @id @default(uuid()) @db.Uuid
+  code            String            @unique
+  contractId      String            @map("contract_id") @db.Uuid
+  branchId        String            @map("branch_id") @db.Uuid
+  requestedBy     String            @map("requested_by") @db.Uuid
+  source          ReservationSource
+  status          ReservationStatus
+  holdExpiresAt   DateTime?         @map("hold_expires_at") @db.Timestamptz(3)
+  reminderSentAt  DateTime?         @map("reminder_sent_at") @db.Timestamptz(3)
+  agingAlertedAt  DateTime?         @map("aging_alerted_at") @db.Timestamptz(3)
+  decidedBy       String?           @map("decided_by") @db.Uuid
+  decidedAt       DateTime?         @map("decided_at") @db.Timestamptz(3)
+  reason          String?
+  clientRequestId String            @unique @map("client_request_id") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  contract    Contract     @relation(fields: [contractId], references: [id])
+  branch      Location     @relation("ReservationBranch", fields: [branchId], references: [id])
+  allocations Allocation[]
+
+  @@index([status, holdExpiresAt])
+  @@index([contractId])
+  @@map("reservations")
+}
+
+model Allocation {
+  id            String    @id @default(uuid()) @db.Uuid
+  reservationId String    @map("reservation_id") @db.Uuid
+  requirementId String    @map("requirement_id") @db.Uuid
+  unitId        String    @map("unit_id") @db.Uuid
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  releasedAt    DateTime? @map("released_at") @db.Timestamptz(3)
+  releaseReason String?   @map("release_reason")
+
+  reservation Reservation         @relation(fields: [reservationId], references: [id])
+  requirement ContractRequirement @relation(fields: [requirementId], references: [id])
+  unit        StockUnit           @relation(fields: [unitId], references: [id])
+
+  @@index([reservationId])
+  @@index([requirementId])
+  @@map("allocations")
+}
+
+// ───────────────────────── Production ─────────────────────────
+
+model Attachment {
+  id              String    @id @default(uuid()) @db.Uuid
+  storageKey      String    @unique @map("storage_key")
+  originalName    String    @map("original_name")
+  mime            String
+  sizeBytes       Int       @map("size_bytes")
+  sha256          String
+  uploadedBy      String    @map("uploaded_by") @db.Uuid
+  linked          Boolean   @default(false)
+  offsiteSyncedAt DateTime? @map("offsite_synced_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  prodRequests ProductionRequest[]
+
+  @@map("attachments")
+}
+
+model ProductionRequest {
+  id                    String            @id @default(uuid()) @db.Uuid
+  code                  String            @unique
+  branchId              String            @map("branch_id") @db.Uuid
+  requestedBy           String            @map("requested_by") @db.Uuid
+  purpose               ProductionPurpose
+  contractId            String?           @map("contract_id") @db.Uuid
+  variantId             String            @map("variant_id") @db.Uuid
+  destinationLocationId String            @map("destination_location_id") @db.Uuid
+  attachmentId          String?           @map("attachment_id") @db.Uuid
+  notes                 String?
+  neededBy              DateTime?         @map("needed_by") @db.Date
+  priority              Priority          @default(NORMAL)
+  status                ProductionStatus  @default(NEW)
+  expectedReadyDate     DateTime?         @map("expected_ready_date") @db.Date
+  factoryNote           String?           @map("factory_note")
+  cancelReason          String?           @map("cancel_reason")
+  originalContractId    String?           @map("original_contract_id") @db.Uuid
+  clientRequestId       String            @unique @map("client_request_id") @db.Uuid
+  startedAt             DateTime?         @map("started_at") @db.Timestamptz(3)
+  readyAt               DateTime?         @map("ready_at") @db.Timestamptz(3)
+  receivedAt            DateTime?         @map("received_at") @db.Timestamptz(3)
+  cancelledAt           DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch      Location                @relation("PrqBranch", fields: [branchId], references: [id])
+  destination Location                @relation("PrqDestination", fields: [destinationLocationId], references: [id])
+  contract    Contract?               @relation(fields: [contractId], references: [id])
+  variant     Variant                 @relation(fields: [variantId], references: [id])
+  attachment  Attachment?             @relation(fields: [attachmentId], references: [id])
+  lines       ProductionRequestLine[]
+  receipts    ProductionReceipt[]
+  units       StockUnit[]
+  transfers   Transfer[]
+
+  @@index([status, createdAt])
+  @@index([branchId])
+  @@index([contractId])
+  @@map("production_requests")
+}
+
+model ProductionRequestLine {
+  id            String  @id @default(uuid()) @db.Uuid
+  requestId     String  @map("request_id") @db.Uuid
+  pieceSkuId    String  @map("piece_sku_id") @db.Uuid
+  qty           Int
+  qtyReceived   Int     @default(0) @map("qty_received")
+  requirementId String? @map("requirement_id") @db.Uuid
+
+  request      ProductionRequest      @relation(fields: [requestId], references: [id])
+  pieceSku     PieceSku               @relation(fields: [pieceSkuId], references: [id])
+  requirement  ContractRequirement?   @relation(fields: [requirementId], references: [id])
+  receiptLines ProductionReceiptLine[]
+
+  @@index([requestId])
+  @@index([pieceSkuId])
+  @@map("production_request_lines")
+}
+
+model ProductionReceipt {
+  id          String   @id @default(uuid()) @db.Uuid
+  requestId   String   @map("request_id") @db.Uuid
+  warehouseId String   @map("warehouse_id") @db.Uuid
+  receivedBy  String   @map("received_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request   ProductionRequest       @relation(fields: [requestId], references: [id])
+  warehouse Location                @relation(fields: [warehouseId], references: [id])
+  lines     ProductionReceiptLine[]
+
+  @@map("production_receipts")
+}
+
+model ProductionReceiptLine {
+  id            String @id @default(uuid()) @db.Uuid
+  receiptId     String @map("receipt_id") @db.Uuid
+  requestLineId String @map("request_line_id") @db.Uuid
+  qty           Int
+
+  receipt     ProductionReceipt     @relation(fields: [receiptId], references: [id])
+  requestLine ProductionRequestLine @relation(fields: [requestLineId], references: [id])
+
+  @@map("production_receipt_lines")
+}
+
+// ───────────────────────── Transfers and counts ─────────────────────────
+
+model Transfer {
+  id                  String         @id @default(uuid()) @db.Uuid
+  code                String         @unique
+  fromLocationId      String         @map("from_location_id") @db.Uuid
+  toLocationId        String         @map("to_location_id") @db.Uuid
+  reason              TransferReason
+  status              TransferStatus @default(DRAFT)
+  productionRequestId String?        @map("production_request_id") @db.Uuid
+  note                String?
+  createdBy           String         @map("created_by") @db.Uuid
+  dispatchedAt        DateTime?      @map("dispatched_at") @db.Timestamptz(3)
+  receivedAt          DateTime?      @map("received_at") @db.Timestamptz(3)
+  receivedBy          String?        @map("received_by") @db.Uuid
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  fromLocation      Location           @relation("TransferFrom", fields: [fromLocationId], references: [id])
+  toLocation        Location           @relation("TransferTo", fields: [toLocationId], references: [id])
+  productionRequest ProductionRequest? @relation(fields: [productionRequestId], references: [id])
+  items             TransferItem[]
+
+  @@index([status])
+  @@map("transfers")
+}
+
+model TransferItem {
+  id         String  @id @default(uuid()) @db.Uuid
+  transferId String  @map("transfer_id") @db.Uuid
+  unitId     String  @map("unit_id") @db.Uuid
+  received   Boolean @default(false)
+  missing    Boolean @default(false)
+  removed    Boolean @default(false)
+
+  transfer Transfer  @relation(fields: [transferId], references: [id])
+  unit     StockUnit @relation(fields: [unitId], references: [id])
+
+  @@unique([transferId, unitId])
+  @@map("transfer_items")
+}
+
+model CountSession {
+  id          String      @id @default(uuid()) @db.Uuid
+  code        String      @unique
+  locationId  String      @map("location_id") @db.Uuid
+  scope       CountScope  @default(FULL)
+  scopeRef    String?     @map("scope_ref")
+  isBlind     Boolean     @default(true) @map("is_blind")
+  status      CountStatus @default(OPEN)
+  assignedTo  String?     @map("assigned_to") @db.Uuid
+  createdBy   String      @map("created_by") @db.Uuid
+  approvedBy  String?     @map("approved_by") @db.Uuid
+  submittedAt DateTime?   @map("submitted_at") @db.Timestamptz(3)
+  approvedAt  DateTime?   @map("approved_at") @db.Timestamptz(3)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  location  Location        @relation(fields: [locationId], references: [id])
+  entries   CountEntry[]
+  variances CountVariance[]
+
+  @@map("count_sessions")
+}
+
+model CountEntry {
+  id            String    @id @default(uuid()) @db.Uuid
+  sessionId     String    @map("session_id") @db.Uuid
+  scannedSerial String    @map("scanned_serial")
+  unitId        String?   @map("unit_id") @db.Uuid
+  countedBy     String    @map("counted_by") @db.Uuid
+  voided        Boolean   @default(false)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  session CountSession @relation(fields: [sessionId], references: [id])
+  unit    StockUnit?   @relation(fields: [unitId], references: [id])
+
+  @@index([sessionId])
+  @@map("count_entries")
+}
+
+model CountVariance {
+  id            String              @id @default(uuid()) @db.Uuid
+  sessionId     String              @map("session_id") @db.Uuid
+  unitId        String?             @map("unit_id") @db.Uuid
+  scannedSerial String?             @map("scanned_serial")
+  kind          VarianceKind
+  resolution    VarianceResolution?
+
+  session CountSession @relation(fields: [sessionId], references: [id])
+  unit    StockUnit?   @relation(fields: [unitId], references: [id])
+
+  @@index([sessionId])
+  @@map("count_variances")
+}
+
+// ───────────────────────── System ─────────────────────────
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String
+  titleAr   String    @map("title_ar")
+  bodyAr    String    @map("body_ar")
+  link      String?
+  action    Json?
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     String?  @map("user_id") @db.Uuid
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  before     Json?
+  after      Json?
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model BackupRun {
+  id         String       @id @default(uuid()) @db.Uuid
+  kind       BackupKind
+  reason     BackupReason
+  status     RunStatus    @default(RUNNING)
+  startedAt  DateTime     @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt DateTime?    @map("finished_at") @db.Timestamptz(3)
+  sizeBytes  BigInt?      @map("size_bytes")
+  objectKey  String?      @map("object_key")
+  sha256     String?
+  details    Json?
+  error      String?
+
+  @@index([kind, status, startedAt])
+  @@map("backup_runs")
+}
+
+model IntegrityAlert {
+  id         String    @id @default(uuid()) @db.Uuid
+  unitId     String    @map("unit_id") @db.Uuid
+  expected   Json
+  actual     Json
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  unit StockUnit @relation(fields: [unitId], references: [id])
+
+  @@map("integrity_alerts")
+}
+
+model LabelQueue {
+  id        BigInt    @id @default(autoincrement())
+  unitId    String    @map("unit_id") @db.Uuid
+  queuedBy  String?   @map("queued_by") @db.Uuid
+  printedAt DateTime? @map("printed_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([printedAt])
+  @@map("label_queue")
+}
+
+model ScheduledOffer {
+  id            String    @id @default(uuid()) @db.Uuid
+  unitId        String    @map("unit_id") @db.Uuid
+  requestLineId String    @map("request_line_id") @db.Uuid
+  managerId     String    @map("manager_id") @db.Uuid
+  status        String    @default("OPEN")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt     DateTime? @map("decided_at") @db.Timestamptz(3)
+
+  @@index([unitId, status])
+  @@index([requestLineId, status])
+  @@map("freed_stock_offers")
+}

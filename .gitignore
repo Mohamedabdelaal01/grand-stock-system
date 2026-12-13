@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+.env
+/storage
+/lib/generated
+/test-results
+/playwright-report
+/coverage
+/backups-local

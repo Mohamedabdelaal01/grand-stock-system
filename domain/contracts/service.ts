@@ -1,0 +1,522 @@
+import { prisma, withTx, type Tx, type Db } from "@/lib/db";
+import type { Actor } from "@/domain/core/actor";
+import { audit } from "@/domain/core/audit";
+import { codes } from "@/domain/core/codes";
+import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
+import { emit } from "@/domain/core/events";
+import { idempotent } from "@/domain/core/idempotency";
+import { branchManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { getSettings } from "@/domain/core/settings";
+import { assertCan, assertOwnBranch } from "@/lib/permissions";
+import { lockUnit, moveUnit } from "@/domain/stock/movements";
+import { freeCounts, pickFreeUnits, releaseAllocation, type ReleasedUnit } from "@/domain/reservations/allocate";
+import { afterRelease } from "@/domain/production/offers";
+import { onContractCancelled } from "@/domain/production/service";
+import { contractRequestSchema, type ContractRequestInput } from "./schema";
+import { expandLine } from "./requirements";
+
+export interface PreviewPiece {
+  key: string;
+  variantId: string;
+  pieceSkuId: string;
+  pieceName: string;
+  modelName: string;
+  finishName: string;
+  qty: number;
+  available: number;
+  willHold: number;
+  short: number;
+  fromDisplay: boolean;
+}
+
+async function loadVariants(db: Db, variantIds: string[]) {
+  const variants = await db.variant.findMany({
+    where: { id: { in: variantIds } },
+    include: {
+      model: true,
+      finish: true,
+      pieces: { where: { isActive: true }, include: { pieceType: true }, orderBy: { pieceType: { nameAr: "asc" } } },
+    },
+  });
+  return new Map(variants.map((v) => [v.id, v]));
+}
+
+/**
+ * R2 review step: for each piece, how many exist now ("موجود — هيتمسك") and how many are
+ * short ("ناقص — مدير الفرع هيطلب تصنيعه"). Read-only; the real hold happens on submit.
+ */
+export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRequestInput, "lines">) {
+  assertCan(actor, "contract.create");
+  const lines = contractRequestSchema.shape.lines.parse(raw.lines);
+  const settings = await getSettings(db);
+  const variants = await loadVariants(
+    db,
+    lines.map((l) => l.variantId),
+  );
+  const pieces: PreviewPiece[] = [];
+  lines.forEach((line, i) => {
+    const v = variants.get(line.variantId);
+    if (!v || !v.isActive) throw new DomainError("الموديل ده مش موجود أو موقوف", "BAD_VARIANT");
+    const expanded = expandLine({
+      kind: line.kind,
+      qty: line.qty,
+      pieceSkuId: line.pieceSkuId,
+      setPieces: v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })),
+    });
+    for (const e of expanded) {
+      const ps = v.pieces.find((p) => p.id === e.pieceSkuId);
+      if (!ps) throw new DomainError("القطعة دي مش تبع الموديل ده", "BAD_PIECE");
+      pieces.push({
+        key: `${i}:${e.pieceSkuId}`,
+        variantId: v.id,
+        pieceSkuId: e.pieceSkuId,
+        pieceName: ps.pieceType.nameAr,
+        modelName: v.model.nameAr,
+        finishName: v.finish.nameAr,
+        qty: e.qty,
+        available: 0,
+        willHold: 0,
+        short: 0,
+        fromDisplay: line.fromDisplay && settings.displayUnitsReservable,
+      });
+    }
+  });
+  const counts = await freeCounts(db as Tx, [...new Set(pieces.map((p) => p.pieceSkuId))]);
+  const used = new Map<string, number>();
+  for (const p of pieces) {
+    const c = counts.get(p.pieceSkuId) ?? { inStock: 0, onDisplay: 0 };
+    const pool = p.fromDisplay ? c.onDisplay : c.inStock;
+    const usedKey = `${p.pieceSkuId}:${p.fromDisplay}`;
+    const already = used.get(usedKey) ?? 0;
+    const avail = Math.max(0, pool - already);
+    p.available = avail;
+    p.willHold = Math.min(avail, p.qty);
+    p.short = p.qty - p.willHold;
+    used.set(usedKey, already + p.willHold);
+  }
+  return { pieces, holdHours: settings.approvalHoldHours };
+}
+
+export interface ContractRequestResult {
+  contractId: string;
+  contractNumber: string;
+  reservationId: string | null;
+  reservationStatus: "PENDING" | "APPROVED" | null;
+  held: number;
+  short: number;
+  addedToExisting: boolean;
+}
+
+/**
+ * W1–W2 / R2: register a contract request. Creates contract + lines + requirements, then
+ * holds what exists in ONE transaction (or reserves directly when a branch manager asks:
+ * auto-approved), and leaves the rest as shortage. Never fails because of partial stock.
+ */
+export async function createContractRequest(actor: Actor, raw: ContractRequestInput): Promise<ContractRequestResult> {
+  assertCan(actor, "contract.create", "تسجيل العقود للسيلز ومدير الفرع بس");
+  const input = contractRequestSchema.parse(raw);
+  if (!actor.locationId) throw new ForbiddenError("حسابك مش مربوط بفرع");
+  const branchId = actor.locationId;
+
+  return idempotent(input.requestId, actor.id, "contract.create", async (tx) => {
+    const settings = await getSettings(tx);
+    const branch = await tx.location.findUnique({ where: { id: branchId } });
+    if (!branch || branch.type !== "BRANCH" || !branch.isActive) throw new ForbiddenError("حسابك مش مربوط بفرع شغال");
+
+    // Contract number uniqueness (R2): reuse own OPEN contract, reject any other duplicate.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"contract:" + input.contractNumber}))`;
+    const dupWhere =
+      settings.contractNumberScope === "company"
+        ? { contractNumber: input.contractNumber }
+        : { contractNumber: input.contractNumber, branchId };
+    const existing = await tx.contract.findFirst({ where: dupWhere });
+    let contractId: string;
+    let addedToExisting = false;
+    if (existing) {
+      const ownOpen =
+        existing.status === "OPEN" && existing.salesUserId === actor.id && existing.branchId === branchId;
+      if (!ownOpen) {
+        throw new DomainError(
+          existing.status !== "OPEN"
+            ? `العقد رقم ${input.contractNumber} متسجل قبل كده وحالته مقفولة`
+            : `العقد رقم ${input.contractNumber} متسجل قبل كده باسم حد تاني — راجع الرقم`,
+          "DUPLICATE_CONTRACT",
+        );
+      }
+      contractId = existing.id;
+      addedToExisting = true;
+    } else {
+      const c = await tx.contract.create({
+        data: {
+          branchId,
+          salesUserId: actor.id,
+          contractNumber: input.contractNumber,
+          customerName: input.customerName,
+          customerPhone: input.customerPhone,
+          notes: input.notes ?? null,
+          clientRequestId: input.requestId,
+        },
+      });
+      contractId = c.id;
+      await audit(tx, actor, "contract.create", "contract", c.id, null, c);
+    }
+
+    const variants = await loadVariants(
+      tx,
+      input.lines.map((l) => l.variantId),
+    );
+    const isManager = actor.role === "BRANCH_MANAGER";
+    const reservationId = crypto.randomUUID();
+    let reservationCreated = false;
+    let held = 0;
+    let short = 0;
+
+    const ensureReservation = async () => {
+      if (reservationCreated) return;
+      await tx.reservation.create({
+        data: {
+          id: reservationId,
+          code: await codes.reservation(tx),
+          contractId,
+          branchId,
+          requestedBy: actor.id,
+          source: isManager ? "MANAGER_DIRECT" : "SALES_REQUEST",
+          status: isManager ? "APPROVED" : "PENDING",
+          holdExpiresAt: isManager ? null : new Date(Date.now() + settings.approvalHoldHours * 3600_000),
+          decidedBy: isManager ? actor.id : null,
+          decidedAt: isManager ? new Date() : null,
+          clientRequestId: input.requestId,
+        },
+      });
+      reservationCreated = true;
+    };
+
+    for (const line of input.lines) {
+      const v = variants.get(line.variantId);
+      if (!v || !v.isActive) throw new DomainError("الموديل ده مش موجود أو موقوف", "BAD_VARIANT");
+      if (line.kind === "PIECE" && !v.pieces.some((p) => p.id === line.pieceSkuId)) {
+        throw new DomainError("القطعة دي مش تبع الموديل ده", "BAD_PIECE");
+      }
+      if (line.kind === "SET" && !v.pieces.length) throw new DomainError("الطقم ده مالوش قطع متسجلة", "EMPTY_SET");
+      const fromDisplay = line.fromDisplay && settings.displayUnitsReservable;
+      const cl = await tx.contractLine.create({
+        data: {
+          contractId,
+          variantId: v.id,
+          kind: line.kind,
+          pieceSkuId: line.kind === "PIECE" ? line.pieceSkuId! : null,
+          qty: line.qty,
+          fromDisplay,
+        },
+      });
+      const expanded = expandLine({
+        kind: line.kind,
+        qty: line.qty,
+        pieceSkuId: line.pieceSkuId,
+        setPieces: v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })),
+      });
+      for (const e of expanded) {
+        const req = await tx.contractRequirement.create({
+          data: { contractId, contractLineId: cl.id, pieceSkuId: e.pieceSkuId, qtyRequired: e.qty },
+        });
+        const units = await pickFreeUnits(tx, {
+          pieceSkuId: e.pieceSkuId,
+          n: e.qty,
+          branchId,
+          fromDisplay,
+          displayAllowed: settings.displayUnitsReservable,
+        });
+        if (units.length) await ensureReservation();
+        for (const u of units) {
+          await moveUnit(tx, actor, u, isManager ? "RESERVE" : "HOLD", {
+            refType: "reservation",
+            refId: reservationId,
+            note: `عقد ${input.contractNumber}`,
+          });
+          await tx.allocation.create({ data: { reservationId, requirementId: req.id, unitId: u.id } });
+        }
+        held += units.length;
+        short += e.qty - units.length;
+      }
+    }
+
+    await audit(tx, actor, "contract.request", "contract", contractId, null, {
+      lines: input.lines,
+      reservationId: reservationCreated ? reservationId : null,
+      held,
+      short,
+    });
+
+    const contractNo = input.contractNumber;
+    const link = `/contracts/${contractId}`;
+    if (!isManager) {
+      const managers = await branchManagers(tx, branchId);
+      await notifyUsers(tx, managers, {
+        type: held ? "hold.pending" : "contract.short",
+        titleAr: held ? `عقد ${contractNo} مستني موافقتك` : `عقد ${contractNo} كله ناقص`,
+        bodyAr: held
+          ? `${actor.nameAr} مسك ${held} قطعة${short ? ` و${short} ناقصة` : ""} — وافق قبل ${settings.approvalHoldHours} ساعة`
+          : `${actor.nameAr} سجّل عقد ومفيش قطع متاحة (${short} ناقصة) — اعمل طلب تصنيع`,
+        link: "/inbox",
+      });
+    } else if (held) {
+      await notifyUsers(tx, await warehouseManagers(tx), {
+        type: "reservation.approved",
+        titleAr: `اتسكّن ${held} قطعة على عقد ${contractNo}`,
+        bodyAr: `${branch.nameAr} — ${actor.nameAr}`,
+        link,
+      });
+    }
+    await emit(tx, { type: "reservation", ids: [contractId], branchId });
+    await emit(tx, { type: "stock" });
+
+    return {
+      contractId,
+      contractNumber: contractNo,
+      reservationId: reservationCreated ? reservationId : null,
+      reservationStatus: reservationCreated ? (isManager ? "APPROVED" : "PENDING") : null,
+      held,
+      short,
+      addedToExisting,
+    };
+  });
+}
+
+async function lockReservation(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${id}::uuid FOR UPDATE`;
+  const r = await tx.reservation.findUnique({
+    where: { id },
+    include: { contract: true, allocations: { where: { isActive: true } } },
+  });
+  if (!r) throw new NotFoundError("الحجز مش موجود");
+  return r;
+}
+
+/**
+ * W3 / R3: branch manager approves or rejects a whole PENDING reservation.
+ */
+export async function decideReservation(
+  actor: Actor,
+  input: { requestId: string; reservationId: string; approve: boolean; reason?: string | null },
+) {
+  assertCan(actor, "reservation.decide", "الموافقة لمدير الفرع بس");
+  if (!input.approve && (!input.reason || input.reason.trim().length < 3)) {
+    throw new DomainError("اكتب سبب الرفض", "REASON_REQUIRED");
+  }
+  const released: ReleasedUnit[] = [];
+  const result = await idempotent(input.requestId, actor.id, "reservation.decide", async (tx) => {
+    const r = await lockReservation(tx, input.reservationId);
+    assertOwnBranch(actor, r.branchId, "الحجز ده مش في فرعك");
+    if (r.status !== "PENDING") {
+      throw new DomainError(
+        r.status === "EXPIRED" ? "المهلة خلصت والقطع اتفكت" : "الحجز ده اتاخد فيه قرار قبل كده",
+        "NOT_PENDING",
+      );
+    }
+    if (r.holdExpiresAt && r.holdExpiresAt.getTime() <= Date.now()) {
+      // Lazy expiry: the window passed, treat as expired.
+      const freed = await expireOne(tx, actor, r.id);
+      released.push(...freed);
+      return { status: "EXPIRED" as const };
+    }
+    const before = { status: r.status };
+    if (input.approve) {
+      for (const a of r.allocations) {
+        const u = await lockUnit(tx, a.unitId);
+        await moveUnit(tx, actor, u, "RESERVE", { refType: "reservation", refId: r.id, note: `موافقة عقد ${r.contract.contractNumber}` });
+      }
+      await tx.reservation.update({
+        where: { id: r.id },
+        data: { status: "APPROVED", decidedBy: actor.id, decidedAt: new Date(), holdExpiresAt: null },
+      });
+      await notifyUsers(tx, [r.requestedBy], {
+        type: "reservation.approved",
+        titleAr: `اتسكّنت على العقد ${r.contract.contractNumber}`,
+        bodyAr: `مدير الفرع وافق على ${r.allocations.length} قطعة`,
+        link: `/contracts/${r.contractId}`,
+      });
+      await notifyUsers(tx, await warehouseManagers(tx), {
+        type: "reservation.approved",
+        titleAr: `اتسكّن ${r.allocations.length} قطعة على عقد ${r.contract.contractNumber}`,
+        bodyAr: `وافق ${actor.nameAr}`,
+        link: `/contracts/${r.contractId}`,
+      });
+    } else {
+      for (const a of r.allocations) {
+        const freed = await releaseAllocation(tx, actor, a, `رفض: ${input.reason}`);
+        if (freed) released.push(freed);
+      }
+      await tx.reservation.update({
+        where: { id: r.id },
+        data: { status: "REJECTED", decidedBy: actor.id, decidedAt: new Date(), reason: input.reason!.trim() },
+      });
+      await notifyUsers(tx, [r.requestedBy], {
+        type: "reservation.rejected",
+        titleAr: `مدير الفرع رفض حجز عقد ${r.contract.contractNumber}`,
+        bodyAr: `السبب: ${input.reason}`,
+        link: `/contracts/${r.contractId}`,
+      });
+    }
+    await audit(tx, actor, input.approve ? "reservation.approve" : "reservation.reject", "reservation", r.id, before, {
+      status: input.approve ? "APPROVED" : "REJECTED",
+      reason: input.reason ?? null,
+    });
+    await afterRelease(tx, actor, released);
+    await emit(tx, { type: "reservation", ids: [r.contractId], branchId: r.branchId });
+    await emit(tx, { type: "stock" });
+    return { status: input.approve ? ("APPROVED" as const) : ("REJECTED" as const) };
+  });
+  return result;
+}
+
+/** Expire one PENDING reservation (lock must be held by caller). */
+async function expireOne(tx: Tx, actor: Actor, reservationId: string): Promise<ReleasedUnit[]> {
+  const r = await tx.reservation.findUnique({
+    where: { id: reservationId },
+    include: { contract: true, allocations: { where: { isActive: true } } },
+  });
+  if (!r || r.status !== "PENDING") return [];
+  const released: ReleasedUnit[] = [];
+  for (const a of r.allocations) {
+    const freed = await releaseAllocation(tx, actor, a, "انتهت مهلة الموافقة");
+    if (freed) released.push(freed);
+  }
+  await tx.reservation.update({ where: { id: r.id }, data: { status: "EXPIRED", decidedAt: new Date() } });
+  await audit(tx, actor, "reservation.expire", "reservation", r.id, { status: "PENDING" }, { status: "EXPIRED" });
+  const managers = await branchManagers(tx, r.branchId);
+  await notifyUsers(tx, [r.requestedBy, ...managers], {
+    type: "reservation.expired",
+    titleAr: `مهلة حجز عقد ${r.contract.contractNumber} خلصت`,
+    bodyAr: "القطع اتفكت ورجعت متاحة لأن مدير الفرع ما وافقش في الوقت",
+    link: `/contracts/${r.contractId}`,
+  });
+  await emit(tx, { type: "reservation", ids: [r.contractId], branchId: r.branchId });
+  return released;
+}
+
+/**
+ * R3 expiry: PENDING holds past their window. Runs from the housekeeping job (every 15 min)
+ * and lazily on read. Uses SKIP LOCKED so it never blocks a manager approving at the same time.
+ */
+export async function expireHolds(actor: Actor, now = new Date()): Promise<number> {
+  let total = 0;
+  for (;;) {
+    const n = await withTx(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM reservations
+        WHERE status = 'PENDING' AND hold_expires_at <= ${now}
+        ORDER BY hold_expires_at LIMIT 20 FOR UPDATE SKIP LOCKED`;
+      for (const row of rows) {
+        const released = await expireOne(tx, actor, row.id);
+        await afterRelease(tx, actor, released);
+      }
+      if (rows.length) await emit(tx, { type: "stock" });
+      return rows.length;
+    });
+    total += n;
+    if (n < 20) break;
+  }
+  return total;
+}
+
+/** Lazy check on read: expire any overdue holds of these contracts before showing them. */
+export async function expireOverdueFor(actor: Actor, branchId?: string | null) {
+  const overdue = await prisma.reservation.count({
+    where: { status: "PENDING", holdExpiresAt: { lte: new Date() }, ...(branchId ? { branchId } : {}) },
+  });
+  if (overdue) await expireHolds(actor);
+}
+
+/**
+ * R10: SALES cancels his own PENDING reservation; BRANCH_MANAGER cancels any PENDING or
+ * APPROVED reservation of his branch (reason required for APPROVED).
+ */
+export async function cancelReservation(
+  actor: Actor,
+  input: { requestId: string; reservationId: string; reason?: string | null },
+) {
+  assertCan(actor, "reservation.cancelPending");
+  return idempotent(input.requestId, actor.id, "reservation.cancel", async (tx) => {
+    const r = await lockReservation(tx, input.reservationId);
+    if (actor.role === "SALES") {
+      if (r.requestedBy !== actor.id) throw new ForbiddenError("ده مش طلبك");
+      if (r.status !== "PENDING") throw new DomainError("تقدر تلغي الطلب وهو لسه مستني الموافقة بس — كلّم مدير الفرع");
+    } else {
+      assertOwnBranch(actor, r.branchId, "الحجز ده مش في فرعك");
+      if (r.status !== "PENDING" && r.status !== "APPROVED") throw new DomainError("الحجز ده مش شغال");
+      if (r.status === "APPROVED" && (!input.reason || input.reason.trim().length < 3)) {
+        throw new DomainError("اكتب سبب الإلغاء", "REASON_REQUIRED");
+      }
+    }
+      const released: ReleasedUnit[] = [];
+    for (const a of r.allocations) {
+      const freed = await releaseAllocation(tx, actor, a, `إلغاء: ${input.reason ?? "من السيلز"}`);
+      if (freed) released.push(freed);
+    }
+    await tx.reservation.update({
+      where: { id: r.id },
+      data: { status: "CANCELLED", reason: input.reason?.trim() || null, decidedBy: actor.id, decidedAt: new Date() },
+    });
+    await audit(tx, actor, "reservation.cancel", "reservation", r.id, { status: r.status }, { status: "CANCELLED", reason: input.reason });
+    const notifyIds = actor.role === "SALES" ? await branchManagers(tx, r.branchId) : [r.requestedBy];
+    await notifyUsers(tx, notifyIds, {
+      type: "reservation.cancelled",
+      titleAr: `اتلغى حجز عقد ${r.contract.contractNumber}`,
+      bodyAr: `${actor.nameAr}${input.reason ? ` — ${input.reason}` : ""}`,
+      link: `/contracts/${r.contractId}`,
+    });
+    await afterRelease(tx, actor, released);
+    await emit(tx, { type: "reservation", ids: [r.contractId], branchId: r.branchId });
+    await emit(tx, { type: "stock" });
+    return { released: released.length };
+  });
+}
+
+/**
+ * R10: cancel a whole contract. Units are released (R8 offers run), NEW production requests
+ * are cancelled, IN_PROGRESS/READY ones become STOCK requests and the factory is told.
+ */
+export async function cancelContract(actor: Actor, input: { requestId: string; contractId: string; reason: string }) {
+  assertCan(actor, "contract.cancel", "إلغاء العقد لمدير الفرع بس");
+  if (!input.reason || input.reason.trim().length < 3) throw new DomainError("اكتب سبب الإلغاء", "REASON_REQUIRED");
+  return idempotent(input.requestId, actor.id, "contract.cancel", async (tx) => {
+    await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${input.contractId}::uuid FOR UPDATE`;
+    const c = await tx.contract.findUnique({ where: { id: input.contractId } });
+    if (!c) throw new NotFoundError("العقد مش موجود");
+    assertOwnBranch(actor, c.branchId, "العقد ده مش في فرعك");
+    if (c.status !== "OPEN") throw new DomainError("العقد ده مقفول خلاص");
+    const delivered = await tx.contractRequirement.aggregate({ where: { contractId: c.id }, _sum: { qtyDelivered: true } });
+    if ((delivered._sum.qtyDelivered ?? 0) > 0) {
+      throw new DomainError("فيه قطع اتسلّمت من العقد ده — مينفعش يتلغي كله، الغي الحجوزات الباقية بس");
+    }
+      const released: ReleasedUnit[] = [];
+    const reservations = await tx.reservation.findMany({
+      where: { contractId: c.id, status: { in: ["PENDING", "APPROVED"] } },
+      include: { allocations: { where: { isActive: true } } },
+    });
+    for (const r of reservations) {
+      await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${r.id}::uuid FOR UPDATE`;
+      for (const a of r.allocations) {
+        const freed = await releaseAllocation(tx, actor, a, `إلغاء العقد: ${input.reason}`);
+        if (freed) released.push(freed);
+      }
+      await tx.reservation.update({
+        where: { id: r.id },
+        data: { status: "CANCELLED", reason: input.reason, decidedBy: actor.id, decidedAt: new Date() },
+      });
+    }
+    const prodChanges = await onContractCancelled(tx, actor, c, input.reason);
+    await tx.contract.update({ where: { id: c.id }, data: { status: "CANCELLED", cancelReason: input.reason } });
+    await audit(tx, actor, "contract.cancel", "contract", c.id, { status: "OPEN" }, { status: "CANCELLED", reason: input.reason, ...prodChanges });
+    await notifyUsers(tx, [c.salesUserId], {
+      type: "contract.cancelled",
+      titleAr: `عقد ${c.contractNumber} اتلغى`,
+      bodyAr: `${actor.nameAr} — ${input.reason}`,
+      link: `/contracts/${c.id}`,
+    });
+    await afterRelease(tx, actor, released);
+    await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
+    await emit(tx, { type: "stock" });
+    return { released: released.length, ...prodChanges };
+  });
+}

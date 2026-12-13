@@ -1,3 +1,7 @@
-ignoredBuiltDependencies:
+onlyBuiltDependencies:
+  - "@prisma/engines"
+  - prisma
+  - esbuild
   - sharp
   - unrs-resolver
+  - "@node-rs/argon2"

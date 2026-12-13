@@ -1,0 +1,100 @@
+import { prisma } from "@/lib/db";
+import type { Role, UnitStatus } from "@/lib/generated/prisma/enums";
+import type { Actor } from "@/domain/core/actor";
+import { codes } from "@/domain/core/codes";
+import { withTx } from "@/lib/db";
+import { createUnit } from "@/domain/stock/movements";
+
+let counter = 0;
+const uniq = () => `${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+
+export const rid = () => crypto.randomUUID();
+
+function randomPhone() {
+  return `010${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+}
+
+export async function loc(code: string) {
+  const l = await prisma.location.findUnique({ where: { code } });
+  if (!l) throw new Error(`location ${code} missing`);
+  return l;
+}
+
+export async function makeUser(role: Role, locationCode?: string): Promise<Actor> {
+  const location = locationCode ? await loc(locationCode) : null;
+  const u = await prisma.user.create({
+    data: {
+      nameAr: `${role} ${uniq()}`,
+      phone: randomPhone(),
+      username: `u${uniq().toLowerCase()}`,
+      role,
+      locationId: location?.id ?? null,
+      passwordHash: "$argon2id$v=19$m=19456,t=2,p=1$dGVzdHNhbHR0ZXN0c2FsdA$J6t3h2D2m6Lr4mG4V4rJ1g",
+      mustChangePassword: false,
+    },
+  });
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr };
+}
+
+/** A fresh model+finish with a set bill of pieces: e.g. [["سرير",1],["كومود",2]]. */
+export async function makeVariant(pieces: [string, number][] = [["سرير", 1], ["دولاب", 1], ["كومود", 2]]) {
+  const cat = await prisma.category.findFirstOrThrow({ where: { nameAr: "غرف نوم" } });
+  const code = `M${uniq()}`;
+  const model = await prisma.productModel.create({ data: { code, nameAr: `موديل ${code}`, categoryId: cat.id } });
+  const fcode = `F${uniq()}`;
+  const finish = await prisma.finish.create({ data: { code: fcode, nameAr: `تشطيب ${fcode}` } });
+  const variant = await prisma.variant.create({ data: { modelId: model.id, finishId: finish.id, sku: `${code}-${fcode}` } });
+  const skus: Record<string, { id: string; qtyPerSet: number }> = {};
+  let i = 0;
+  for (const [name, qty] of pieces) {
+    const pt = await prisma.pieceType.findUniqueOrThrow({ where: { nameAr: name } });
+    const ps = await prisma.pieceSku.create({
+      data: { variantId: variant.id, pieceTypeId: pt.id, qtyPerSet: qty, sku: `${variant.sku}-P${++i}` },
+    });
+    skus[name] = { id: ps.id, qtyPerSet: qty };
+  }
+  return { variant, model, finish, skus };
+}
+
+export async function addUnits(pieceSkuId: string, locationCode: string, n: number, status: UnitStatus = "IN_STOCK") {
+  const l = await loc(locationCode);
+  const admin = await prisma.user.findFirstOrThrow({ where: { role: "ADMIN" } });
+  const actor: Actor = { id: admin.id, role: "ADMIN", locationId: null, nameAr: "admin" };
+  return withTx(async (tx) => {
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const u = await createUnit(tx, actor, {
+        serial: await codes.unitSerial(tx),
+        qrToken: crypto.randomUUID(),
+        pieceSkuId,
+        locationId: l.id,
+        status,
+        type: "OPENING_BALANCE",
+      });
+      ids.push(u.id);
+    }
+    return ids;
+  });
+}
+
+export async function unitStates(ids: string[]) {
+  return prisma.stockUnit.findMany({ where: { id: { in: ids } }, orderBy: { serial: "asc" } });
+}
+
+export async function reqStatus(contractId: string) {
+  const { requirementStatus } = await import("@/domain/contracts/requirements");
+  return requirementStatus(prisma, [contractId]);
+}
+
+export async function makePdf(uploadedBy: string) {
+  return prisma.attachment.create({
+    data: {
+      storageKey: `test/${crypto.randomUUID()}.pdf`,
+      originalName: "spec.pdf",
+      mime: "application/pdf",
+      sizeBytes: 100,
+      sha256: "0".repeat(64),
+      uploadedBy,
+    },
+  });
+}

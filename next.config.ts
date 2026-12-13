@@ -1,9 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  output: "standalone",
+  poweredByHeader: false,
+  serverExternalPackages: ["pino", "@node-rs/argon2", "pg", "exceljs"],
+  experimental: {
+    serverActions: { bodySizeLimit: "20mb" },
+  },
   turbopack: {
     rules: {
       "*.css": {

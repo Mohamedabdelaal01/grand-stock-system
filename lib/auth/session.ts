@@ -1,0 +1,94 @@
+import "server-only";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { cache } from "react";
+import { prisma } from "@/lib/db";
+import type { Actor } from "@/domain/core/actor";
+import { SESSION_COOKIE, SESSION_DAYS, newToken, tokenHash } from "./tokens";
+
+const DAY = 86_400_000;
+
+export async function clientIp(): Promise<string | null> {
+  const h = await headers();
+  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || null;
+}
+
+export async function createSession(userId: string) {
+  const token = newToken();
+  const h = await headers();
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * DAY);
+  await prisma.session.create({
+    data: { userId, tokenHash: tokenHash(token), expiresAt, ip: await clientIp(), ua: h.get("user-agent")?.slice(0, 300) ?? null },
+  });
+  const jar = await cookies();
+  jar.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    expires: expiresAt,
+  });
+}
+
+export async function destroySession() {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (token) await prisma.session.deleteMany({ where: { tokenHash: tokenHash(token) } });
+  jar.delete(SESSION_COOKIE);
+}
+
+export interface SessionUser {
+  id: string;
+  nameAr: string;
+  role: Actor["role"];
+  locationId: string | null;
+  locationName: string | null;
+  mustChangePassword: boolean;
+  username: string;
+  phone: string;
+}
+
+/** Validate the session cookie (once per request). Sliding expiry: extended at most daily. */
+export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const s = await prisma.session.findUnique({
+    where: { tokenHash: tokenHash(token) },
+    include: { user: { include: { location: true } } },
+  });
+  if (!s || s.expiresAt.getTime() < Date.now() || !s.user.isActive) return null;
+  if (s.expiresAt.getTime() - Date.now() < (SESSION_DAYS - 1) * DAY) {
+    await prisma.session.update({ where: { id: s.id }, data: { expiresAt: new Date(Date.now() + SESSION_DAYS * DAY) } });
+  }
+  const u = s.user;
+  return {
+    id: u.id,
+    nameAr: u.nameAr,
+    role: u.role,
+    locationId: u.locationId,
+    locationName: u.location?.nameAr ?? null,
+    mustChangePassword: u.mustChangePassword,
+    username: u.username,
+    phone: u.phone,
+  };
+});
+
+export async function getActor(): Promise<Actor | null> {
+  const u = await getSessionUser();
+  if (!u) return null;
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, ip: await clientIp() };
+}
+
+/** For pages: redirect to login (or to the forced password change). */
+export async function requireUser(): Promise<SessionUser> {
+  const u = await getSessionUser();
+  if (!u) redirect("/login");
+  if (u.mustChangePassword) redirect("/change-password");
+  return u;
+}
+
+export async function requireActor(): Promise<Actor> {
+  const u = await requireUser();
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, ip: await clientIp() };
+}
