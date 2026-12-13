@@ -101,3 +101,8 @@ export function PurposeBadge({ purpose, contractNumber }: { purpose: "CONTRACT" 
 export function UrgentBadge() {
   return <ToneBadge tone="damaged">عاجل</ToneBadge>;
 }
+
+/** B3: the request had pieces rejected at receipt before. */
+export function ReworkBadge({ count }: { count: number }) {
+  return <ToneBadge tone="damaged">اترفض قبل كده{count > 1 ? ` (${count} مرات)` : ""}</ToneBadge>;
+}

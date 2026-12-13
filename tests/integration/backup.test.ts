@@ -9,7 +9,7 @@ import { storage } from "@/lib/storage";
 import { LocalOffsiteStore } from "@/domain/backup/offsite";
 import { libpqUrl, sha256, withDatabase } from "@/domain/backup/proc";
 import { backupKey } from "@/domain/backup/retention";
-import { dumpDatabase, integrityCheck, mirrorPdfs, restoreTest, runBackup, verifyArchive, type BackupDeps } from "@/domain/backup/run";
+import { BUSINESS_TABLES, dumpDatabase, integrityCheck, mirrorPdfs, restoreTest, runBackup, verifyArchive, type BackupDeps } from "@/domain/backup/run";
 import { resolveIntegrityAlert } from "@/domain/backup/manual";
 import { getBackupStatus } from "@/domain/backup/status";
 import { preDeployBackup } from "@/scripts/db-deploy";
@@ -60,7 +60,8 @@ describe("D4/D5/D6 backup → restore cycle", () => {
 
     const key = backupKey(now, "MANUAL");
     expect((summary.db as { key: string }).key).toBe(key);
-    expect(summary.restoreTest).toMatchObject({ tables: 30 });
+    expect(BUSINESS_TABLES).toHaveLength(32);
+    expect(summary.restoreTest).toMatchObject({ tables: BUSINESS_TABLES.length });
     expect(summary.files).toMatchObject({ copied: 1, failed: [] });
     const runs = await prisma.backupRun.findMany({ where: { startedAt: { gte: new Date(now.getTime() - 1000) } } });
     expect(runs.map((r) => `${r.kind}:${r.status}`).sort()).toEqual(["DB:OK", "FILES:OK", "INTEGRITY:OK", "RESTORE_TEST:OK"]);

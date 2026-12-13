@@ -37,6 +37,7 @@ export const TABS: Record<Role, NavItem[]> = {
   FACTORY_MANAGER: [
     { href: "/factory", label: "المطلوب", icon: "gauge" },
     { href: "/factory/requests", label: "الطلبات", icon: "list" },
+    { href: "/quality", label: "الجودة", icon: "clipboard" },
     { href: "/stock", label: "المخزون", icon: "boxes" },
   ],
   CEO: [
@@ -82,6 +83,7 @@ export const MORE: Record<Role, NavItem[]> = {
     { href: "/stock", label: "المخزون", icon: "boxes" },
     { href: "/contracts", label: "العقود", icon: "files" },
     { href: "/factory", label: "طلب المصنع", icon: "factory" },
+    { href: "/quality", label: "جودة المصنع", icon: "clipboard" },
     { href: "/transfers", label: "التحويلات", icon: "truck" },
     { href: "/catalog", label: "الكتالوج", icon: "tags" },
     { href: "/reports", label: "التقارير", icon: "sheet" },

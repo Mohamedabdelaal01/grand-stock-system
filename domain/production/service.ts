@@ -13,7 +13,9 @@ import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { afterRelease, closeOffersForRequest } from "./offers";
-import { assertCanCancelProduction, productionMachine } from "./state";
+import { assertCanCancelProduction, assertReworkFromReceipt, productionMachine } from "./state";
+import { linkPhotos, PHOTO_MAX_PER_ITEM } from "./attachments";
+import { REJECTION_REASON_AR, REJECTION_REASONS } from "./labels";
 
 export const productionRequestSchema = z
   .object({
@@ -124,6 +126,7 @@ export async function createProductionRequest(actor: Actor, raw: ProductionReque
       if (!att) throw new DomainError("ملف الـ PDF مش موجود — ارفعه تاني");
       if (att.uploadedBy !== actor.id) throw new ForbiddenError("الملف ده مش انت اللي رافعه");
       if (att.linked) throw new DomainError("الملف ده مربوط بطلب تاني — ارفعه تاني");
+      if (att.kind !== "REQUEST_PDF") throw new DomainError("ملف المواصفات لازم يكون PDF");
       await tx.attachment.update({ where: { id: att.id }, data: { linked: true } });
     }
 
@@ -333,7 +336,26 @@ export const receiptSchema = z.object({
   productionRequestId: uuidSchema,
   warehouseId: uuidSchema,
   lines: z
-    .array(z.object({ lineId: uuidSchema, qty: z.coerce.number().int().min(0).max(500) }))
+    .array(
+      z
+        .object({
+          lineId: uuidSchema,
+          /** "سليم ووصل" */
+          qty: z.coerce.number().int().min(0).max(500),
+          /** "مرفوض" (B1) */
+          rejectedQty: z.coerce.number().int().min(0).max(500).default(0),
+          reason: z.enum(REJECTION_REASONS as [string, ...string[]]).nullish(),
+          note: z.string().trim().max(500).nullish(),
+          photoIds: z.array(uuidSchema).max(PHOTO_MAX_PER_ITEM, { message: `أقصى عدد ${PHOTO_MAX_PER_ITEM} صور` }).default([]),
+        })
+        .superRefine((l, ctx) => {
+          if (l.rejectedQty > 0 && !l.reason) ctx.addIssue({ code: "custom", path: ["reason"], message: "اختار سبب الرفض" });
+          if (l.rejectedQty > 0 && l.reason === "OTHER" && (l.note ?? "").length < 3) {
+            ctx.addIssue({ code: "custom", path: ["note"], message: "اكتب السبب" });
+          }
+          if (l.rejectedQty === 0 && l.photoIds.length) ctx.addIssue({ code: "custom", path: ["photoIds"], message: "الصور للقطع المرفوضة بس" });
+        }),
+    )
     .min(1),
 });
 
@@ -345,8 +367,9 @@ export const receiptSchema = z.object({
 export async function receiveProduction(actor: Actor, raw: z.input<typeof receiptSchema>) {
   assertCan(actor, "production.receive", "الاستلام لمدير المخزن بس");
   const input = receiptSchema.parse(raw);
-  const total = input.lines.reduce((s, l) => s + l.qty, 0);
+  const total = input.lines.reduce((s, l) => s + l.qty + l.rejectedQty, 0);
   if (total <= 0) throw new DomainError("اكتب الكمية اللي استلمتها");
+  if (input.lines.some((l) => l.rejectedQty > 0)) assertCan(actor, "production.reject", "رفض القطع لمدير المخزن بس");
   return idempotent(input.requestId, actor.id, "production.receive", async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
     if (pr.status !== "READY") throw new DomainError("الطلب ده مش جاهز للاستلام");
@@ -356,12 +379,33 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
       data: { requestId: pr.id, warehouseId: wh.id, receivedBy: actor.id },
     });
     const created: { unitId: string; serial: string; line: (typeof pr.lines)[number] }[] = [];
+    const rejected: { id: string; qty: number; reason: string; pieceName: string }[] = [];
+    const pieceNames = new Map(
+      (await tx.pieceSku.findMany({ where: { id: { in: pr.lines.map((l) => l.pieceSkuId) } }, include: { pieceType: true } })).map((p) => [p.id, p.pieceType.nameAr]),
+    );
     for (const rl of input.lines) {
-      if (rl.qty === 0) continue;
+      if (rl.qty === 0 && rl.rejectedQty === 0) continue;
       const line = pr.lines.find((l) => l.id === rl.lineId);
       if (!line) throw new DomainError("سطر مش تبع الطلب ده");
       const remaining = line.qty - line.qtyReceived;
-      if (rl.qty > remaining) throw new DomainError(`الباقي من السطر ده ${remaining} بس`);
+      if (rl.qty + rl.rejectedQty > remaining) {
+        throw new DomainError(`السليم والمرفوض مع بعض أكتر من الباقي (${remaining}) في ${pieceNames.get(line.pieceSkuId) ?? "السطر ده"}`, "OVER_RECEIPT");
+      }
+      if (rl.rejectedQty > 0) {
+        const rej = await tx.productionRejection.create({
+          data: {
+            receiptId: receipt.id,
+            requestLineId: line.id,
+            qty: rl.rejectedQty,
+            reason: rl.reason as (typeof REJECTION_REASONS)[number],
+            note: rl.note || null,
+            createdBy: actor.id,
+          },
+        });
+        await linkPhotos(tx, actor, rl.photoIds, "REJECTION_PHOTO", "production_rejection", rej.id);
+        rejected.push({ id: rej.id, qty: rl.rejectedQty, reason: REJECTION_REASON_AR[rej.reason], pieceName: pieceNames.get(line.pieceSkuId) ?? "" });
+      }
+      if (rl.qty === 0) continue;
       await tx.productionReceiptLine.create({ data: { receiptId: receipt.id, requestLineId: line.id, qty: rl.qty } });
       await tx.productionRequestLine.update({ where: { id: line.id }, data: { qtyReceived: { increment: rl.qty } } });
       line.qtyReceived += rl.qty;
@@ -382,14 +426,50 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
       }
     }
     const complete = pr.lines.every((l) => l.qtyReceived >= l.qty);
+    // B2: rejected pieces are still owed by the factory → back to IN_PROGRESS (the only backward step).
+    const rework = !complete && rejected.length > 0;
+    if (rework) assertReworkFromReceipt(pr.status);
+    const newStatus = complete ? "RECEIVED" : rework ? "IN_PROGRESS" : "READY";
     await tx.productionRequest.update({
       where: { id: pr.id },
-      data: complete ? { status: "RECEIVED", receivedAt: new Date() } : {},
+      data: complete
+        ? { status: "RECEIVED", receivedAt: new Date() }
+        : rework
+          ? { status: "IN_PROGRESS", readyAt: null, reworkCount: { increment: 1 } }
+          : {},
     });
+    if (rework) {
+      await audit(tx, actor, "production.rework", "production_request", pr.id, { status: "READY", reworkCount: pr.reworkCount }, {
+        status: "IN_PROGRESS",
+        reworkCount: pr.reworkCount + 1,
+        receiptId: receipt.id,
+        rejections: rejected.map((r) => ({ id: r.id, qty: r.qty, reason: r.reason })),
+      });
+    }
+    if (rejected.length) {
+      const model = `${pr.variant.model.nameAr} ${pr.variant.finish.nameAr}`;
+      for (const r of rejected) {
+        const title = `اترفض ${r.qty} ${r.pieceName} من طلب ${pr.code} — السبب: ${r.reason}`;
+        await notifyUsers(tx, await factoryManagers(tx), {
+          type: "production.rejected",
+          titleAr: title,
+          bodyAr: `${model} — هيرجع للتصنيع`,
+          link: `/production/${pr.id}`,
+        });
+        await notifyUsers(tx, [pr.requestedBy, ...(pr.contract ? [pr.contract.salesUserId] : [])], {
+          type: "production.rejected",
+          titleAr: title,
+          bodyAr: `${model} — المصنع هيعمله تاني${pr.contract ? ` — عقد ${pr.contract.contractNumber}` : ""}`,
+          link: `/production/${pr.id}`,
+        });
+      }
+    }
 
     let reservationId: string | null = null;
     let transferId: string | null = null;
-    if (pr.purpose === "CONTRACT" && pr.contract) {
+    if (!created.length) {
+      // Everything on this receipt was rejected: nothing to reserve, transfer or free.
+    } else if (pr.purpose === "CONTRACT" && pr.contract) {
       const res = await tx.reservation.create({
         data: {
           code: await codes.reservation(tx),
@@ -459,14 +539,24 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
       );
     }
     await audit(tx, actor, "production.receive", "production_request", pr.id, { status: "READY" }, {
-      status: complete ? "RECEIVED" : "READY",
+      status: newStatus,
       receiptId: receipt.id,
       units: created.map((c) => c.serial),
+      rejected: rejected.map((r) => ({ id: r.id, qty: r.qty })),
       reservationId,
       transferId,
     });
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
+    if (pr.contractId && rejected.length) await emit(tx, { type: "contract", ids: [pr.contractId], branchId: pr.branchId });
     await emit(tx, { type: "stock" });
-    return { receiptId: receipt.id, units: created.map((c) => ({ id: c.unitId, serial: c.serial })), complete, reservationId, transferId };
+    return {
+      receiptId: receipt.id,
+      units: created.map((c) => ({ id: c.unitId, serial: c.serial })),
+      rejected: rejected.reduce((s, r) => s + r.qty, 0),
+      status: newStatus,
+      complete,
+      reservationId,
+      transferId,
+    };
   });
 }

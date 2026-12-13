@@ -1,11 +1,13 @@
 "use server";
 
 import { act } from "@/lib/action";
+import type { z } from "zod";
 import {
   advanceProduction,
   cancelProduction,
   createProductionRequest,
   receiveProduction,
+  receiptSchema,
   setFactoryInfo,
   type ProductionRequestInput,
 } from "@/domain/production/service";
@@ -22,6 +24,6 @@ export async function factoryInfoAction(input: { requestId: string; productionRe
 export async function cancelProductionAction(input: { requestId: string; productionRequestId: string; reason: string }) {
   return act((a) => cancelProduction(a, input));
 }
-export async function receiveProductionAction(input: { requestId: string; productionRequestId: string; warehouseId: string; lines: { lineId: string; qty: number }[] }) {
+export async function receiveProductionAction(input: z.input<typeof receiptSchema>) {
   return act((a) => receiveProduction(a, input));
 }

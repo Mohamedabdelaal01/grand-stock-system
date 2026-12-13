@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { login, sql, uniq } from "./helpers";
+import { go, login, sql, uniq } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -82,4 +82,47 @@ test("(A) stock changes while the salesperson reviews → live note → change s
   await expect(dialog.getByText(/مدينة نصر|النصر|nsr/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "تمام" }).click();
   await expect(first).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
+});
+
+const PNG = {
+  name: "scratch.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+};
+
+test("(B) warehouse rejects a scratched piece with a photo → request goes back to the factory", async ({ browser }) => {
+  const [r] = await sql<{ id: string; code: string; line_id: string }>(
+    `SELECT pr.id, pr.code, l.id line_id FROM production_requests pr JOIN production_request_lines l ON l.request_id = pr.id
+      WHERE pr.status = 'READY' AND pr.purpose = 'CONTRACT' AND l.qty - l.qty_received >= 2
+      ORDER BY pr.created_at LIMIT 1`,
+  );
+  expect(r, "demo data has a READY contract request with 2 pieces left on a line").toBeTruthy();
+
+  const wh = await login(browser, "warehouse");
+  await go(wh, `/production/${r!.id}`, `#x-${r!.line_id}`);
+  const rejected = wh.locator(`#x-${r!.line_id}`);
+  await rejected.fill("1");
+  await wh.locator(`#xr-${r!.line_id}`).selectOption({ label: "كسر أو خدش" });
+  await wh.locator(`#xn-${r!.line_id}`).fill("خدش في الضلفة");
+  await wh.locator(`#xp-${r!.line_id}`).setInputFiles(PNG);
+  await expect(wh.getByRole("img", { name: "صورة 1" })).toBeVisible();
+  await wh.getByRole("button", { name: /^استلم \d+ وارفض 1$/ }).click();
+  // The page refreshes to "تحت التصنيع": the form goes away and the rejection history stays.
+  await expect(wh.getByRole("heading", { name: "المرفوض (1)" })).toBeVisible({ timeout: 15_000 });
+  await expect(wh.getByText("اترفض قبل كده")).toBeVisible();
+  await expect(wh.getByText("خدش في الضلفة")).toBeVisible();
+  const [row] = await sql<{ status: string; rework_count: number }>(`SELECT status::text, rework_count FROM production_requests WHERE id = $1`, [r!.id]);
+  expect(row).toEqual({ status: "IN_PROGRESS", rework_count: 1 });
+
+  const factory = await login(browser, "factory");
+  await factory.goto("/factory/requests");
+  await expect(factory.locator("a").filter({ hasText: r!.code }).getByText("اترفض قبل كده").first()).toBeVisible();
+  await factory.goto(`/production/${r!.id}`);
+  const photo = factory.getByRole("img", { name: /صورة 1/ });
+  await expect(photo).toBeVisible();
+  const src = await photo.getAttribute("src");
+  expect((await factory.request.get(src!)).status()).toBe(200);
 });

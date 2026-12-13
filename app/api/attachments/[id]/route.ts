@@ -8,7 +8,7 @@ import { isDomainError } from "@/domain/core/errors";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** GET → streams the PDF through the app after a permission check (bucket URLs are never exposed). */
+/** GET → streams the PDF or photo through the app after a permission check (bucket URLs are never exposed). */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const actor = await getActor();
   if (!actor) return NextResponse.json({ error: "ادخل الأول" }, { status: 401 });
@@ -20,7 +20,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const name = encodeURIComponent(att.originalName);
     return new Response(Readable.toWeb(stream) as ReadableStream, {
       headers: {
-        "Content-Type": "application/pdf",
+        "Content-Type": att.mime,
         "Content-Length": String(att.sizeBytes),
         "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${name}`,
         "Cache-Control": "private, no-store",

@@ -8,7 +8,28 @@ const BUSINESS_TABLES = [
   "production_requests", "production_request_lines", "production_receipts", "production_receipt_lines",
   "transfers", "transfer_items", "count_sessions", "count_entries", "count_variances", "backup_runs",
   "integrity_alerts", "app_settings", "freed_stock_offers",
+  // follow-up 01
+  "production_rejections", "entity_attachments",
 ];
+
+describe("attachments kind CHECK", () => {
+  it("a request PDF must be a PDF; a photo must be an image ≤ 10 MB", async () => {
+    const u = await makeUser("WAREHOUSE_MANAGER");
+    const base = { originalName: "x", sha256: "a".repeat(64), uploadedBy: u.id };
+    await expect(
+      prisma.attachment.create({ data: { ...base, storageKey: `k/${crypto.randomUUID()}`, mime: "image/png", sizeBytes: 10, kind: "REQUEST_PDF" } }),
+    ).rejects.toThrow(/attachments_kind_chk/);
+    await expect(
+      prisma.attachment.create({ data: { ...base, storageKey: `k/${crypto.randomUUID()}`, mime: "application/pdf", sizeBytes: 10, kind: "REJECTION_PHOTO" } }),
+    ).rejects.toThrow(/attachments_kind_chk/);
+    await expect(
+      prisma.attachment.create({ data: { ...base, storageKey: `k/${crypto.randomUUID()}`, mime: "image/jpeg", sizeBytes: 11 * 1024 * 1024, kind: "REJECTION_PHOTO" } }),
+    ).rejects.toThrow(/attachments_kind_chk/);
+    await expect(
+      prisma.attachment.create({ data: { ...base, storageKey: `k/${crypto.randomUUID()}`, mime: "image/webp", sizeBytes: 10, kind: "REJECTION_PHOTO" } }),
+    ).resolves.toBeTruthy();
+  });
+});
 
 describe("D1 no-delete triggers", () => {
   for (const t of BUSINESS_TABLES) {

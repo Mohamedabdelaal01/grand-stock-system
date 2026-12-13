@@ -44,3 +44,20 @@
   pending listeners on each refresh; it is stable now.
 - Tests: 3 integration (TAKEN with no double booking, BECAME_AVAILABLE reserved by a branch
   manager, no-change), E2E with three sessions.
+
+### B — rejecting defective pieces at production receipt
+- Migration `20261213191243_production_rejections` (additive): enums `AttachmentKind`,
+  `RejectionReason`; `attachments.kind`; `production_requests.rework_count`; tables
+  `production_rejections` and `entity_attachments` with no-delete/no-truncate triggers; the
+  PDF-only CHECK replaced by a per-kind CHECK (PDF for request files, JPEG/PNG/WebP ≤ 10 MB for photos).
+- Receipt form: per line "سليم ووصل" and "مرفوض" with reason, note (required for "سبب تاني")
+  and up to 3 photos; good + rejected ≤ remaining.
+- Rejected pieces create no units; the request goes READY → IN_PROGRESS only from the receipt
+  service (rework_count + 1, audited); a partial receipt without rejections stays READY. The
+  contract keeps them as "تحت التصنيع". Factory, requesting manager and salesperson are notified.
+- Screens: "المرفوض" section on the request page (read-only for branch and sales), "اترفض قبل
+  كده" badge in request lists, CEO card "جودة المصنع" + `/quality` drill-down (factory too).
+- Photos download only through `/api/attachments/:id` with the rejection's permissions and are
+  mirrored off-site with the PDFs. Full Excel export has an "المرفوض في الاستلام" sheet.
+- Migration linter: tests that `ALTER TYPE … ADD VALUE` passes and `ALTER COLUMN … TYPE` fails.
+- Tests: 7 integration, kind CHECK + triggers, permissions, E2E (reject with a photo → factory).

@@ -3,6 +3,7 @@ import type { Prisma } from "@/lib/generated/prisma/client";
 import type { Actor } from "@/domain/core/actor";
 import { NotFoundError } from "@/domain/core/errors";
 import { canSeeCustomerPhone, scopeProduction } from "@/lib/permissions";
+import { rejectionsForRequest } from "./quality";
 
 /** Open contracts of a branch with their current shortages, grouped by variant (prefill for W4). */
 export async function branchShortages(branchId: string) {
@@ -63,12 +64,13 @@ export async function getProduction(actor: Actor, id: string) {
     include: { ...include, receipts: { include: { lines: true, warehouse: true }, orderBy: { createdAt: "asc" } }, transfers: true },
   });
   if (!r) throw new NotFoundError("طلب التصنيع مش موجود أو مش من صلاحيتك");
-  const [requester, timeline, receivedMoves] = await Promise.all([
+  const [requester, timeline, receivedMoves, rejections] = await Promise.all([
     prisma.user.findUnique({ where: { id: r.requestedBy } }),
     prisma.auditLog.findMany({ where: { entityType: "production_request", entityId: r.id }, orderBy: { id: "asc" } }),
     r.receipts.length
       ? prisma.stockMovement.findMany({ where: { refType: "production_receipt", refId: { in: r.receipts.map((x) => x.id) } }, select: { unitId: true } })
       : Promise.resolve([]),
+    rejectionsForRequest(r.id),
   ]);
   const actorIds = [...new Set(timeline.map((t) => t.userId).filter((x): x is string => !!x))];
   const actors = await prisma.user.findMany({ where: { id: { in: actorIds } } });
@@ -77,6 +79,7 @@ export async function getProduction(actor: Actor, id: string) {
     contract: r.contract ? { ...r.contract, customerPhone: canSeeCustomerPhone(actor) ? r.contract.customerPhone : null } : null,
     requesterName: requester?.nameAr ?? "",
     receivedUnitIds: [...new Set(receivedMoves.map((m) => m.unitId))],
+    rejections,
     timeline: timeline.map((t) => ({ ...t, id: t.id.toString(), userName: actors.find((a) => a.id === t.userId)?.nameAr ?? "السيستم" })),
   };
 }

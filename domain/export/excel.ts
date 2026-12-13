@@ -6,6 +6,7 @@ import { ForbiddenError } from "@/domain/core/errors";
 import { assertCan, canSeeCustomerPhone, scopeContracts, scopeProduction } from "@/lib/permissions";
 import { STATUS_AR, COMMITMENT_AR } from "@/domain/stock/state";
 import { movementLabel } from "@/domain/queries/units";
+import { REJECTION_REASON_AR } from "@/domain/production/labels";
 
 type Cell = string | number | boolean | Date | null;
 interface SheetSpec {
@@ -156,6 +157,27 @@ export async function fullExport(actor: Actor): Promise<Buffer> {
           yield {
             code: r.code, b: loc(r.branchId), rb: usr(r.requestedBy), p: r.purpose, c: r.contractId, v: r.variant.sku, st: r.status, u: r.priority === "URGENT",
             nb: r.neededBy, er: r.expectedReadyDate, no: r.notes, cr: r.cancelReason, at: r.createdAt, ra: r.readyAt, rc: r.receivedAt, id: r.id,
+          };
+      })(),
+    },
+    {
+      name: "المرفوض في الاستلام",
+      columns: [
+        { header: "طلب التصنيع", key: "code" }, { header: "القطعة", key: "pc", width: 22 }, { header: "الكمية", key: "q" }, { header: "السبب", key: "r", width: 22 },
+        { header: "ملاحظة", key: "no", width: 30 }, { header: "سجّلها", key: "by" }, { header: "اتسجل", key: "at" }, { header: "id", key: "id", width: 38 },
+      ],
+      rows: (async function* () {
+        for await (const r of paged((cur) =>
+          prisma.productionRejection.findMany({
+            take: BATCH,
+            orderBy: { id: "asc" },
+            include: { requestLine: { include: { request: true, pieceSku: true } } },
+            ...(cur ? { cursor: { id: cur as string }, skip: 1 } : {}),
+          }),
+        ))
+          yield {
+            code: r.requestLine.request.code, pc: r.requestLine.pieceSku.sku, q: r.qty, r: REJECTION_REASON_AR[r.reason], no: r.note,
+            by: usr(r.createdBy), at: r.createdAt, id: r.id,
           };
       })(),
     },

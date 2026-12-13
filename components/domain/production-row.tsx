@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Code } from "./page";
-import { ProductionBadge, PurposeBadge, UrgentBadge } from "./status-badge";
+import { ProductionBadge, PurposeBadge, ReworkBadge, UrgentBadge } from "./status-badge";
 import { formatDate, formatDay } from "@/lib/format";
 import type { listProduction } from "@/domain/queries/production";
 
@@ -15,6 +15,7 @@ export function ProductionRow({ r }: { r: Row }) {
         </p>
         <span className="flex flex-wrap gap-1.5">
           {r.priority === "URGENT" ? <UrgentBadge /> : null}
+          {r.reworkCount > 0 ? <ReworkBadge count={r.reworkCount} /> : null}
           <ProductionBadge status={r.status} />
         </span>
       </div>

@@ -77,6 +77,16 @@ describe("migration linter (D3)", () => {
     expect(lintSql("DELETE FROM contracts WHERE true;").problems).toHaveLength(1);
     expect(lintSql('ALTER TABLE "users" ALTER COLUMN "phone" SET DATA TYPE INTEGER;').problems).toHaveLength(1);
   });
+  it("allows ALTER TYPE … ADD VALUE (new enum values are additive)", () => {
+    expect(lintSql(`ALTER TYPE "MovementType" ADD VALUE 'CUSTOMER_RETURN';`).problems).toHaveLength(0);
+    expect(lintSql(`ALTER TYPE "UnitStatus" ADD VALUE IF NOT EXISTS 'X' AFTER 'LOST';`).problems).toHaveLength(0);
+  });
+  it("still blocks ALTER TABLE … ALTER COLUMN … TYPE", () => {
+    expect(lintSql('ALTER TABLE "contracts" ALTER COLUMN "contract_number" TYPE INTEGER USING contract_number::int;').problems).toEqual([
+      expect.stringMatching(/^ALTER \.\.\. TYPE/),
+    ]);
+    expect(lintSql('ALTER TABLE "stock_units" ALTER "version" TYPE BIGINT;').problems).toHaveLength(1);
+  });
   it("accepts additive SQL, trigger bodies and approved destructive migrations", () => {
     expect(lintSql('ALTER TABLE "users" ADD COLUMN "x" TEXT;').problems).toHaveLength(0);
     expect(lintSql('ALTER TABLE "users" DROP CONSTRAINT "x_fk";').problems).toHaveLength(0);

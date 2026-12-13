@@ -109,6 +109,21 @@ enum ProductionStatus {
   CANCELLED
 }
 
+enum AttachmentKind {
+  REQUEST_PDF
+  REJECTION_PHOTO
+  RETURN_PHOTO
+}
+
+enum RejectionReason {
+  BROKEN_OR_SCRATCHED
+  MANUFACTURING_DEFECT
+  WRONG_FINISH
+  WRONG_SIZE
+  MISSING_PART
+  OTHER
+}
+
 enum TransferReason {
   DISPLAY
   DELIVERY
@@ -178,16 +193,16 @@ model Location {
 
   users            User[]
   units            StockUnit[]
-  contracts        Contract[]           @relation("ContractBranch")
-  reservations     Reservation[]        @relation("ReservationBranch")
-  prodRequests     ProductionRequest[]  @relation("PrqBranch")
-  prodDestinations ProductionRequest[]  @relation("PrqDestination")
-  transfersFrom    Transfer[]           @relation("TransferFrom")
-  transfersTo      Transfer[]           @relation("TransferTo")
+  contracts        Contract[]          @relation("ContractBranch")
+  reservations     Reservation[]       @relation("ReservationBranch")
+  prodRequests     ProductionRequest[] @relation("PrqBranch")
+  prodDestinations ProductionRequest[] @relation("PrqDestination")
+  transfersFrom    Transfer[]          @relation("TransferFrom")
+  transfersTo      Transfer[]          @relation("TransferTo")
   countSessions    CountSession[]
   receipts         ProductionReceipt[]
-  movementsFrom    StockMovement[]      @relation("MoveFrom")
-  movementsTo      StockMovement[]      @relation("MoveTo")
+  movementsFrom    StockMovement[]     @relation("MoveFrom")
+  movementsTo      StockMovement[]     @relation("MoveTo")
 
   @@map("locations")
 }
@@ -206,9 +221,10 @@ model User {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  location      Location?      @relation(fields: [locationId], references: [id])
+  location      Location?             @relation(fields: [locationId], references: [id])
   sessions      Session[]
   notifications Notification[]
+  rejections    ProductionRejection[] @relation("RejectionCreator")
 
   @@index([role, locationId])
   @@map("users")
@@ -291,13 +307,13 @@ model Finish {
 }
 
 model ProductModel {
-  id          String    @id @default(uuid()) @db.Uuid
-  code        String    @unique
-  nameAr      String    @map("name_ar")
-  categoryId  String    @map("category_id") @db.Uuid
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  nameAr      String   @map("name_ar")
+  categoryId  String   @map("category_id") @db.Uuid
   description String?
-  isActive    Boolean   @default(true) @map("is_active")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   category Category  @relation(fields: [categoryId], references: [id])
   variants Variant[]
@@ -330,12 +346,12 @@ model PieceSku {
   qtyPerSet   Int     @default(1) @map("qty_per_set")
   isActive    Boolean @default(true) @map("is_active")
 
-  variant      Variant                 @relation(fields: [variantId], references: [id])
-  pieceType    PieceType               @relation(fields: [pieceTypeId], references: [id])
-  units        StockUnit[]
-  requirements ContractRequirement[]
+  variant       Variant                 @relation(fields: [variantId], references: [id])
+  pieceType     PieceType               @relation(fields: [pieceTypeId], references: [id])
+  units         StockUnit[]
+  requirements  ContractRequirement[]
   contractLines ContractLine[]
-  prodLines    ProductionRequestLine[]
+  prodLines     ProductionRequestLine[]
 
   @@unique([variantId, pieceTypeId])
   @@map("piece_skus")
@@ -426,14 +442,14 @@ model Contract {
 }
 
 model ContractLine {
-  id         String   @id @default(uuid()) @db.Uuid
-  contractId String   @map("contract_id") @db.Uuid
-  variantId  String   @map("variant_id") @db.Uuid
-  kind       LineKind
-  pieceSkuId String?  @map("piece_sku_id") @db.Uuid
-  qty        Int
-  fromDisplay Boolean @default(false) @map("from_display")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id          String   @id @default(uuid()) @db.Uuid
+  contractId  String   @map("contract_id") @db.Uuid
+  variantId   String   @map("variant_id") @db.Uuid
+  kind        LineKind
+  pieceSkuId  String?  @map("piece_sku_id") @db.Uuid
+  qty         Int
+  fromDisplay Boolean  @default(false) @map("from_display")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   contract     Contract              @relation(fields: [contractId], references: [id])
   variant      Variant               @relation(fields: [variantId], references: [id])
@@ -511,20 +527,38 @@ model Allocation {
 // ───────────────────────── Production ─────────────────────────
 
 model Attachment {
-  id              String    @id @default(uuid()) @db.Uuid
-  storageKey      String    @unique @map("storage_key")
-  originalName    String    @map("original_name")
+  id              String         @id @default(uuid()) @db.Uuid
+  storageKey      String         @unique @map("storage_key")
+  originalName    String         @map("original_name")
   mime            String
-  sizeBytes       Int       @map("size_bytes")
+  sizeBytes       Int            @map("size_bytes")
   sha256          String
-  uploadedBy      String    @map("uploaded_by") @db.Uuid
-  linked          Boolean   @default(false)
-  offsiteSyncedAt DateTime? @map("offsite_synced_at") @db.Timestamptz(3)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  uploadedBy      String         @map("uploaded_by") @db.Uuid
+  linked          Boolean        @default(false)
+  kind            AttachmentKind @default(REQUEST_PDF)
+  offsiteSyncedAt DateTime?      @map("offsite_synced_at") @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
 
   prodRequests ProductionRequest[]
+  links        EntityAttachment[]
 
   @@map("attachments")
+}
+
+/**
+ * Photos linked to a rejection or a return item (entity_type + entity_id).
+ */
+model EntityAttachment {
+  attachmentId String   @map("attachment_id") @db.Uuid
+  entityType   String   @map("entity_type")
+  entityId     String   @map("entity_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  attachment Attachment @relation(fields: [attachmentId], references: [id])
+
+  @@id([attachmentId, entityType, entityId])
+  @@index([entityType, entityId])
+  @@map("entity_attachments")
 }
 
 model ProductionRequest {
@@ -550,6 +584,7 @@ model ProductionRequest {
   readyAt               DateTime?         @map("ready_at") @db.Timestamptz(3)
   receivedAt            DateTime?         @map("received_at") @db.Timestamptz(3)
   cancelledAt           DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+  reworkCount           Int               @default(0) @map("rework_count")
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -577,10 +612,11 @@ model ProductionRequestLine {
   qtyReceived   Int     @default(0) @map("qty_received")
   requirementId String? @map("requirement_id") @db.Uuid
 
-  request      ProductionRequest      @relation(fields: [requestId], references: [id])
-  pieceSku     PieceSku               @relation(fields: [pieceSkuId], references: [id])
-  requirement  ContractRequirement?   @relation(fields: [requirementId], references: [id])
+  request      ProductionRequest       @relation(fields: [requestId], references: [id])
+  pieceSku     PieceSku                @relation(fields: [pieceSkuId], references: [id])
+  requirement  ContractRequirement?    @relation(fields: [requirementId], references: [id])
   receiptLines ProductionReceiptLine[]
+  rejections   ProductionRejection[]
 
   @@index([requestId])
   @@index([pieceSkuId])
@@ -594,11 +630,34 @@ model ProductionReceipt {
   receivedBy  String   @map("received_by") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  request   ProductionRequest       @relation(fields: [requestId], references: [id])
-  warehouse Location                @relation(fields: [warehouseId], references: [id])
-  lines     ProductionReceiptLine[]
+  request    ProductionRequest       @relation(fields: [requestId], references: [id])
+  warehouse  Location                @relation(fields: [warehouseId], references: [id])
+  lines      ProductionReceiptLine[]
+  rejections ProductionRejection[]
 
   @@map("production_receipts")
+}
+
+/**
+ * Pieces refused at receipt (follow-up B). No units are created for them.
+ */
+model ProductionRejection {
+  id            String          @id @default(uuid()) @db.Uuid
+  receiptId     String          @map("receipt_id") @db.Uuid
+  requestLineId String          @map("request_line_id") @db.Uuid
+  qty           Int
+  reason        RejectionReason
+  note          String?
+  createdBy     String          @map("created_by") @db.Uuid
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  receipt     ProductionReceipt     @relation(fields: [receiptId], references: [id])
+  requestLine ProductionRequestLine @relation(fields: [requestLineId], references: [id])
+  creator     User                  @relation("RejectionCreator", fields: [createdBy], references: [id])
+
+  @@index([createdAt])
+  @@index([requestLineId])
+  @@map("production_rejections")
 }
 
 model ProductionReceiptLine {
@@ -679,13 +738,13 @@ model CountSession {
 }
 
 model CountEntry {
-  id            String    @id @default(uuid()) @db.Uuid
-  sessionId     String    @map("session_id") @db.Uuid
-  scannedSerial String    @map("scanned_serial")
-  unitId        String?   @map("unit_id") @db.Uuid
-  countedBy     String    @map("counted_by") @db.Uuid
-  voided        Boolean   @default(false)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  id            String   @id @default(uuid()) @db.Uuid
+  sessionId     String   @map("session_id") @db.Uuid
+  scannedSerial String   @map("scanned_serial")
+  unitId        String?  @map("unit_id") @db.Uuid
+  countedBy     String   @map("counted_by") @db.Uuid
+  voided        Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   session CountSession @relation(fields: [sessionId], references: [id])
   unit    StockUnit?   @relation(fields: [unitId], references: [id])

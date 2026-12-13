@@ -7,7 +7,7 @@ import { expireOverdueFor } from "@/domain/contracts/service";
 import { isDomainError } from "@/domain/core/errors";
 import { PageHeader, Section, Code } from "@/components/domain/page";
 import { ContractProgress } from "@/components/domain/contract-progress";
-import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge } from "@/components/domain/status-badge";
+import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, ReworkBadge } from "@/components/domain/status-badge";
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
@@ -218,7 +218,10 @@ export default async function ContractPage({ params, searchParams }: { params: P
                     <Code>{p.code}</Code> — {p.variant.model.nameAr} {p.variant.finish.nameAr}:{" "}
                     {p.lines.map((l) => `${l.pieceSku.pieceType.nameAr} ${l.qty}`).join("، ")}
                   </span>
-                  <ProductionBadge status={p.status} />
+                  <span className="flex flex-wrap gap-1.5">
+                    {p.reworkCount > 0 ? <ReworkBadge count={p.reworkCount} /> : null}
+                    <ProductionBadge status={p.status} />
+                  </span>
                 </Link>
               </li>
             ))}

@@ -70,3 +70,13 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     sending to himself. Sales see the exact wording of the spec.
 25. **Snapshot scope**: one entry per contract line and piece (`lineRef = "<line>:<piece>"`), the
     same key the review rows use. A changed count is reported only when the snapshot was sent.
+26. **Rework clears `ready_at`** so the factory's "ready" time measures the last round; the
+    first start time is kept. `rework_count` counts receipts that rejected something.
+27. **Rejection reasons are an enum** (`RejectionReason`) with Arabic labels in
+    `domain/production/labels.ts`; "سبب تاني" needs a note of at least 3 letters (form, service
+    and a DB CHECK).
+28. **Photos are uploaded first, then linked** in the same transaction as the rejection/return,
+    like request PDFs. Unlinked photos are visible only to their uploader and are removed by the
+    housekeeping job after a day, as unlinked PDFs already are.
+29. **"جودة المصنع"** is visible to the CEO, admin and the factory manager (it has no customer
+    data); the month is the Cairo calendar month.

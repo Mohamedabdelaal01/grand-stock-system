@@ -7,7 +7,8 @@ import { prisma } from "@/lib/db";
 import { getProduction } from "@/domain/queries/production";
 import { isDomainError } from "@/domain/core/errors";
 import { PageHeader, Section, Code } from "@/components/domain/page";
-import { ProductionBadge, PurposeBadge, UrgentBadge } from "@/components/domain/status-badge";
+import { ProductionBadge, PurposeBadge, ReworkBadge, UrgentBadge } from "@/components/domain/status-badge";
+import { RejectionList } from "@/components/domain/rejection-list";
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
@@ -28,6 +29,7 @@ const ACTION_AR: Record<string, string> = {
   "production.receive": "استلام في المخزن",
   "production.contract_cancelled": "العقد اتلغى",
   "offer.accept": "قطعة اتسكّنت من المخزون بدل التصنيع",
+  "production.rework": "اترفض قطع في الاستلام — رجع للتصنيع",
 };
 
 export default async function ProductionPage({ params }: { params: Promise<{ id: string }> }) {
@@ -62,6 +64,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
             <ProductionBadge status={r.status} />
             <PurposeBadge purpose={r.purpose} contractNumber={r.contract?.contractNumber} />
             {r.priority === "URGENT" ? <UrgentBadge /> : null}
+            {r.reworkCount > 0 ? <ReworkBadge count={r.reworkCount} /> : null}
           </span>
         }
         action={
@@ -138,7 +141,17 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
             purpose={r.purpose}
             warehouses={warehouses.map((w) => ({ id: w.id, name: w.nameAr }))}
             lines={r.lines.filter((l) => l.qty - l.qtyReceived > 0).map((l) => ({ id: l.id, name: l.pieceSku.pieceType.nameAr, remaining: l.qty - l.qtyReceived }))}
+            canReject={can(actor, "production.reject")}
           />
+        </Section>
+      ) : null}
+
+      {r.rejections.length ? (
+        <Section title={`المرفوض (${r.rejections.reduce((n, x) => n + x.qty, 0)})`}>
+          <RejectionList rows={r.rejections} showRequest={false} />
+          {r.status === "IN_PROGRESS" || r.status === "READY" ? (
+            <p className="mt-2 text-[15px] text-ink-2">القطع المرفوضة لسه على المصنع — بتظهر على العقد &quot;تحت التصنيع&quot;.</p>
+          ) : null}
         </Section>
       ) : null}
 

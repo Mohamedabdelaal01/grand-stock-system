@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { ceoDashboard } from "@/domain/queries/dashboard";
+import { qualitySummary } from "@/domain/queries/quality";
 import { getBackupStatus } from "@/domain/backup/status";
 import { PageHeader, Section, Stat } from "@/components/domain/page";
 import { BackupCard } from "@/components/domain/backup-card";
@@ -22,7 +23,7 @@ function N({ v, href }: { v: number; href: string }) {
 export default async function DashboardPage() {
   const actor = await requireActor();
   if (actor.role !== "CEO" && actor.role !== "ADMIN") redirect("/");
-  const [d, backup] = await Promise.all([ceoDashboard(actor), getBackupStatus()]);
+  const [d, backup, quality] = await Promise.all([ceoDashboard(actor), getBackupStatus(), qualitySummary(actor)]);
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
   return (
     <>
@@ -87,6 +88,37 @@ export default async function DashboardPage() {
 
         <div>
           <Section title="النسخ الاحتياطي"><BackupCard s={backup} /></Section>
+          <Section title="جودة المصنع" action={<Link href="/quality" className="text-[15px] underline underline-offset-4">التفاصيل</Link>}>
+            <div className="rounded-[10px] border border-sand bg-surface p-4">
+              <p className="mb-2">
+                <Link href="/quality" className="text-2xl font-bold num underline-offset-4 hover:underline">{formatNumber(quality.total)}</Link>{" "}
+                قطعة اترفضت في الاستلام الشهر ده
+                {quality.reworked ? <span className="text-ink-2"> — {formatNumber(quality.reworked)} طلب رجع للتصنيع</span> : null}
+              </p>
+              {quality.byReason.length ? (
+                <>
+                  <p className="mt-3 text-[15px] font-medium">حسب السبب</p>
+                  <ul className="space-y-1">
+                    {quality.byReason.map((r) => (
+                      <li key={r.reason} className="flex justify-between gap-2">
+                        <Link href={`/quality?reason=${r.reason}`} className="underline-offset-4 hover:underline">{r.reasonAr}</Link>
+                        <span className="num">{formatNumber(r.qty)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-3 text-[15px] font-medium">حسب الموديل</p>
+                  <ul className="space-y-1">
+                    {quality.byModel.slice(0, 5).map((m) => (
+                      <li key={m.modelId} className="flex justify-between gap-2">
+                        <Link href={`/quality?model=${m.modelId}`} className="underline-offset-4 hover:underline">{m.model}</Link>
+                        <span className="num">{formatNumber(m.qty)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : <p className="text-ink-2">مفيش قطع اترفضت الشهر ده.</p>}
+            </div>
+          </Section>
           <Section title="طلبات التصنيع حسب الموديل">
             {d.prodByModel.length ? (
               <ul className="space-y-1">

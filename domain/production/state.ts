@@ -1,6 +1,6 @@
 import type { ProductionStatus, Role } from "@/lib/generated/prisma/enums";
 import { machine } from "@/domain/core/machine";
-import { ForbiddenError } from "@/domain/core/errors";
+import { DomainError, ForbiddenError } from "@/domain/core/errors";
 
 export const productionMachine = machine<ProductionStatus>(
   "طلب التصنيع",
@@ -19,6 +19,17 @@ export const productionMachine = machine<ProductionStatus>(
     CANCELLED: "ملغي",
   },
 );
+
+/**
+ * Follow-up B: the only backward step, READY → IN_PROGRESS, when pieces were rejected at
+ * receipt and some are still outstanding. Not part of `productionMachine`, so the factory's
+ * own "advance" can never take it; only the receipt service calls this.
+ */
+export function assertReworkFromReceipt(from: ProductionStatus) {
+  if (from !== "READY") {
+    throw new DomainError(`مش ممكن طلب التصنيع يرجع للتصنيع من "${productionMachine.labels[from]}"`, "INVALID_TRANSITION");
+  }
+}
 
 /** R6: who may cancel a production request in which state. */
 export function assertCanCancelProduction(role: Role, status: ProductionStatus) {

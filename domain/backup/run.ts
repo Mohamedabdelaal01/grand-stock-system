@@ -17,6 +17,7 @@ export const BUSINESS_TABLES = [
   "production_requests", "production_request_lines", "production_receipts", "production_receipt_lines", "attachments",
   "transfers", "transfer_items", "count_sessions", "count_entries", "count_variances", "integrity_alerts",
   "audit_logs", "notifications", "app_settings", "freed_stock_offers",
+  "production_rejections", "entity_attachments",
 ] as const;
 
 export type Snapshot = { counts: Record<string, number>; maxMovementId: string; maxAuditId: string };
@@ -139,7 +140,7 @@ export async function restoreTest(databaseUrl: string, file: string, expected: S
   }
 }
 
-/** D5: copy linked PDFs not yet mirrored to `files/<storage_key>` and verify their checksum. */
+/** D5: copy linked files (request PDFs, rejection and return photos) not yet mirrored to `files/<storage_key>` and verify their checksum. */
 export async function mirrorPdfs(primary: StorageDriver, offsite: OffsiteStore) {
   const pending = await prisma.attachment.findMany({ where: { linked: true, offsiteSyncedAt: null }, take: 500, orderBy: { createdAt: "asc" } });
   let copied = 0;
