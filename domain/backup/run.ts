@@ -8,7 +8,7 @@ import { ceoAndAdmins, notifyUsers, usersByRole } from "@/domain/core/notify";
 import { storage, type StorageDriver } from "@/lib/storage";
 import { offsiteFromEnv, type OffsiteStore } from "./offsite";
 import { backupKey, selectForDeletion } from "./retention";
-import { libpqUrl, run, sha256, sha256File, withDatabase } from "./proc";
+import { pgTool, libpqUrl, run, serverVersionNum, sha256, sha256File, withDatabase } from "./proc";
 
 /** Tables whose row counts are compared after a restore (D6). */
 export const BUSINESS_TABLES = [
@@ -82,7 +82,8 @@ export async function dumpDatabase(databaseUrl: string, file: string): Promise<S
     await c.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const snap = (await c.query<{ s: string }>("SELECT pg_export_snapshot() AS s")).rows[0]!.s;
     const counts = await snapshotCounts(c);
-    await run("pg_dump", ["--format=custom", "--no-owner", "--no-acl", `--snapshot=${snap}`, `--file=${file}`, `--dbname=${url}`]);
+    const ver = Number((await c.query<{ v: string }>("SELECT current_setting('server_version_num') AS v")).rows[0]!.v);
+    await run(await pgTool("pg_dump", ver), ["--format=custom", "--no-owner", "--no-acl", `--snapshot=${snap}`, `--file=${file}`, `--dbname=${url}`]);
     await c.query("COMMIT");
     return counts;
   } catch (e) {
@@ -94,8 +95,8 @@ export async function dumpDatabase(databaseUrl: string, file: string): Promise<S
 }
 
 /** pg_restore --list must parse the archive and show the core tables' data. */
-export async function verifyArchive(file: string): Promise<number> {
-  const list = await run("pg_restore", ["--list", file]);
+export async function verifyArchive(file: string, serverVersion: number | null = null): Promise<number> {
+  const list = await run(await pgTool("pg_restore", serverVersion), ["--list", file]);
   for (const t of ["stock_units", "stock_movements", "contracts", "audit_logs"]) {
     if (!new RegExp(`TABLE DATA public ${t} `).test(list)) throw new Error(`backup archive is missing table data for ${t}`);
   }
@@ -116,7 +117,8 @@ export async function restoreTest(databaseUrl: string, file: string, expected: S
   const target = withDatabase(url, name);
   try {
     await admin.query(`CREATE DATABASE "${name}"`);
-    await run("pg_restore", ["--no-owner", "--no-acl", "--exit-on-error", `--dbname=${target}`, file]);
+    const ver = Number((await admin.query<{ v: string }>("SELECT current_setting('server_version_num') AS v")).rows[0]!.v);
+    await run(await pgTool("pg_restore", ver), ["--no-owner", "--no-acl", "--exit-on-error", `--dbname=${target}`, file]);
     const c = new Client({ connectionString: target });
     await c.connect();
     let got: Snapshot;
@@ -234,7 +236,7 @@ export async function runBackup(deps: BackupDeps, opts: BackupOptions) {
     let snapshot: Snapshot | null = null;
     try {
       snapshot = await dumpDatabase(deps.databaseUrl, plain);
-      const entries = await verifyArchive(plain);
+      const entries = await verifyArchive(plain, await serverVersionNum(deps.databaseUrl));
       await encryptFile(plain, enc, deps.agePublicKey);
       const size = (await stat(enc)).size;
       const hash = await sha256File(enc);

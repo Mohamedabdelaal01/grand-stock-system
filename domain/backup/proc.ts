@@ -39,3 +39,33 @@ export async function sha256File(file: string): Promise<string> {
 export function sha256(buf: Buffer): string {
   return createHash("sha256").update(buf).digest("hex");
 }
+
+/**
+ * pg_dump / pg_restore matching the server's major version. The Docker image ships several
+ * client versions side by side (/usr/lib/postgresql/<major>/bin); a newer client can write
+ * settings an older server rejects, so the matching one is preferred. PG_BIN_DIR overrides.
+ */
+export async function pgTool(tool: "pg_dump" | "pg_restore", serverVersionNum: number | null): Promise<string> {
+  const { existsSync } = await import("node:fs");
+  if (process.env.PG_BIN_DIR) return `${process.env.PG_BIN_DIR}/${tool}`;
+  if (serverVersionNum) {
+    const major = Math.floor(serverVersionNum / 10000);
+    const p = `/usr/lib/postgresql/${major}/bin/${tool}`;
+    if (existsSync(p)) return p;
+  }
+  return tool;
+}
+
+export async function serverVersionNum(databaseUrl: string): Promise<number | null> {
+  const { Client } = await import("pg");
+  const c = new Client({ connectionString: libpqUrl(databaseUrl) });
+  try {
+    await c.connect();
+    const r = await c.query<{ v: string }>("SELECT current_setting('server_version_num') AS v");
+    return Number(r.rows[0]!.v);
+  } catch {
+    return null;
+  } finally {
+    await c.end().catch(() => undefined);
+  }
+}

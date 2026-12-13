@@ -16,7 +16,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { offsiteFromEnv } from "@/domain/backup/offsite";
 import { backupDate } from "@/domain/backup/retention";
-import { libpqUrl, run } from "@/domain/backup/proc";
+import { libpqUrl, pgTool, run, serverVersionNum } from "@/domain/backup/proc";
 import { storage } from "@/lib/storage";
 
 function arg(name: string) {
@@ -58,9 +58,10 @@ async function main() {
     await offsite.download(key, enc);
     say("بنفك التشفير", "Decrypting");
     await run("age", ["--decrypt", "--identity", identity, "--output", plain, enc]);
-    await run("pg_restore", ["--list", plain]);
+    const pgRestore = await pgTool("pg_restore", await serverVersionNum(url));
+    await run(pgRestore, ["--list", plain]);
     say("بنرجّع الداتا", "Restoring into the target database");
-    await run("pg_restore", ["--no-owner", "--no-acl", "--exit-on-error", ...(has("--force") ? ["--clean", "--if-exists"] : []), `--dbname=${url}`, plain]);
+    await run(pgRestore, ["--no-owner", "--no-acl", "--exit-on-error", ...(has("--force") ? ["--clean", "--if-exists"] : []), `--dbname=${url}`, plain]);
     say(`تم — حجم النسخة ${(await stat(plain)).size} بايت`, "Database restored");
 
     if (has("--files")) {

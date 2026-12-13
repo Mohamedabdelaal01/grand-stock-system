@@ -47,6 +47,4 @@ next-env.d.ts
 /playwright-report
 /coverage
 /backups-local
-
-/test-results/
-/playwright-report/
+/storage-test
