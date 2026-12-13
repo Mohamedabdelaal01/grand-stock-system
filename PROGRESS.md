@@ -61,3 +61,30 @@
   mirrored off-site with the PDFs. Full Excel export has an "المرفوض في الاستلام" sheet.
 - Migration linter: tests that `ALTER TYPE … ADD VALUE` passes and `ALTER COLUMN … TYPE` fails.
 - Tests: 7 integration, kind CHECK + triggers, permissions, E2E (reject with a photo → factory).
+
+### C — customer returns
+- Migration `20261213192340_customer_returns` (additive): `MovementType` gains
+  `CUSTOMER_RETURN` (`ALTER TYPE … ADD VALUE`); enums `ReturnCondition`, `ReturnReason`,
+  `ReturnStatus`, `ReturnDecision`; tables `customer_returns` and `customer_return_items` with
+  no-delete/no-truncate triggers; `return_code_seq` for `RET-YYYY-000001`; a decided return needs
+  a note; `contract_requirements.qty_required` may now be 0 (a piece the customer gave back
+  without a replacement).
+- Recording: the warehouse from العمليات → "مرتجع من عميل", the branch manager from the contract
+  page → "مرتجع". Each scan is checked (delivered on this contract, not another, registered
+  label). Per piece: سليمة/تالفة, reason, note, up to 3 photos.
+- One transaction per return: DELIVERED → IN_STOCK (good) or DAMAGED (damaged) only through the
+  return service, a `CUSTOMER_RETURN` movement, the unit becomes FREE, good units run the R8
+  offers; the branch manager, the salesperson and (for عيب تصنيع) the factory are notified, the
+  factory without any customer data.
+- Decision (branch manager, reason required): replacement → the contract opens again with the
+  piece short; no replacement → the piece leaves the contract and the contract is delivered if
+  nothing else is left. Pending returns show in the inbox "مرتجعات محتاجة قرار".
+- Shortage card: "متاح في المخزن: N" and "سكّن من المخزون" (manager-direct hold, auto-approved,
+  optional "من المعروض"); a lost race says "القطعة اتمسكت لطلب تاني".
+- Screens: returns on the contract and `/returns` (filters), "مرتجع — مستني قرار" on the
+  contract progress, the unit timeline shows "مرتجع من عميل", the warehouse can still mark a
+  damaged unit REPAIRED, CEO card "المرتجعات" (share of delivered, by reason, by model),
+  `/quality` lists factory-defect returns. Full Excel export has an "المرتجعات" sheet.
+- Tests: 8 integration (good/damaged, scan errors, replacement → fill → re-deliver, no
+  replacement down to 0, permissions and photos, transitions refused outside the service, CEO
+  summary), E2E (deliver → damaged return with a photo → replacement → fill from stock → deliver).

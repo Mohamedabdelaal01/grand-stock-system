@@ -138,8 +138,8 @@ describe("D9 exports, reports and dashboard", () => {
   it("full export is CEO/ADMIN only and has every sheet", async () => {
     const ceo = await makeUser("CEO");
     const wb = await readSheet(await fullExport(ceo));
-    expect(wb.worksheets.map((w) => w.name)).toContain("المرفوض في الاستلام");
-    expect(wb.worksheets.length).toBe(10);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(expect.arrayContaining(["المرفوض في الاستلام", "المرتجعات"]));
+    expect(wb.worksheets.length).toBe(11);
     expect(wb.worksheets[0]!.views[0]).toMatchObject({ rightToLeft: true });
     expect(await prisma.auditLog.count({ where: { action: "export.full", userId: ceo.id } })).toBe(1);
     await expect(fullExport(await makeUser("WAREHOUSE_MANAGER"))).rejects.toThrow();

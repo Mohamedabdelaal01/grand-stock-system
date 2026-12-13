@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { go, login, sql, uniq } from "./helpers";
+import { go, login, scan, sql, uniq } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -125,4 +125,90 @@ test("(B) warehouse rejects a scratched piece with a photo → request goes back
   await expect(photo).toBeVisible();
   const src = await photo.getAttribute("src");
   expect((await factory.request.get(src!)).status()).toBe(200);
+});
+
+/** A piece type with at least `min` free units in the warehouse itself (picked first, delivered by the warehouse). */
+async function pieceInWarehouse(min: number) {
+  const [p] = await sql<PieceRow>(
+    `SELECT * FROM (
+       SELECT v.id variant_id, m.id model_id, m.category_id, ps.id piece_sku_id, m.code,
+              (SELECT count(*) FROM stock_units u JOIN locations l ON l.id = u.location_id
+                WHERE u.piece_sku_id = ps.id AND l.is_active AND l.type = 'WAREHOUSE'
+                  AND u.status = 'IN_STOCK' AND u.commitment = 'FREE')::int free
+         FROM piece_skus ps JOIN piece_types pt ON pt.id = ps.piece_type_id
+         JOIN variants v ON v.id = ps.variant_id JOIN product_models m ON m.id = v.model_id
+        WHERE pt.name_ar = 'كومود' AND ps.is_active AND v.is_active AND m.is_active) x
+      ORDER BY free DESC, code LIMIT 1`,
+  );
+  expect(Number(p?.free ?? 0), `demo data has ${min} free كومود in the warehouse`).toBeGreaterThanOrEqual(min);
+  return p!;
+}
+
+async function deliverAll(wh: Page, contractId: string) {
+  await go(wh, `/deliver/${contractId}`, "#manual-scan");
+  const mine = wh.locator("section").filter({ has: wh.locator("h2", { hasText: "قطع تسلّمها انت" }) });
+  const serials = await mine.locator("li bdi").allInnerTexts();
+  expect(serials.length).toBeGreaterThan(0);
+  for (const s of serials) await scan(wh, s.trim());
+  await expect(wh.getByText("العقد ده اتقفل")).toBeVisible({ timeout: 20_000 });
+  return serials.map((s) => s.trim());
+}
+
+test("(C) delivered piece comes back damaged with a photo → manager asks for a replacement → fills it from stock → warehouse delivers again", async ({ browser }) => {
+  const p = await pieceInWarehouse(2);
+
+  // A branch manager registers a one-piece contract (approved on the spot); the warehouse delivers it.
+  const bm = await login(browser, "bm.nsr");
+  await contractWithPiece(bm, p, 1);
+  await bm.getByRole("button", { name: "سجّل العقد" }).click();
+  await expect(bm).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
+  const contractId = bm.url().match(/contracts\/([0-9a-f-]{36})/)![1]!;
+  const wh = await login(browser, "warehouse");
+  const [serial] = await deliverAll(wh, contractId);
+
+  // The warehouse records the return: scan, "تالفة", reason, photo.
+  await go(wh, `/returns/new?contract=${contractId}`, "#manual-scan");
+  await scan(wh, serial!);
+  const item = wh.locator(`li[data-serial="${serial}"]`);
+  await expect(item).toBeVisible();
+  const [{ id: unitId }] = await sql<{ id: string }>(`SELECT id FROM stock_units WHERE serial = $1`, [serial]);
+  await item.getByText("تالفة", { exact: true }).click();
+  await wh.locator(`#rr-${unitId}`).selectOption({ label: "كسر في النقل أو التركيب" });
+  await wh.locator(`#rp-${unitId}`).setInputFiles(PNG);
+  await expect(item.getByRole("img", { name: "صورة 1" })).toBeVisible();
+  await wh.getByRole("button", { name: "سجّل المرتجع (1)" }).click();
+  await expect(wh).toHaveURL(/\/returns\/[0-9a-f-]{36}/, { timeout: 15_000 });
+  const [unit] = await sql<{ status: string; commitment: string }>(`SELECT status::text, commitment::text FROM stock_units WHERE id = $1`, [unitId]);
+  expect(unit).toEqual({ status: "DAMAGED", commitment: "FREE" });
+
+  // The manager sees it in the inbox and asks for a replacement.
+  await bm.goto("/inbox");
+  await expect(bm.getByRole("heading", { name: /مرتجعات محتاجة قرار/ })).toBeVisible();
+  await go(bm, `/contracts/${contractId}`, "h1");
+  await expect(bm.getByText("مرتجع — مستني قرار").first()).toBeVisible();
+  await bm.goto(wh.url().replace(/^https?:\/\/[^/]+/, ""));
+  await bm.getByRole("button", { name: "العميل عايز بديل" }).click();
+  const dialog = bm.getByRole("dialog");
+  await dialog.locator("#reason").fill("العميل عايز نفس القطعة سليمة");
+  await dialog.getByRole("button", { name: "بديل", exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  // The contract is open again with one short piece; fill it from the warehouse stock.
+  await go(bm, `/contracts/${contractId}`, "h1");
+  const short = bm.locator("li[data-short]").first();
+  await expect(short.getByText(/متاح في المخزن: \d+/)).toBeVisible();
+  await short.getByRole("button", { name: "سكّن من المخزون" }).click();
+  await expect(bm.locator("li[data-short]")).toHaveCount(0, { timeout: 15_000 });
+
+  // The warehouse delivers the replacement by scan → contract delivered again.
+  const [replacement] = await deliverAll(wh, contractId);
+  expect(replacement).not.toBe(serial);
+  const [row] = await sql<{ status: string }>(`SELECT status::text FROM contracts WHERE id = $1`, [contractId]);
+  expect(row!.status).toBe("DELIVERED");
+  const [ret] = await sql<{ decision: string; photos: number }>(
+    `SELECT r.decision::text, (SELECT count(*) FROM entity_attachments ea WHERE ea.entity_type = 'customer_return_item' AND ea.entity_id = i.id)::int photos
+       FROM customer_returns r JOIN customer_return_items i ON i.return_id = r.id WHERE r.contract_id = $1`,
+    [contractId],
+  );
+  expect(ret).toEqual({ decision: "REPLACEMENT", photos: 1 });
 });

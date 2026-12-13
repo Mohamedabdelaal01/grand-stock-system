@@ -22,7 +22,7 @@ interface Rule {
 const ALIVE: readonly UnitStatus[] = ["IN_STOCK", "ON_DISPLAY", "IN_TRANSIT", "DAMAGED"];
 const ANY_C: readonly Commitment[] = ["FREE", "HELD", "RESERVED"];
 
-export const UNIT_RULES: Record<Exclude<MovementType, "OPENING_BALANCE" | "PRODUCTION_RECEIPT">, Rule> = {
+export const UNIT_RULES: Record<Exclude<MovementType, "OPENING_BALANCE" | "PRODUCTION_RECEIPT" | "CUSTOMER_RETURN">, Rule> = {
   HOLD: { from: { status: ["IN_STOCK", "ON_DISPLAY"], commitment: ["FREE"] }, toStatus: "keep", toCommitment: "HELD", moves: "never" },
   RESERVE: {
     from: { status: ["IN_STOCK", "ON_DISPLAY", "IN_TRANSIT"], commitment: ["FREE", "HELD"] },
@@ -114,6 +114,21 @@ export function planTransition(
     throw new DomainError("الحركة دي مش بتغيّر المكان", "INVALID_UNIT_TRANSITION");
   }
   return { status, commitment, locationId };
+}
+
+/**
+ * Follow-up C: a delivered unit comes back from the customer. DELIVERED → IN_STOCK (good) or
+ * DAMAGED, commitment FREE, at the receiving location. Deliberately not in UNIT_RULES, so
+ * `moveUnit` can never take a unit out of DELIVERED; only the return service calls this.
+ */
+export function planCustomerReturn(from: UnitState, toStatus: UnitStatus, toLocationId: string): UnitState {
+  if (from.status !== "DELIVERED") {
+    throw new DomainError("القطعة دي ما اتسلّمتش لسه", "INVALID_UNIT_TRANSITION");
+  }
+  if (toStatus !== "IN_STOCK" && toStatus !== "DAMAGED") {
+    throw new DomainError("المرتجع يرجع سليم أو تالف بس", "INVALID_UNIT_TRANSITION");
+  }
+  return { status: toStatus, commitment: "FREE", locationId: toLocationId };
 }
 
 /** A unit can be held/reserved for a contract. */

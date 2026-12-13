@@ -9,6 +9,8 @@ export const metadata = { title: "العمليات" };
 
 const ITEMS: { href: string; label: string; hint: string; icon: IconName }[] = [
   { href: "/deliver", label: "تسليم لعميل", hint: "امسح القطع وهي خارجة للعميل", icon: "truck" },
+  { href: "/returns/new", label: "مرتجع من عميل", hint: "امسح القطع الراجعة من عميل وسجّل حالتها", icon: "history" },
+  { href: "/returns", label: "المرتجعات", hint: "اللي اترجع الشهر ده واللي مستني قرار", icon: "list" },
   { href: "/transfers/new", label: "تحويل جديد", hint: "من المخزن لفرع أو العكس", icon: "truck" },
   { href: "/transfers", label: "التحويلات", hint: "اللي في الطريق واللي لسه ما اتبعتش", icon: "list" },
   { href: "/counts", label: "الجرد", hint: "افتح جلسة جرد أو اعتمد الفروق", icon: "clipboard" },

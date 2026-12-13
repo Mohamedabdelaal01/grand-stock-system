@@ -17,7 +17,7 @@ export default async function InboxPage() {
   if (actor.role !== "BRANCH_MANAGER" || !actor.locationId) redirect("/");
   await expireOverdueFor(actor, actor.locationId);
   const i = await inboxItems(actor.id, actor.locationId);
-  const total = i.holds.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length;
+  const total = i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length;
   return (
     <>
       <PageHeader title="المطلوب مني" subtitle={total ? `${total} حاجة مستنياك` : undefined} action={<Button asChild variant="primary"><Link href="/production/new">طلب تصنيع جديد</Link></Button>} />
@@ -48,6 +48,28 @@ export default async function InboxPage() {
                   <ConfirmAction label="وافق" variant="primary" title="توافق على الحجز؟" description={`${h.allocations.length} قطعة هتتسكّن على العقد ${h.contract.contractNumber}`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتسكّنت على العقد" />
                   <ConfirmAction label="ارفض" variant="danger" title="ترفض الحجز؟" description="القطع هترجع متاحة" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
                 </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {i.returns.length ? (
+        <Section title="مرتجعات محتاجة قرار">
+          <ul className="space-y-2">
+            {i.returns.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-3">
+                <div>
+                  <p className="font-bold">
+                    عقد <Code>{r.contract.contractNumber}</Code> — {r.contract.customerName}
+                  </p>
+                  <p className="text-[15px] text-ink-2">
+                    <Code>{r.code}</Code> — {r.items.map((x) => x.unit.pieceSku.pieceType.nameAr).join("، ")} — {timeAgo(r.createdAt)}
+                  </p>
+                </div>
+                <Button asChild size="sm" variant="primary">
+                  <Link href={`/returns/${r.id}`}>خد قرار</Link>
+                </Button>
               </li>
             ))}
           </ul>

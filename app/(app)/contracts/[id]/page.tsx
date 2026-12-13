@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, can } from "@/lib/permissions";
 import { getContract } from "@/domain/queries/contracts";
 import { expireOverdueFor } from "@/domain/contracts/service";
 import { isDomainError } from "@/domain/core/errors";
@@ -12,6 +12,12 @@ import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { cancelContractAction, cancelReservationAction, decideReservationAction } from "@/app/actions/contracts";
+import { canRecordReturnOn, listReturns } from "@/domain/queries/returns";
+import { ReturnCard } from "@/components/domain/return-card";
+import { freeCounts } from "@/domain/reservations/allocate";
+import { getSettings } from "@/domain/core/settings";
+import { prisma } from "@/lib/db";
+import { FillFromStock } from "./fill-from-stock";
 import { countdown, formatDateTime } from "@/lib/format";
 
 export const metadata = { title: "العقد" };
@@ -38,6 +44,13 @@ export default async function ContractPage({ params, searchParams }: { params: P
     p.units.some((u) => u.reservationStatus === "APPROVED" && (u.status === "IN_STOCK" || u.status === "ON_DISPLAY")),
   );
   const canDeliver = open && readyHere && (actor.role === "WAREHOUSE_MANAGER" || isBM);
+  const shortPieces = c.pieces.filter((p) => p.qtyShort > 0);
+  const [returns, canReturn, free, settings] = await Promise.all([
+    can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
+    canRecordReturnOn(actor, c),
+    open && isBM ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId)) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
+    getSettings(prisma),
+  ]);
 
   return (
     <>
@@ -53,7 +66,14 @@ export default async function ContractPage({ params, searchParams }: { params: P
             <ContractBadge status={c.status} /> {c.branch.nameAr} — السيلز: {c.salesName}
           </span>
         }
-        action={canDeliver ? <Button asChild variant="primary"><Link href={`/deliver/${c.id}`}>سلّم للعميل</Link></Button> : undefined}
+        action={
+          canDeliver || canReturn ? (
+            <span className="flex flex-wrap gap-2">
+              {canDeliver ? <Button asChild variant="primary"><Link href={`/deliver/${c.id}`}>سلّم للعميل</Link></Button> : null}
+              {canReturn ? <Button asChild><Link href={`/returns/new?contract=${c.id}`}>مرتجع</Link></Button> : null}
+            </span>
+          ) : undefined
+        }
       />
       {sp.new ? (
         <p role="status" className="mb-4 rounded-[10px] border border-success bg-success-tint px-3 py-2 text-success">
@@ -88,14 +108,50 @@ export default async function ContractPage({ params, searchParams }: { params: P
       {open && isBM && shortVariants.length ? (
         <Section title="النواقص">
           <ul className="space-y-2">
-            {shortVariants.map((p) => (
-              <li key={p.variantId} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2">
-                <span>
-                  {p.modelName} {p.finishName}: {c.pieces.filter((x) => x.variantId === p.variantId && x.qtyShort).map((x) => `${x.pieceName} ${x.qtyShort}`).join("، ")}
-                </span>
-                <Button asChild size="sm">
-                  <Link href={`/production/new?contract=${c.id}&variant=${p.variantId}`}>اعمل طلب تصنيع</Link>
-                </Button>
+            {shortVariants.map((v) => (
+              <li key={v.variantId} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">
+                    {v.modelName} {v.finishName}
+                  </span>
+                  <Button asChild size="sm">
+                    <Link href={`/production/new?contract=${c.id}&variant=${v.variantId}`}>اعمل طلب تصنيع</Link>
+                  </Button>
+                </div>
+                <ul className="mt-2 space-y-2">
+                  {shortPieces
+                    .filter((x) => x.variantId === v.variantId)
+                    .map((x) => {
+                      const f = free.get(x.pieceSkuId) ?? { inStock: 0, onDisplay: 0 };
+                      return (
+                        <li key={x.requirementId} className="flex flex-wrap items-center justify-between gap-2 border-t border-sand pt-2" data-short={x.requirementId}>
+                          <span>
+                            {x.pieceName} — ناقص <span className="num">{x.qtyShort}</span>
+                            <span className="text-ink-2"> · متاح في المخزن: <span className="num">{f.inStock}</span></span>
+                          </span>
+                          <FillFromStock
+                            contractId={c.id}
+                            requirementId={x.requirementId}
+                            inStock={f.inStock}
+                            onDisplay={f.onDisplay}
+                            displayAllowed={settings.displayUnitsReservable}
+                          />
+                        </li>
+                      );
+                    })}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {returns.length ? (
+        <Section title={`المرتجعات (${returns.length})`}>
+          <ul className="space-y-2">
+            {returns.map((r) => (
+              <li key={r.id}>
+                <ReturnCard r={r} />
               </li>
             ))}
           </ul>

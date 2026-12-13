@@ -62,6 +62,7 @@ enum MovementType {
   COUNT_ADJUST_LOST
   COUNT_ADJUST_FOUND
   COUNT_RELOCATE
+  CUSTOMER_RETURN
 }
 
 enum ContractStatus {
@@ -122,6 +123,29 @@ enum RejectionReason {
   WRONG_SIZE
   MISSING_PART
   OTHER
+}
+
+enum ReturnCondition {
+  GOOD
+  DAMAGED
+}
+
+enum ReturnReason {
+  MANUFACTURING_DEFECT
+  TRANSPORT_OR_INSTALL_DAMAGE
+  CUSTOMER_CHANGED_MIND
+  SIZE_NOT_SUITABLE
+  OTHER
+}
+
+enum ReturnStatus {
+  PENDING_DECISION
+  DECIDED
+}
+
+enum ReturnDecision {
+  REPLACEMENT
+  NO_REPLACEMENT
 }
 
 enum TransferReason {
@@ -203,6 +227,8 @@ model Location {
   receipts         ProductionReceipt[]
   movementsFrom    StockMovement[]     @relation("MoveFrom")
   movementsTo      StockMovement[]     @relation("MoveTo")
+  returns          CustomerReturn[]    @relation("ReturnBranch")
+  returnsReceived  CustomerReturn[]    @relation("ReturnReceivedAt")
 
   @@map("locations")
 }
@@ -225,6 +251,7 @@ model User {
   sessions      Session[]
   notifications Notification[]
   rejections    ProductionRejection[] @relation("RejectionCreator")
+  returns       CustomerReturn[]      @relation("ReturnRecorder")
 
   @@index([role, locationId])
   @@map("users")
@@ -373,15 +400,16 @@ model StockUnit {
   createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  pieceSku          PieceSku           @relation(fields: [pieceSkuId], references: [id])
-  location          Location           @relation(fields: [locationId], references: [id])
-  productionRequest ProductionRequest? @relation(fields: [productionRequestId], references: [id])
+  pieceSku          PieceSku             @relation(fields: [pieceSkuId], references: [id])
+  location          Location             @relation(fields: [locationId], references: [id])
+  productionRequest ProductionRequest?   @relation(fields: [productionRequestId], references: [id])
   movements         StockMovement[]
   allocations       Allocation[]
   transferItems     TransferItem[]
   countEntries      CountEntry[]
   countVariances    CountVariance[]
   integrityAlerts   IntegrityAlert[]
+  returnItems       CustomerReturnItem[]
 
   @@index([pieceSkuId, locationId, status, commitment])
   @@map("stock_units")
@@ -434,6 +462,7 @@ model Contract {
   requirements ContractRequirement[]
   reservations Reservation[]
   prodRequests ProductionRequest[]
+  returns      CustomerReturn[]
 
   @@unique([branchId, contractNumber])
   @@index([contractNumber])
@@ -472,6 +501,7 @@ model ContractRequirement {
   pieceSku     PieceSku                @relation(fields: [pieceSkuId], references: [id])
   allocations  Allocation[]
   prodLines    ProductionRequestLine[]
+  returnItems  CustomerReturnItem[]
 
   @@index([contractId])
   @@index([pieceSkuId])
@@ -658,6 +688,57 @@ model ProductionRejection {
   @@index([createdAt])
   @@index([requestLineId])
   @@map("production_rejections")
+}
+
+/**
+ * Follow-up C: a customer return of delivered units against one contract.
+ */
+model CustomerReturn {
+  id                 String          @id @default(uuid()) @db.Uuid
+  code               String          @unique
+  contractId         String          @map("contract_id") @db.Uuid
+  branchId           String          @map("branch_id") @db.Uuid
+  receivedLocationId String          @map("received_location_id") @db.Uuid
+  recordedBy         String          @map("recorded_by") @db.Uuid
+  status             ReturnStatus    @default(PENDING_DECISION)
+  decision           ReturnDecision?
+  decisionNote       String?         @map("decision_note")
+  decidedBy          String?         @map("decided_by") @db.Uuid
+  decidedAt          DateTime?       @map("decided_at") @db.Timestamptz(3)
+  clientRequestId    String          @unique @map("client_request_id") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  contract         Contract             @relation(fields: [contractId], references: [id])
+  branch           Location             @relation("ReturnBranch", fields: [branchId], references: [id])
+  receivedLocation Location             @relation("ReturnReceivedAt", fields: [receivedLocationId], references: [id])
+  recorder         User                 @relation("ReturnRecorder", fields: [recordedBy], references: [id])
+  items            CustomerReturnItem[]
+
+  @@index([contractId])
+  @@index([branchId, status])
+  @@index([createdAt])
+  @@map("customer_returns")
+}
+
+model CustomerReturnItem {
+  id            String          @id @default(uuid()) @db.Uuid
+  returnId      String          @map("return_id") @db.Uuid
+  unitId        String          @map("unit_id") @db.Uuid
+  requirementId String          @map("requirement_id") @db.Uuid
+  condition     ReturnCondition
+  reason        ReturnReason
+  note          String?
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  customerReturn CustomerReturn      @relation(fields: [returnId], references: [id])
+  unit           StockUnit           @relation(fields: [unitId], references: [id])
+  requirement    ContractRequirement @relation(fields: [requirementId], references: [id])
+
+  @@unique([returnId, unitId])
+  @@index([unitId])
+  @@index([requirementId])
+  @@map("customer_return_items")
 }
 
 model ProductionReceiptLine {

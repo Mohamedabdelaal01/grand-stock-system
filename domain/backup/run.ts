@@ -17,7 +17,7 @@ export const BUSINESS_TABLES = [
   "production_requests", "production_request_lines", "production_receipts", "production_receipt_lines", "attachments",
   "transfers", "transfer_items", "count_sessions", "count_entries", "count_variances", "integrity_alerts",
   "audit_logs", "notifications", "app_settings", "freed_stock_offers",
-  "production_rejections", "entity_attachments",
+  "production_rejections", "entity_attachments", "customer_returns", "customer_return_items",
 ] as const;
 
 export type Snapshot = { counts: Record<string, number>; maxMovementId: string; maxAuditId: string };

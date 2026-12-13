@@ -24,6 +24,10 @@ const EXPECT: Partial<Record<(typeof ACTIONS)[number], Role[]>> = {
   // follow-up 01 (C7 table)
   "production.reject": ["WAREHOUSE_MANAGER"],
   "quality.view": ["FACTORY_MANAGER", "CEO", "ADMIN"],
+  "return.record": ["BRANCH_MANAGER", "WAREHOUSE_MANAGER"],
+  "return.decide": ["BRANCH_MANAGER"],
+  "shortage.fillFromStock": ["BRANCH_MANAGER"],
+  "return.view": ["SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN"],
 };
 
 describe("permissions matrix (Section 6)", () => {

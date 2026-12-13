@@ -10,6 +10,7 @@ const TONE: Record<Segment["kind"], Tone> = {
   ready: "free",
   production: "prod",
   delivered: "done",
+  returned: "held",
   short: "damaged",
 };
 

@@ -41,11 +41,13 @@ export async function uploadPdf(actor: Actor, file: { name: string; type: string
 
 export const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 export const PHOTO_MAX_PER_ITEM = 3;
-export type PhotoKind = Extract<AttachmentKind, "REJECTION_PHOTO">;
-export type PhotoEntity = "production_rejection";
+export type PhotoKind = Extract<AttachmentKind, "REJECTION_PHOTO" | "RETURN_PHOTO">;
+export type PhotoEntity = "production_rejection" | "customer_return_item";
+export const PHOTO_KINDS: PhotoKind[] = ["REJECTION_PHOTO", "RETURN_PHOTO"];
 
 const PHOTO_UPLOAD: Record<PhotoKind, Action> = {
   REJECTION_PHOTO: "production.reject",
+  RETURN_PHOTO: "return.record",
 };
 
 /** Detects JPEG / PNG / WebP from the first bytes; anything else is refused. */
@@ -147,6 +149,14 @@ async function canSeeEntity(actor: Actor, type: PhotoEntity, id: string): Promis
     if (actor.role === "FACTORY_MANAGER") return true;
     if (actor.role === "BRANCH_MANAGER") return actor.locationId === pr.branchId;
     if (actor.role === "SALES") return pr.contract?.salesUserId === actor.id;
+    return false;
   }
+  const item = await prisma.customerReturnItem.findUnique({ where: { id }, include: { customerReturn: { include: { contract: true } } } });
+  if (!item) return false;
+  const ret = item.customerReturn;
+  // The factory sees manufacturing-defect photos only (they carry no customer data).
+  if (actor.role === "FACTORY_MANAGER") return item.reason === "MANUFACTURING_DEFECT";
+  if (actor.role === "BRANCH_MANAGER") return actor.locationId === ret.branchId;
+  if (actor.role === "SALES") return ret.contract.salesUserId === actor.id;
   return false;
 }

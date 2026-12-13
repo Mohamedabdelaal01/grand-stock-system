@@ -9,7 +9,7 @@ const BUSINESS_TABLES = [
   "transfers", "transfer_items", "count_sessions", "count_entries", "count_variances", "backup_runs",
   "integrity_alerts", "app_settings", "freed_stock_offers",
   // follow-up 01
-  "production_rejections", "entity_attachments",
+  "production_rejections", "entity_attachments", "customer_returns", "customer_return_items",
 ];
 
 describe("attachments kind CHECK", () => {

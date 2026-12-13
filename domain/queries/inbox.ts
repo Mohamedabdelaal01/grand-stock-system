@@ -1,10 +1,11 @@
 import { prisma } from "@/lib/db";
 import { getSettings } from "@/domain/core/settings";
+import { pendingReturns } from "./returns";
 
 /** BRANCH_MANAGER inbox ("المطلوب مني"), ordered by urgency. */
 export async function inboxItems(userId: string, branchId: string) {
   const settings = await getSettings(prisma);
-  const [holds, shortRows, offers, transfers, aging] = await Promise.all([
+  const [holds, shortRows, offers, transfers, aging, returns] = await Promise.all([
     prisma.reservation.findMany({
       where: { branchId, status: "PENDING" },
       orderBy: { holdExpiresAt: "asc" },
@@ -45,6 +46,7 @@ export async function inboxItems(userId: string, branchId: string) {
       include: { contract: true, allocations: { where: { isActive: true } } },
       orderBy: { createdAt: "asc" },
     }),
+    pendingReturns(branchId),
   ]);
   const salesIds = [...new Set(holds.map((h) => h.requestedBy))];
   const sales = await prisma.user.findMany({ where: { id: { in: salesIds } } });
@@ -68,11 +70,12 @@ export async function inboxItems(userId: string, branchId: string) {
     offers: liveOffers,
     transfers,
     aging,
+    returns,
     agingDays: settings.reservationAgingDays,
   };
 }
 
 export async function inboxCount(userId: string, branchId: string): Promise<number> {
   const i = await inboxItems(userId, branchId);
-  return i.holds.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length;
+  return i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length;
 }

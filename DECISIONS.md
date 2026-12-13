@@ -67,7 +67,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     read-only preview, so it never holds anything.
 24. **Change screen wording for a branch manager**: the title is "اتسجل، بس فيه تغيير" and the
     last line points to the contract page, because a manager registers directly instead of
-    sending to himself. Sales see the exact wording of the spec.
+    sending to themselves. Sales see the exact wording of the spec.
 25. **Snapshot scope**: one entry per contract line and piece (`lineRef = "<line>:<piece>"`), the
     same key the review rows use. A changed count is reported only when the snapshot was sent.
 26. **Rework clears `ready_at`** so the factory's "ready" time measures the last round; the
@@ -80,3 +80,18 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     housekeeping job after a day, as unlinked PDFs already are.
 29. **"جودة المصنع"** is visible to the CEO, admin and the factory manager (it has no customer
     data); the month is the Cairo calendar month.
+30. **Where a returned piece lands**: a branch manager receives it at their own branch, the
+    warehouse at its own warehouse (or the first active one). Moving it later is a normal transfer.
+31. **`qty_required` may be 0** (CHECK relaxed from ≥ 1 to ≥ 0) so "من غير بديل" keeps the line
+    and its history instead of deleting it; the contract counts as delivered when every line has
+    delivered ≥ required.
+32. **Replacement reopens the contract** through `assertReopenForReplacement` in
+    `domain/contracts/state.ts` (DELIVERED or OPEN only); the requirement's `qty_delivered` drops
+    by one and the usual shortage flow (production or "سكّن من المخزون") takes over.
+33. **The factory sees only factory-defect returns** (`MANUFACTURING_DEFECT` items), never the
+    contract, customer or branch; photos of those items are downloadable by the factory.
+34. **"سكّن من المخزون"** uses the same allocator as contracts (warehouse first, then the
+    contract's branch, then other branches; display only when ticked and allowed) and creates an
+    approved MANAGER_DIRECT reservation, so the warehouse sees it in "التسليم" right away.
+35. **A decision note is required** for both choices (min 3 letters, form + service + DB CHECK),
+    so the CEO can read why a piece was or was not replaced.

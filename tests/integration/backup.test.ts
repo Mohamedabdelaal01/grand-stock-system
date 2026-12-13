@@ -60,7 +60,7 @@ describe("D4/D5/D6 backup → restore cycle", () => {
 
     const key = backupKey(now, "MANUAL");
     expect((summary.db as { key: string }).key).toBe(key);
-    expect(BUSINESS_TABLES).toHaveLength(32);
+    expect(BUSINESS_TABLES).toHaveLength(34);
     expect(summary.restoreTest).toMatchObject({ tables: BUSINESS_TABLES.length });
     expect(summary.files).toMatchObject({ copied: 1, failed: [] });
     const runs = await prisma.backupRun.findMany({ where: { startedAt: { gte: new Date(now.getTime() - 1000) } } });

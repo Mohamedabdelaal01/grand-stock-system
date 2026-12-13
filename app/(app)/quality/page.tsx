@@ -6,6 +6,8 @@ import { REJECTION_REASON_AR, REJECTION_REASONS } from "@/domain/production/labe
 import type { RejectionReason } from "@/lib/generated/prisma/enums";
 import { PageHeader, Section, EmptyState } from "@/components/domain/page";
 import { RejectionList } from "@/components/domain/rejection-list";
+import { ReturnCard } from "@/components/domain/return-card";
+import { listReturns } from "@/domain/queries/returns";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +19,11 @@ export default async function QualityPage({ searchParams }: { searchParams: Prom
   assertCan(actor, "quality.view");
   const sp = await searchParams;
   const reason = REJECTION_REASONS.includes(sp.reason as RejectionReason) ? (sp.reason as RejectionReason) : undefined;
-  const [summary, rows] = await Promise.all([qualitySummary(actor), listRejections(actor, { reason, modelId: sp.model })]);
+  const [summary, rows, defects] = await Promise.all([
+    qualitySummary(actor),
+    listRejections(actor, { reason, modelId: sp.model }),
+    listReturns(actor, { reason: "MANUFACTURING_DEFECT", modelId: sp.model, month: true }),
+  ]);
   const modelName = sp.model ? summary.byModel.find((m) => m.modelId === sp.model)?.model : null;
   const chip = (href: string, label: string, active: boolean) => (
     <Link
@@ -53,6 +59,19 @@ export default async function QualityPage({ searchParams }: { searchParams: Prom
       ) : null}
       <Section title={reason ? REJECTION_REASON_AR[reason] : modelName ?? "كل المرفوض الشهر ده"}>
         {rows.length ? <RejectionList rows={rows} showRequest /> : <EmptyState title="مفيش قطع اترفضت الشهر ده" />}
+      </Section>
+      <Section title={`مرتجعات عيب تصنيع من العملاء (${defects.reduce((n, r) => n + r.items.filter((i) => i.reason === "MANUFACTURING_DEFECT").length, 0)})`}>
+        {defects.length ? (
+          <ul className="space-y-2">
+            {defects.map((r) => (
+              <li key={r.id}>
+                <ReturnCard r={r} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState title="مفيش مرتجعات عيب تصنيع الشهر ده" />
+        )}
       </Section>
     </>
   );

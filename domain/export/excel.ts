@@ -7,6 +7,7 @@ import { assertCan, canSeeCustomerPhone, scopeContracts, scopeProduction } from 
 import { STATUS_AR, COMMITMENT_AR } from "@/domain/stock/state";
 import { movementLabel } from "@/domain/queries/units";
 import { REJECTION_REASON_AR } from "@/domain/production/labels";
+import { RETURN_CONDITION_AR, RETURN_DECISION_AR, RETURN_REASON_AR, RETURN_STATUS_AR } from "@/domain/returns/labels";
 
 type Cell = string | number | boolean | Date | null;
 interface SheetSpec {
@@ -178,6 +179,31 @@ export async function fullExport(actor: Actor): Promise<Buffer> {
           yield {
             code: r.requestLine.request.code, pc: r.requestLine.pieceSku.sku, q: r.qty, r: REJECTION_REASON_AR[r.reason], no: r.note,
             by: usr(r.createdBy), at: r.createdAt, id: r.id,
+          };
+      })(),
+    },
+    {
+      name: "المرتجعات",
+      columns: [
+        { header: "الكود", key: "code" }, { header: "contract_id", key: "c", width: 38 }, { header: "الفرع", key: "b" }, { header: "اتستلم في", key: "l" },
+        { header: "السيريال", key: "u" }, { header: "الحالة", key: "cd" }, { header: "السبب", key: "r", width: 22 }, { header: "ملاحظة", key: "no", width: 24 },
+        { header: "القرار", key: "d", width: 18 }, { header: "سبب القرار", key: "dn", width: 24 }, { header: "سجّلها", key: "by" }, { header: "اتسجل", key: "at" },
+        { header: "id", key: "id", width: 38 },
+      ],
+      rows: (async function* () {
+        for await (const i of paged((cur) =>
+          prisma.customerReturnItem.findMany({
+            take: BATCH,
+            orderBy: { id: "asc" },
+            include: { customerReturn: true, unit: { select: { serial: true } } },
+            ...(cur ? { cursor: { id: cur as string }, skip: 1 } : {}),
+          }),
+        ))
+          yield {
+            code: i.customerReturn.code, c: i.customerReturn.contractId, b: loc(i.customerReturn.branchId), l: loc(i.customerReturn.receivedLocationId),
+            u: i.unit.serial, cd: RETURN_CONDITION_AR[i.condition], r: RETURN_REASON_AR[i.reason], no: i.note,
+            d: i.customerReturn.decision ? RETURN_DECISION_AR[i.customerReturn.decision] : RETURN_STATUS_AR[i.customerReturn.status],
+            dn: i.customerReturn.decisionNote, by: usr(i.customerReturn.recordedBy), at: i.createdAt, id: i.id,
           };
       })(),
     },

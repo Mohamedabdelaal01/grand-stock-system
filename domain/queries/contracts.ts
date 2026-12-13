@@ -5,7 +5,7 @@ import { NotFoundError } from "@/domain/core/errors";
 import { canSeeCustomerPhone, scopeContracts } from "@/lib/permissions";
 import { requirementStatus } from "@/domain/contracts/requirements";
 
-export type SegmentKind = "held" | "reserved" | "ready" | "production" | "delivered" | "short";
+export type SegmentKind = "held" | "reserved" | "ready" | "production" | "delivered" | "returned" | "short";
 
 export interface Segment {
   kind: SegmentKind;
@@ -36,6 +36,7 @@ export const SEGMENT_AR: Record<SegmentKind, string> = {
   ready: "جاهز للتسليم",
   production: "تحت التصنيع",
   delivered: "اتسلّم",
+  returned: "مرتجع — مستني قرار",
   short: "ناقص",
 };
 
@@ -43,7 +44,7 @@ export const SEGMENT_AR: Record<SegmentKind, string> = {
 export async function contractProgress(contractIds: string[]): Promise<Map<string, PieceProgress[]>> {
   const out = new Map<string, PieceProgress[]>();
   if (!contractIds.length) return out;
-  const [status, reqs, allocs, prodLines] = await Promise.all([
+  const [status, reqs, allocs, prodLines, pendingReturns] = await Promise.all([
     requirementStatus(prisma, contractIds),
     prisma.contractRequirement.findMany({
       where: { contractId: { in: contractIds } },
@@ -58,7 +59,13 @@ export async function contractProgress(contractIds: string[]): Promise<Map<strin
       where: { requirement: { contractId: { in: contractIds } }, request: { status: { in: ["NEW", "IN_PROGRESS", "READY"] } } },
       include: { request: true },
     }),
+    prisma.customerReturnItem.groupBy({
+      by: ["requirementId"],
+      where: { requirement: { contractId: { in: contractIds } }, customerReturn: { status: "PENDING_DECISION" } },
+      _count: { _all: true },
+    }),
   ]);
+  const returnedBy = new Map(pendingReturns.map((r) => [r.requirementId, r._count._all]));
   const byReq = new Map(status.map((s) => [s.requirementId, s]));
   for (const r of reqs) {
     const s = byReq.get(r.id)!;
@@ -85,7 +92,10 @@ export async function contractProgress(contractIds: string[]): Promise<Map<strin
           productionId: l.request.id,
         });
     }
-    if (r.qtyDelivered) segs.push({ kind: "delivered", qty: r.qtyDelivered });
+    // A returned piece still counts as delivered until the branch manager decides (C3/C4).
+    const returned = returnedBy.get(r.id) ?? 0;
+    if (r.qtyDelivered - returned > 0) segs.push({ kind: "delivered", qty: r.qtyDelivered - returned });
+    if (returned) segs.push({ kind: "returned", qty: returned });
     if (s.qtyShort) segs.push({ kind: "short", qty: s.qtyShort });
     const list = out.get(r.contractId) ?? [];
     list.push({

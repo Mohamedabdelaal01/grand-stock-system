@@ -3,7 +3,7 @@ import type { MovementType, UnitStatus } from "@/lib/generated/prisma/enums";
 import type { Actor } from "@/domain/core/actor";
 import { SYSTEM_ACTOR } from "@/domain/core/actor";
 import { DomainError } from "@/domain/core/errors";
-import { planTransition, type TransitionType, type UnitState } from "./state";
+import { planCustomerReturn, planTransition, type TransitionType, type UnitState } from "./state";
 
 export interface LockedUnit extends UnitState {
   id: string;
@@ -75,6 +75,43 @@ export async function moveUnit(
       toCommitment: next.commitment,
       refType: opts.refType ?? null,
       refId: opts.refId ?? null,
+      userId: actor.id === SYSTEM_ACTOR.id ? null : actor.id,
+      note: opts.note ?? null,
+    },
+  });
+  const result = { ...unit, ...next, version: unit.version + 1 };
+  Object.assign(unit, result);
+  return result;
+}
+
+/**
+ * Follow-up C: the CUSTOMER_RETURN movement. Called only by `domain/returns/service.ts`, which
+ * has already checked the unit's last delivery belongs to the contract.
+ */
+export async function applyCustomerReturn(
+  tx: Tx,
+  actor: Actor,
+  unit: LockedUnit,
+  opts: { toStatus: "IN_STOCK" | "DAMAGED"; toLocationId: string; refId: string; note?: string },
+): Promise<LockedUnit> {
+  const next = planCustomerReturn(unit, opts.toStatus, opts.toLocationId);
+  const updated = await tx.stockUnit.updateMany({
+    where: { id: unit.id, version: unit.version },
+    data: { status: next.status, commitment: next.commitment, locationId: next.locationId, version: { increment: 1 } },
+  });
+  if (updated.count !== 1) throw new DomainError("القطعة اتغيرت من حد تاني دلوقتي — جرّب تاني", "CONCURRENT_UPDATE", 409);
+  await tx.stockMovement.create({
+    data: {
+      unitId: unit.id,
+      type: "CUSTOMER_RETURN",
+      fromLocationId: unit.locationId,
+      toLocationId: next.locationId,
+      fromStatus: unit.status,
+      toStatus: next.status,
+      fromCommitment: unit.commitment,
+      toCommitment: next.commitment,
+      refType: "customer_return",
+      refId: opts.refId,
       userId: actor.id === SYSTEM_ACTOR.id ? null : actor.id,
       note: opts.note ?? null,
     },

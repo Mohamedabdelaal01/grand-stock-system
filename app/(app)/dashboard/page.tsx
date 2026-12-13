@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { ceoDashboard } from "@/domain/queries/dashboard";
 import { qualitySummary } from "@/domain/queries/quality";
+import { returnsSummary } from "@/domain/queries/returns";
 import { getBackupStatus } from "@/domain/backup/status";
 import { PageHeader, Section, Stat } from "@/components/domain/page";
 import { BackupCard } from "@/components/domain/backup-card";
@@ -23,7 +24,7 @@ function N({ v, href }: { v: number; href: string }) {
 export default async function DashboardPage() {
   const actor = await requireActor();
   if (actor.role !== "CEO" && actor.role !== "ADMIN") redirect("/");
-  const [d, backup, quality] = await Promise.all([ceoDashboard(actor), getBackupStatus(), qualitySummary(actor)]);
+  const [d, backup, quality, returns] = await Promise.all([ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor)]);
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
   return (
     <>
@@ -88,6 +89,44 @@ export default async function DashboardPage() {
 
         <div>
           <Section title="النسخ الاحتياطي"><BackupCard s={backup} /></Section>
+          <Section title="المرتجعات" action={<Link href="/returns" className="text-[15px] underline underline-offset-4">التفاصيل</Link>}>
+            <div className="rounded-[10px] border border-sand bg-surface p-4">
+              <p className="mb-1">
+                <Link href="/returns" className="text-2xl font-bold num underline-offset-4 hover:underline">{formatNumber(returns.total)}</Link>{" "}
+                قطعة رجعت من العملاء الشهر ده
+                {returns.share !== null ? (
+                  <span className="text-ink-2"> — {formatNumber(Math.round(returns.share * 1000) / 10)}% من {formatNumber(returns.delivered)} قطعة اتسلّمت</span>
+                ) : null}
+              </p>
+              <p className="mb-2">
+                <Link href="/returns?pending=1" className="underline-offset-4 hover:underline">
+                  مستنية قرار: <span className="num">{formatNumber(returns.pending)}</span>
+                </Link>
+              </p>
+              {returns.byReason.length ? (
+                <>
+                  <p className="mt-3 text-[15px] font-medium">حسب السبب</p>
+                  <ul className="space-y-1">
+                    {returns.byReason.map((r) => (
+                      <li key={r.reason} className="flex justify-between gap-2">
+                        <Link href={`/returns?reason=${r.reason}`} className="underline-offset-4 hover:underline">{r.reasonAr}</Link>
+                        <span className="num">{formatNumber(r.qty)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-3 text-[15px] font-medium">حسب الموديل</p>
+                  <ul className="space-y-1">
+                    {returns.byModel.slice(0, 5).map((m) => (
+                      <li key={m.modelId} className="flex justify-between gap-2">
+                        <Link href={`/returns?model=${m.modelId}`} className="underline-offset-4 hover:underline">{m.model}</Link>
+                        <span className="num">{formatNumber(m.qty)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </div>
+          </Section>
           <Section title="جودة المصنع" action={<Link href="/quality" className="text-[15px] underline underline-offset-4">التفاصيل</Link>}>
             <div className="rounded-[10px] border border-sand bg-surface p-4">
               <p className="mb-2">

@@ -60,6 +60,7 @@ const MOVE_AR: Record<string, string> = {
   COUNT_ADJUST_LOST: "اتسجلت مفقودة في الجرد",
   COUNT_ADJUST_FOUND: "اتلقت في الجرد",
   COUNT_RELOCATE: "اتصحح مكانها في الجرد",
+  CUSTOMER_RETURN: "مرتجع من عميل",
 };
 export const movementLabel = (t: string) => MOVE_AR[t] ?? t;
 
