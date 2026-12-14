@@ -3,7 +3,7 @@
 import { act } from "@/lib/action";
 import { createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan, cancelTransfer } from "@/domain/transfers/service";
 import { approveCount, createCountSession, reopenOrCancelCount, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
-import { addOpeningBalance, changeCondition, markLabelsPrinted, type ConditionAction } from "@/domain/stock/service";
+import { addOpeningBalance, addUnitPhotos, changeCondition, markLabelsPrinted, type ConditionAction } from "@/domain/stock/service";
 
 type TransferInput = { requestId: string; fromLocationId: string; toLocationId: string; reason: "DISPLAY" | "DELIVERY" | "REBALANCE" | "RETURN"; note?: string | null; scans?: string[] };
 export async function createTransferAction(input: TransferInput) {
@@ -44,8 +44,15 @@ export async function reopenCountAction(input: { requestId: string; sessionId: s
   return act((a) => reopenOrCancelCount(a, input));
 }
 
-export async function openingBalanceAction(input: { requestId: string; locationId: string; rows: { pieceSkuId: string; qty: number; status?: "IN_STOCK" | "ON_DISPLAY" | "DAMAGED" }[] }) {
+export async function openingBalanceAction(input: {
+  requestId: string;
+  locationId: string;
+  rows: { pieceSkuId: string; qty: number; status?: "IN_STOCK" | "ON_DISPLAY" | "DAMAGED"; photoIds?: string[] }[];
+}) {
   return act((a) => addOpeningBalance(a, input));
+}
+export async function addUnitPhotosAction(input: { requestId: string; unitId: string; photoIds: string[] }) {
+  return act((a) => addUnitPhotos(a, input));
 }
 export async function conditionAction(input: { requestId: string; unitId: string; action: ConditionAction; note?: string | null }) {
   return act((a) => changeCondition(a, input));

@@ -1,10 +1,15 @@
 import { prisma } from "@/lib/db";
 import { allowsCustomColor } from "@/domain/catalog/colors";
+import { divisionCodeForCategory } from "@/domain/factory/divisions";
+import { adjustableSetDivisions } from "@/config/company";
 
 export interface CatalogTree {
   /** divisionName: the factory division that makes the category (follow-up 03). */
-  /** customColor: the contract form lets the salesperson type a colour code per piece (UPH). */
-  categories: { id: string; name: string; divisionName: string | null; customColor: boolean }[];
+  /**
+   * customColor: the forms offer "لون خاص" (parts + codes per piece). adjustableSet: the salesperson
+   * may change piece counts in a full set (انتريهات/ركنات). uph: the colour starts as تنجيد, else دهان.
+   */
+  categories: { id: string; name: string; divisionName: string | null; customColor: boolean; adjustableSet: boolean; uph: boolean }[];
   models: { id: string; code: string; name: string; categoryId: string; imageUrl: string | null }[];
   variants: { id: string; modelId: string; finishName: string; sku: string; pieces: { id: string; name: string; qtyPerSet: number }[] }[];
 }
@@ -20,7 +25,17 @@ export async function catalogTree(): Promise<CatalogTree> {
     }),
   ]);
   return {
-    categories: categories.map((c) => ({ id: c.id, name: c.nameAr, divisionName: c.division?.nameAr ?? null, customColor: allowsCustomColor(c) })),
+    categories: categories.map((c) => {
+      const division = c.division?.code ?? divisionCodeForCategory(c.nameAr);
+      return {
+        id: c.id,
+        name: c.nameAr,
+        divisionName: c.division?.nameAr ?? null,
+        customColor: allowsCustomColor(c),
+        adjustableSet: (adjustableSetDivisions as readonly string[]).includes(division),
+        uph: division === "UPH",
+      };
+    }),
     models: models.map((m) => ({ id: m.id, code: m.code, name: m.nameAr, categoryId: m.categoryId, imageUrl: m.imageUrl })),
     variants: variants
       .filter((v) => v.pieces.length)

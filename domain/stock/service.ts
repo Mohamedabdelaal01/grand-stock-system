@@ -11,6 +11,7 @@ import { assertCan } from "@/lib/permissions";
 import { createUnit, lockUnit, moveUnit } from "./movements";
 import { releaseAllocation } from "@/domain/reservations/allocate";
 import { afterRelease } from "@/domain/production/offers";
+import { linkPhotosToEach, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
 
 export const openingBalanceSchema = z.object({
   requestId: requestIdSchema,
@@ -21,6 +22,8 @@ export const openingBalanceSchema = z.object({
         pieceSkuId: uuidSchema,
         qty: qtySchema,
         status: z.enum(["IN_STOCK", "ON_DISPLAY", "DAMAGED"]).default("IN_STOCK"),
+        /** Photos of these pieces (e.g. a display set in another colour); rows with the same photos share them. */
+        photoIds: z.array(uuidSchema).max(PHOTO_MAX_PER_ITEM).optional(),
       }),
     )
     .min(1, { message: "ضيف سطر واحد على الأقل" })
@@ -38,6 +41,7 @@ export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openin
     if (!loc || !loc.isActive || !["WAREHOUSE", "BRANCH"].includes(loc.type)) throw new DomainError("اختار مكان صحيح");
     const serials: string[] = [];
     const ids: string[] = [];
+    const photoGroups = new Map<string, { photoIds: string[]; unitIds: string[] }>();
     for (const r of input.rows) {
       const sku = await tx.pieceSku.findUnique({ where: { id: r.pieceSkuId } });
       if (!sku || !sku.isActive) throw new DomainError("فيه قطعة مش موجودة في الكتالوج");
@@ -56,8 +60,15 @@ export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openin
         });
         serials.push(serial);
         ids.push(u.id);
+        if (r.photoIds?.length) {
+          const key = [...new Set(r.photoIds)].sort().join(",");
+          const g = photoGroups.get(key) ?? { photoIds: [...new Set(r.photoIds)], unitIds: [] };
+          g.unitIds.push(u.id);
+          photoGroups.set(key, g);
+        }
       }
     }
+    for (const g of photoGroups.values()) await linkPhotosToEach(tx, actor, g.photoIds, "UNIT_PHOTO", "stock_unit", g.unitIds);
     await audit(tx, actor, "units.opening", "location", loc.id, null, { rows: input.rows, serials });
     await emit(tx, { type: "stock" });
     return { count: serials.length, first: serials[0], last: serials.at(-1), unitIds: ids };
@@ -116,5 +127,22 @@ export async function markLabelsPrinted(actor: Actor, unitIds: string[]) {
     await tx.labelQueue.updateMany({ where: { unitId: { in: unitIds }, printedAt: null }, data: { printedAt: new Date() } });
     await tx.stockUnit.updateMany({ where: { id: { in: unitIds } }, data: { labelPrintedAt: new Date() } });
     await audit(tx, actor, "labels.printed", "stock_unit", null, null, { count: unitIds.length });
+  });
+}
+
+/** Add photos to a piece already in stock (WAREHOUSE_MANAGER, ADMIN), e.g. a display piece in another colour. */
+export async function addUnitPhotos(actor: Actor, input: { requestId: string; unitId: string; photoIds: string[] }) {
+  assertCan(actor, "units.photos", "مش مسموحلك تضيف صور للقطع");
+  const photoIds = z.array(uuidSchema).min(1, { message: "ارفع صورة" }).max(PHOTO_MAX_PER_ITEM).parse(input.photoIds);
+  return idempotent(requestIdSchema.parse(input.requestId), actor.id, "unit.photos", async (tx) => {
+    const unit = await tx.stockUnit.findUnique({ where: { id: uuidSchema.parse(input.unitId) } });
+    if (!unit) throw new DomainError("القطعة مش موجودة");
+    if (actor.role === "BRANCH_MANAGER" && unit.locationId !== actor.locationId) throw new ForbiddenError("تقدر تضيف صور لقطع فرعك بس");
+    const existing = await tx.entityAttachment.count({ where: { entityType: "stock_unit", entityId: unit.id } });
+    if (existing + new Set(photoIds).size > PHOTO_MAX_PER_ITEM) throw new DomainError(`أقصى عدد ${PHOTO_MAX_PER_ITEM} صور للقطعة`);
+    await linkPhotosToEach(tx, actor, photoIds, "UNIT_PHOTO", "stock_unit", [unit.id]);
+    await audit(tx, actor, "unit.photos", "stock_unit", unit.id, null, { photoIds });
+    await emit(tx, { type: "stock" });
+    return { ok: true };
   });
 }

@@ -114,6 +114,7 @@ enum AttachmentKind {
   REQUEST_PDF
   REJECTION_PHOTO
   RETURN_PHOTO
+  UNIT_PHOTO
 }
 
 enum RejectionReason {

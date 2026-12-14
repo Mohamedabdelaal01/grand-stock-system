@@ -1,14 +1,17 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { Camera, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import type { StockCard } from "@/domain/queries/stock";
 import { ToneBadge } from "@/components/domain/status-badge";
+import { ModelImage } from "@/components/domain/model-image";
 import { cn } from "@/lib/utils";
 
 export function StockCardView({ card, locations }: { card: StockCard; locations: { id: string; name: string; type: string }[] }) {
   const [open, setOpen] = useState(false);
   const withSets = locations.filter((l) => (card.setsByLocation[l.id] ?? 0) > 0);
+  const photoLocs = locations.filter((l) => card.photosByLocation[l.id]?.length);
   return (
     <article className="rounded-[10px] border border-sand bg-surface">
       <button
@@ -17,7 +20,8 @@ export function StockCardView({ card, locations }: { card: StockCard; locations:
         aria-expanded={open}
         className="flex w-full items-start justify-between gap-3 px-4 py-3 text-start"
       >
-        <div className="min-w-0">
+        <ModelImage url={card.modelImage} name={card.modelName} />
+        <div className="min-w-0 flex-1">
           <p className="text-[14px] text-ink-2">{card.categoryName}</p>
           <h2 className="text-lg">
             {card.modelName} <span className="font-medium text-ink-2">— {card.finishName}</span>
@@ -34,11 +38,38 @@ export function StockCardView({ card, locations }: { card: StockCard; locations:
               <span className="text-ink-2">مفيش طقم كامل متاح دلوقتي</span>
             )}
           </p>
+          {photoLocs.length ? (
+            <p className="mt-1 flex items-center gap-1 text-[14px] text-ink-2">
+              <Camera className="size-4" aria-hidden /> فيه صور قطع في {photoLocs.map((l) => l.name).join("، ")}
+            </p>
+          ) : null}
         </div>
         <ChevronDown aria-hidden className={cn("mt-2 size-5 shrink-0 transition-transform", open && "rotate-180")} />
       </button>
       {open ? (
         <div className="border-t border-sand px-4 py-3">
+          {photoLocs.length ? (
+            <section className="border-b border-sand pb-3" aria-label="صور القطع">
+              <p className="font-medium">صور القطع</p>
+              {photoLocs.map((l) => (
+                <div key={l.id} className="mt-2">
+                  <p className="text-[15px] text-ink-2">{l.name}</p>
+                  <ul className="mt-1 flex flex-wrap gap-3">
+                    {card.photosByLocation[l.id]!.map((u) => (
+                      <li key={u.unitId} className="w-24">
+                        <Link href={`/units/${u.unitId}`} className="block">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={`/api/attachments/${u.photoIds[0]}`} alt={`${u.pieceName} — ${l.name}`} loading="lazy" className="size-24 rounded-[10px] border border-sand object-cover" />
+                          <span className="mt-0.5 block text-[14px] leading-tight">{u.pieceName}</span>
+                          <span className="block text-[13px] text-ink-2">{u.onDisplay ? "معروضة" : "في المخزن"}{u.photoIds.length > 1 ? ` · ${u.photoIds.length} صور` : ""}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          ) : null}
           {card.pieces.map((p) => {
             const locs = locations.filter((l) => {
               const a = p.byLocation[l.id];
