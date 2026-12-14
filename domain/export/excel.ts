@@ -148,15 +148,15 @@ export async function fullExport(actor: Actor): Promise<Buffer> {
     {
       name: "طلبات التصنيع",
       columns: [
-        { header: "الكود", key: "code" }, { header: "الفرع", key: "b" }, { header: "طلبها", key: "rb" }, { header: "الغرض", key: "p" }, { header: "contract_id", key: "c", width: 38 },
+        { header: "الكود", key: "code" }, { header: "قسم المصنع", key: "dv" }, { header: "الفرع", key: "b" }, { header: "طلبها", key: "rb" }, { header: "الغرض", key: "p" }, { header: "contract_id", key: "c", width: 38 },
         { header: "المنتج", key: "v", width: 24 }, { header: "الحالة", key: "st" }, { header: "عاجل", key: "u" }, { header: "مطلوب قبل", key: "nb" },
         { header: "متوقع يجهز", key: "er" }, { header: "ملاحظات", key: "no", width: 30 }, { header: "سبب الإلغاء", key: "cr", width: 24 },
         { header: "اتعمل", key: "at" }, { header: "جهز", key: "ra" }, { header: "اتستلم", key: "rc" }, { header: "id", key: "id", width: 38 },
       ],
       rows: (async function* () {
-        for await (const r of paged((cur) => prisma.productionRequest.findMany({ take: BATCH, orderBy: { id: "asc" }, include: { variant: true }, ...(cur ? { cursor: { id: cur as string }, skip: 1 } : {}) })))
+        for await (const r of paged((cur) => prisma.productionRequest.findMany({ take: BATCH, orderBy: { id: "asc" }, include: { variant: true, division: true }, ...(cur ? { cursor: { id: cur as string }, skip: 1 } : {}) })))
           yield {
-            code: r.code, b: loc(r.branchId), rb: usr(r.requestedBy), p: r.purpose, c: r.contractId, v: r.variant.sku, st: r.status, u: r.priority === "URGENT",
+            code: r.code, dv: r.division.code, b: loc(r.branchId), rb: usr(r.requestedBy), p: r.purpose, c: r.contractId, v: r.variant.sku, st: r.status, u: r.priority === "URGENT",
             nb: r.neededBy, er: r.expectedReadyDate, no: r.notes, cr: r.cancelReason, at: r.createdAt, ra: r.readyAt, rc: r.receivedAt, id: r.id,
           };
       })(),
@@ -325,18 +325,18 @@ export async function buildReport(actor: Actor, kind: ReportKind): Promise<Buffe
   } else if (kind === "production") {
     const rows = await prisma.productionRequest.findMany({
       where: scopeProduction(actor),
-      include: { variant: { include: { model: true, finish: true } }, lines: true, contract: { select: { contractNumber: true } } },
+      include: { division: true, variant: { include: { model: true, finish: true } }, lines: true, contract: { select: { contractNumber: true } } },
       orderBy: { createdAt: "desc" },
     });
     sheet = {
       name: "طلبات التصنيع",
       columns: [
-        { header: "الكود", key: "code" }, { header: "الفرع", key: "b" }, { header: "الغرض", key: "p" }, { header: "رقم العقد", key: "cn" }, { header: "الموديل", key: "m" },
+        { header: "الكود", key: "code" }, { header: "قسم المصنع", key: "dv" }, { header: "الفرع", key: "b" }, { header: "الغرض", key: "p" }, { header: "رقم العقد", key: "cn" }, { header: "الموديل", key: "m" },
         { header: "التشطيب", key: "f" }, { header: "عدد القطع", key: "q" }, { header: "اتستلم", key: "r" }, { header: "الحالة", key: "st" }, { header: "عاجل", key: "u" },
         { header: "مطلوب قبل", key: "nb" }, { header: "متوقع يجهز", key: "er" }, { header: "اتعمل", key: "at" }, { header: "جهز", key: "ra" },
       ],
       rows: rows.map((r) => ({
-        code: r.code, b: loc(r.branchId), p: r.purpose, cn: r.contract?.contractNumber ?? null, m: r.variant.model.nameAr, f: r.variant.finish.nameAr,
+        code: r.code, dv: r.division.nameAr, b: loc(r.branchId), p: r.purpose, cn: r.contract?.contractNumber ?? null, m: r.variant.model.nameAr, f: r.variant.finish.nameAr,
         q: r.lines.reduce((a, l) => a + l.qty, 0), r: r.lines.reduce((a, l) => a + l.qtyReceived, 0), st: r.status, u: r.priority === "URGENT",
         nb: r.neededBy, er: r.expectedReadyDate, at: r.createdAt, ra: r.readyAt,
       })),

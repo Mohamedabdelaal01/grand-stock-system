@@ -49,8 +49,8 @@ const MODELS: { code: string; nameAr: string; category: string; finishes: string
   { code: "CLASSIC", nameAr: "كلاسيك", category: "انتريهات", finishes: ["BEI", "WALD"], set: [["كنبة 3", 1], ["كنبة 2", 1], ["فوتيه", 2], ["ترابيزة وسط", 1]] },
   { code: "OSLO", nameAr: "أوسلو", category: "ركنات", finishes: ["GRY", "BEI"], set: [["ركنة", 1], ["ترابيزة وسط", 1]] },
   { code: "BERLIN", nameAr: "برلين", category: "ركنات", finishes: ["BLK", "GRY"], set: [["ركنة", 1], ["فوتيه", 1]] },
-  { code: "SPACE", nameAr: "سبيس", category: "غرف أطفال", finishes: ["WHT", "GRY"], set: [["سرير أطفال", 1], ["دولاب أطفال", 1], ["مكتب", 1]] },
-  { code: "STAR", nameAr: "ستار", category: "غرف أطفال", finishes: ["WHT", "OAK"], set: [["سرير أطفال", 1], ["دولاب أطفال", 1]] },
+  { code: "SPACE", nameAr: "سبيس", category: "غرف أطفال وشبابي", finishes: ["WHT", "GRY"], set: [["سرير أطفال", 1], ["دولاب أطفال", 1], ["مكتب", 1]] },
+  { code: "STAR", nameAr: "ستار", category: "غرف أطفال وشبابي", finishes: ["WHT", "OAK"], set: [["سرير أطفال", 1], ["دولاب أطفال", 1]] },
   { code: "NOVA", nameAr: "نوفا", category: "مكملات", finishes: ["WALD", "BLK"], set: [["ترابيزة وسط", 1]] },
 ];
 

@@ -22,15 +22,20 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const edit = can(actor, "catalog.edit");
   const sp = await searchParams;
   const tab = TABS.find((t) => t.v === sp.tab)?.v ?? "models";
-  const [categories, finishes, pieceTypes, models] = await Promise.all([
-    prisma.category.findMany({ orderBy: [{ sort: "asc" }, { nameAr: "asc" }] }),
+  // Follow-up 03: a division manager sees his division's categories and models only.
+  const divisionId = actor.role === "FACTORY_MANAGER" ? actor.factoryDivisionId ?? null : null;
+  const [categories, finishes, pieceTypes, models, divisions] = await Promise.all([
+    prisma.category.findMany({ where: divisionId ? { divisionId } : {}, orderBy: [{ sort: "asc" }, { nameAr: "asc" }], include: { division: true } }),
     prisma.finish.findMany({ orderBy: { nameAr: "asc" } }),
     prisma.pieceType.findMany({ orderBy: { nameAr: "asc" } }),
     prisma.productModel.findMany({
+      where: divisionId ? { category: { divisionId } } : {},
       orderBy: { nameAr: "asc" },
       include: { variants: { include: { finish: true, pieces: { include: { pieceType: true }, orderBy: { sku: "asc" } } }, orderBy: { sku: "asc" } } },
     }),
+    prisma.factoryDivision.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true, nameAr: true } }),
   ]);
+  const divisionOpts = actor.role === "ADMIN" ? divisions : undefined;
   const cats = categories.map((c) => ({ id: c.id, nameAr: c.nameAr }));
   const fins = finishes.filter((f) => f.isActive).map((f) => ({ id: f.id, nameAr: f.nameAr }));
   const pts = pieceTypes.filter((p) => p.isActive).map((p) => ({ id: p.id, nameAr: p.nameAr }));
@@ -119,12 +124,15 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
       ) : null}
 
       {tab === "categories" ? (
-        <Section title={`الفئات (${categories.length})`} action={edit ? <EditCategory /> : undefined}>
+        <Section title={`الفئات (${categories.length})`} action={edit ? <EditCategory divisions={divisionOpts} /> : undefined}>
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {categories.map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-4 py-3">
-                <span>{c.nameAr} {!c.isActive ? inactive : null}</span>
-                {edit ? <EditCategory category={{ id: c.id, nameAr: c.nameAr, sort: c.sort, isActive: c.isActive }} /> : null}
+                <span>
+                  {c.nameAr} {!c.isActive ? inactive : null}
+                  {c.division ? <span className="block text-[14px] text-ink-2">{c.division.nameAr}</span> : null}
+                </span>
+                {edit ? <EditCategory divisions={divisionOpts} category={{ id: c.id, nameAr: c.nameAr, sort: c.sort, isActive: c.isActive, divisionId: c.divisionId }} /> : null}
               </li>
             ))}
           </ul>

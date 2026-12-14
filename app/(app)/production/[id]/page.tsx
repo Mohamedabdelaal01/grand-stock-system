@@ -79,6 +79,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
       <Card className="mb-5">
         <CardBody className="grid gap-1 sm:grid-cols-2">
           <p><span className="text-ink-2">الفرع: </span>{r.branch.nameAr}</p>
+          <p><span className="text-ink-2">قسم المصنع: </span>{r.division.nameAr}</p>
           <p><span className="text-ink-2">طلبه: </span>{r.requesterName}</p>
           {r.contract ? (
             <p>

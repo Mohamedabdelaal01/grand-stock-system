@@ -234,35 +234,40 @@ model Location {
 }
 
 model User {
-  id                 String    @id @default(uuid()) @db.Uuid
-  nameAr             String    @map("name_ar")
-  phone              String    @unique
-  username           String    @unique
-  passwordHash       String    @map("password_hash")
-  role               Role
-  locationId         String?   @map("location_id") @db.Uuid
-  isActive           Boolean   @default(true) @map("is_active")
-  mustChangePassword Boolean   @default(true) @map("must_change_password")
-  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(3)
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                   String           @id @default(uuid()) @db.Uuid
+  nameAr               String           @map("name_ar")
+  phone                String           @unique
+  username             String           @unique
+  passwordHash         String           @map("password_hash")
+  role                 Role
+  locationId           String?          @map("location_id") @db.Uuid
+  isActive             Boolean          @default(true) @map("is_active")
+  mustChangePassword   Boolean          @default(true) @map("must_change_password")
+  lastLoginAt          DateTime?        @map("last_login_at") @db.Timestamptz(3)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// WhatsApp (follow-up 02). Null whatsapp_phone = use the login phone.
-  whatsappPhone      String?   @map("whatsapp_phone")
-  whatsappOptIn      Boolean   @default(false) @map("whatsapp_opt_in")
-  whatsappOptInAt    DateTime? @map("whatsapp_opt_in_at") @db.Timestamptz(3)
-  whatsappOptOutAt   DateTime? @map("whatsapp_opt_out_at") @db.Timestamptz(3)
+  whatsappPhone        String?          @map("whatsapp_phone")
+  whatsappOptIn        Boolean          @default(false) @map("whatsapp_opt_in")
+  whatsappOptInAt      DateTime?        @map("whatsapp_opt_in_at") @db.Timestamptz(3)
+  whatsappOptOutAt     DateTime?        @map("whatsapp_opt_out_at") @db.Timestamptz(3)
   /// When the one-time "تستلم إشعارات السيستم على واتساب؟" card was answered.
-  whatsappPromptedAt DateTime? @map("whatsapp_prompted_at") @db.Timestamptz(3)
+  whatsappPromptedAt   DateTime?        @map("whatsapp_prompted_at") @db.Timestamptz(3)
   /// CEO only: null = CEO_WHATSAPP_MODE default.
-  ceoWhatsappMode    CeoWhatsappMode? @map("ceo_whatsapp_mode")
+  ceoWhatsappMode      CeoWhatsappMode? @map("ceo_whatsapp_mode")
+  /// FACTORY_MANAGER only: null = both divisions.
+  factoryDivisionId    String?          @map("factory_division_id") @db.Uuid
+  /// Set when ADMIN chose the division (or "الاتنين"); null = still to be decided.
+  factoryDivisionSetAt DateTime?        @map("factory_division_set_at") @db.Timestamptz(3)
 
-  location      Location?             @relation(fields: [locationId], references: [id])
-  notificationPrefs NotificationPref[] @relation("PrefUser")
+  location           Location?             @relation(fields: [locationId], references: [id])
+  factoryDivision    FactoryDivision?      @relation(fields: [factoryDivisionId], references: [id])
+  notificationPrefs  NotificationPref[]    @relation("PrefUser")
   whatsappDeliveries WhatsappDelivery[]
-  sessions      Session[]
-  notifications Notification[]
-  rejections    ProductionRejection[] @relation("RejectionCreator")
-  returns       CustomerReturn[]      @relation("ReturnRecorder")
+  sessions           Session[]
+  notifications      Notification[]
+  rejections         ProductionRejection[] @relation("RejectionCreator")
+  returns            CustomerReturn[]      @relation("ReturnRecorder")
 
   @@index([role, locationId])
   @@map("users")
@@ -316,13 +321,31 @@ model IdempotencyKey {
 // ───────────────────────── Catalog ─────────────────────────
 
 model Category {
-  id       String         @id @default(uuid()) @db.Uuid
-  nameAr   String         @unique @map("name_ar")
-  sort     Int            @default(0)
-  isActive Boolean        @default(true) @map("is_active")
-  models   ProductModel[]
+  id         String           @id @default(uuid()) @db.Uuid
+  nameAr     String           @unique @map("name_ar")
+  sort       Int              @default(0)
+  isActive   Boolean          @default(true) @map("is_active")
+  /// Follow-up 03: the factory division that makes this category (new requests only).
+  divisionId String?          @map("division_id") @db.Uuid
+  models     ProductModel[]
+  division   FactoryDivision? @relation(fields: [divisionId], references: [id])
 
   @@map("categories")
+}
+
+/// Follow-up 03: the factory is split into divisions, each with its own manager(s).
+model FactoryDivision {
+  id       String  @id @default(uuid()) @db.Uuid
+  code     String  @unique
+  nameAr   String  @map("name_ar")
+  isActive Boolean @default(true) @map("is_active")
+  sort     Int     @default(0)
+
+  categories Category[]
+  requests   ProductionRequest[]
+  managers   User[]
+
+  @@map("factory_divisions")
 }
 
 model PieceType {
@@ -626,9 +649,12 @@ model ProductionRequest {
   receivedAt            DateTime?         @map("received_at") @db.Timestamptz(3)
   cancelledAt           DateTime?         @map("cancelled_at") @db.Timestamptz(3)
   reworkCount           Int               @default(0) @map("rework_count")
+  /// Follow-up 03: set on create from the model's category; never changes afterwards.
+  divisionId            String            @map("division_id") @db.Uuid
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  division    FactoryDivision         @relation(fields: [divisionId], references: [id])
   branch      Location                @relation("PrqBranch", fields: [branchId], references: [id])
   destination Location                @relation("PrqDestination", fields: [destinationLocationId], references: [id])
   contract    Contract?               @relation(fields: [contractId], references: [id])
@@ -642,6 +668,7 @@ model ProductionRequest {
   @@index([status, createdAt])
   @@index([branchId])
   @@index([contractId])
+  @@index([divisionId, status])
   @@map("production_requests")
 }
 

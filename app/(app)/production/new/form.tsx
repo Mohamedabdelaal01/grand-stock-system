@@ -65,6 +65,11 @@ export function ProductionForm({
   const variants = tree.variants.filter((v) => v.modelId === modelId);
   const variant = tree.variants.find((v) => v.id === variantId);
   const shortages = contract && variantId ? contract.variants[variantId] ?? [] : [];
+  // Follow-up 03: the request is routed automatically to the division of the model's category.
+  const routedTo = (() => {
+    const m = tree.models.find((x) => x.id === variant?.modelId);
+    return tree.categories.find((c) => c.id === m?.categoryId)?.divisionName ?? null;
+  })();
 
   const a = useAction(createProductionAction, {
     success: (r) => `اتبعت للمصنع — ${r.code}`,
@@ -291,6 +296,12 @@ export function ProductionForm({
           <p className="mt-2 text-[14px] text-ink-2">أقصى حجم {pdfMaxMb} ميجا</p>
         </CardBody>
       </Card>
+
+      {routedTo ? (
+        <p className="rounded-[10px] bg-band px-4 py-3 font-medium" data-testid="routed-to">
+          هيروح لـ: {routedTo}
+        </p>
+      ) : null}
 
       <Card>
         <CardBody>

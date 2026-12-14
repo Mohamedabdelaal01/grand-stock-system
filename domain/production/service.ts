@@ -13,6 +13,7 @@ import type { NotificationInput } from "@/domain/notifications/notify";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { qtySchema, reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
+import { assertDivisionAccess, divisionForVariant } from "@/domain/factory/divisions";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { afterRelease, closeOffersForRequest } from "./offers";
@@ -133,9 +134,11 @@ export async function createProductionRequest(actor: Actor, raw: ProductionReque
       await tx.attachment.update({ where: { id: att.id }, data: { linked: true } });
     }
 
+    const division = await divisionForVariant(tx, variant.id);
     const pr = await tx.productionRequest.create({
       data: {
         code: await codes.production(tx),
+        divisionId: division.id,
         branchId,
         requestedBy: actor.id,
         purpose: input.purpose,
@@ -154,7 +157,7 @@ export async function createProductionRequest(actor: Actor, raw: ProductionReque
     });
     await audit(tx, actor, "production.create", "production_request", pr.id, null, { ...pr, lines });
     const branch = await tx.location.findUnique({ where: { id: branchId } });
-    await notifyUsers(tx, await factoryManagers(tx), {
+    await notifyUsers(tx, await factoryManagers(tx, division.id), {
       type: "production.new",
       titleAr: `${input.urgent ? "عاجل: " : ""}طلب تصنيع ${pr.code}`,
       bodyAr: `${variant.model.nameAr} ${variant.finish.nameAr} — ${branch?.nameAr ?? ""}${contract ? ` — عقد ${contract.contractNumber}` : input.purpose === "DISPLAY" ? " — للعرض" : " — للمخزون"}`,
@@ -168,7 +171,7 @@ export async function createProductionRequest(actor: Actor, raw: ProductionReque
     });
     await emit(tx, { type: "production", ids: [pr.id], branchId });
     if (contract) await emit(tx, { type: "contract", ids: [contract.id], branchId });
-    return { id: pr.id, code: pr.code };
+    return { id: pr.id, code: pr.code, division: division.nameAr };
   });
 }
 
@@ -202,6 +205,7 @@ export async function advanceProduction(
   assertCan(actor, "production.advance", "تحديث حالة التصنيع لمدير المصنع بس");
   return idempotent(input.requestId, actor.id, `production.${input.to}`, async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
+    assertDivisionAccess(actor, pr.divisionId);
     productionMachine.assert(pr.status, input.to);
     const now = new Date();
     await tx.productionRequest.update({
@@ -247,6 +251,7 @@ export async function setFactoryInfo(actor: Actor, raw: z.input<typeof factoryIn
   const input = factoryInfoSchema.parse(raw);
   return idempotent(input.requestId, actor.id, "production.info", async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
+    assertDivisionAccess(actor, pr.divisionId);
     if (pr.status === "RECEIVED" || pr.status === "CANCELLED") throw new DomainError("الطلب ده مقفول");
     const data = {
       expectedReadyDate: input.expectedReadyDate ? new Date(`${input.expectedReadyDate}T00:00:00Z`) : null,
@@ -281,6 +286,7 @@ export async function cancelProduction(
   return idempotent(input.requestId, actor.id, "production.cancel", async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
     if (actor.role === "BRANCH_MANAGER") assertOwnBranch(actor, pr.branchId, "الطلب ده مش من فرعك");
+    assertDivisionAccess(actor, pr.divisionId);
     assertCanCancelProduction(actor.role, pr.status);
     await tx.productionRequest.update({
       where: { id: pr.id },
@@ -289,7 +295,7 @@ export async function cancelProduction(
     await closeOffersForRequest(tx, pr.id);
     await audit(tx, actor, "production.cancel", "production_request", pr.id, { status: pr.status }, { status: "CANCELLED", reason });
     if (actor.role === "BRANCH_MANAGER") {
-      await notifyUsers(tx, await factoryManagers(tx), {
+      await notifyUsers(tx, await factoryManagers(tx, pr.divisionId), {
         type: "production.cancelled",
         titleAr: `طلب ${pr.code} اتلغى من الفرع`,
         bodyAr: reason,
@@ -346,7 +352,7 @@ export async function onContractCancelled(tx: Tx, actor: Actor, contract: Contra
       status: pr.status === "NEW" ? "CANCELLED" : pr.status,
       purpose: pr.status === "NEW" ? pr.purpose : "STOCK",
     });
-    await notifyUsers(tx, await factoryManagers(tx), {
+    await notifyUsers(tx, await factoryManagers(tx, pr.divisionId), {
       type: "production.contract_cancelled",
       titleAr: pr.status === "NEW" ? `طلب ${pr.code} اتلغى` : `طلب ${pr.code} بقى للمخزون`,
       bodyAr: `عقد ${contract.contractNumber} اتلغى${pr.status === "NEW" ? "" : " — كمّل التصنيع والقطع هتدخل المخزن متاحة"}`,
@@ -487,7 +493,7 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
           path: `/production/${pr.id}`,
           hideFromFactory: [pr.contract?.customerName],
         };
-        await notifyUsers(tx, await factoryManagers(tx), {
+        await notifyUsers(tx, await factoryManagers(tx, pr.divisionId), {
           type: "production.rejected",
           titleAr: title,
           bodyAr: `${model} — هيرجع للتصنيع`,

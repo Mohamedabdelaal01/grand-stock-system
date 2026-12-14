@@ -14,13 +14,23 @@ const ROLES = {
 } as const;
 type RoleKey = keyof typeof ROLES;
 
-type U = { id: string; nameAr: string; phone: string; username: string; role: RoleKey; locationId: string | null; isActive: boolean };
+type U = { id: string; nameAr: string; phone: string; username: string; role: RoleKey; locationId: string | null; isActive: boolean; factoryDivision: string };
 
-export function UserDialog({ locations, user, self }: { locations: { id: string; nameAr: string; type: string }[]; user?: U; self?: boolean }) {
+export function UserDialog({
+  locations,
+  divisions,
+  user,
+  self,
+}: {
+  locations: { id: string; nameAr: string; type: string }[];
+  divisions: { id: string; nameAr: string }[];
+  user?: U;
+  self?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({
     nameAr: user?.nameAr ?? "", phone: user?.phone ?? "", username: user?.username ?? "", role: (user?.role ?? "SALES") as RoleKey,
-    locationId: user?.locationId ?? "", isActive: user?.isActive ?? true, password: "",
+    locationId: user?.locationId ?? "", isActive: user?.isActive ?? true, password: "", factoryDivision: user?.factoryDivision ?? "",
   });
   const a = useAction(saveUserAction, { success: user ? "اتحفظ" : "اتضاف المستخدم — هيغيّر الباسورد أول ما يدخل", onSuccess: () => { setOpen(false); setF((x) => ({ ...x, password: "" })); } });
   const branchRole = f.role === "SALES" || f.role === "BRANCH_MANAGER";
@@ -48,6 +58,15 @@ export function UserDialog({ locations, user, self }: { locations: { id: string;
             <Select id="ul" value={f.locationId} onChange={(e) => set("locationId", e.target.value)}>
               <option value="">{branchRole ? "اختار الفرع" : "من غير مكان"}</option>
               {opts.map((l) => <option key={l.id} value={l.id}>{l.nameAr}</option>)}
+            </Select>
+          </Field>
+        ) : null}
+        {f.role === "FACTORY_MANAGER" ? (
+          <Field label="قسم المصنع" htmlFor="ud" hint="مدير القسم بيشوف طلبات قسمه بس. اختار «الاتنين» لمدير مصنع عام.">
+            <Select id="ud" value={f.factoryDivision} onChange={(e) => set("factoryDivision", e.target.value)}>
+              <option value="">لسه ما اتحددش</option>
+              {divisions.map((d) => <option key={d.id} value={d.id}>{d.nameAr}</option>)}
+              <option value="BOTH">الاتنين (مدير مصنع عام)</option>
             </Select>
           </Field>
         ) : null}

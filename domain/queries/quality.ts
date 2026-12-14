@@ -50,6 +50,11 @@ function findRejections(where: NonNullable<Parameters<typeof prisma.productionRe
   return prisma.productionRejection.findMany({ where, include, orderBy: { createdAt: "desc" }, take });
 }
 
+/** Follow-up 03: a division manager sees only his division's rejections. */
+function divisionScope(actor: Actor) {
+  return actor.role === "FACTORY_MANAGER" && actor.factoryDivisionId ? { requestLine: { request: { divisionId: actor.factoryDivisionId } } } : {};
+}
+
 /** B3: rejections of one production request. The caller has already checked the request is visible. */
 export async function rejectionsForRequest(requestId: string) {
   return toRows(await findRejections({ requestLine: { requestId } }));
@@ -71,7 +76,7 @@ export function monthStart(now = new Date(), tz = "Africa/Cairo") {
 export async function qualitySummary(actor: Actor, now = new Date()) {
   if (!can(actor, "quality.view")) throw new ForbiddenError();
   const from = monthStart(now);
-  const rows = await findRejections({ createdAt: { gte: from } }, 5000);
+  const rows = await findRejections({ createdAt: { gte: from }, ...divisionScope(actor) }, 5000);
   const byReason = new Map<RejectionReason, number>();
   const byModel = new Map<string, { modelId: string; model: string; qty: number }>();
   for (const r of rows) {
@@ -96,9 +101,12 @@ export async function listRejections(actor: Actor, opts: { reason?: RejectionRea
   if (!can(actor, "quality.view")) throw new ForbiddenError();
   return toRows(
     await findRejections({
-      ...(opts.reason ? { reason: opts.reason } : {}),
-      ...(opts.modelId ? { requestLine: { request: { variant: { modelId: opts.modelId } } } } : {}),
-      ...(opts.month !== false ? { createdAt: { gte: monthStart() } } : {}),
+      AND: [
+        divisionScope(actor),
+        opts.reason ? { reason: opts.reason } : {},
+        opts.modelId ? { requestLine: { request: { variant: { modelId: opts.modelId } } } } : {},
+        opts.month !== false ? { createdAt: { gte: monthStart() } } : {},
+      ],
     }),
   );
 }

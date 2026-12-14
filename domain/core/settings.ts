@@ -12,6 +12,10 @@ export const SETTING_KEYS = [
   "countApprovalThreshold",
   "pdfMaxMb",
   "digits",
+  "promisedDateRequired",
+  "productionBufferDays",
+  "coordinationGapDays",
+  "partialDeliveryException",
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 

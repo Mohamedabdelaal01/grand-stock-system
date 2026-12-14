@@ -77,8 +77,8 @@ describe("D1 no-delete triggers", () => {
 
   it("CHECK: a CONTRACT production request needs a contract and a PDF", async () => {
     await expect(
-      prisma.$executeRawUnsafe(`INSERT INTO production_requests (id, code, branch_id, requested_by, purpose, variant_id, destination_location_id, client_request_id, updated_at)
-        SELECT gen_random_uuid(), 'X', l.id, gen_random_uuid(), 'CONTRACT', v.id, l.id, gen_random_uuid(), now() FROM locations l, variants v LIMIT 1`),
+      prisma.$executeRawUnsafe(`INSERT INTO production_requests (id, code, branch_id, requested_by, purpose, variant_id, destination_location_id, client_request_id, updated_at, division_id)
+        SELECT gen_random_uuid(), 'X', l.id, gen_random_uuid(), 'CONTRACT', v.id, l.id, gen_random_uuid(), now(), d.id FROM locations l, variants v, factory_divisions d LIMIT 1`),
     ).rejects.toThrow(/prq_contract_requires_pdf_chk/);
   });
 });

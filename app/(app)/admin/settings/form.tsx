@@ -16,10 +16,14 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
     displayUnitsReservable: initial.displayUnitsReservable as boolean,
     contractNumberScope: initial.contractNumberScope as "branch" | "company",
     digits: initial.digits as "latin" | "arabic-indic",
+    promisedDateRequired: initial.promisedDateRequired as boolean,
+    productionBufferDays: String(initial.productionBufferDays),
+    coordinationGapDays: String(initial.coordinationGapDays),
+    partialDeliveryException: initial.partialDeliveryException as boolean,
   });
   const a = useAction(saveSettingsAction, { success: "الإعدادات اتحفظت" });
   const set = <K extends keyof typeof s>(k: K, v: (typeof s)[K]) => setS((x) => ({ ...x, [k]: v }));
-  const num = (k: "approvalHoldHours" | "reservationAgingDays" | "countApprovalThreshold" | "pdfMaxMb", label: string, hint: string) => (
+  const num = (k: "approvalHoldHours" | "reservationAgingDays" | "countApprovalThreshold" | "pdfMaxMb" | "productionBufferDays" | "coordinationGapDays", label: string, hint: string) => (
     <Field label={label} htmlFor={k} hint={hint} error={a.fieldErrors[k]}>
       <Input id={k} value={s[k]} disabled={readOnly} onChange={(e) => set(k, e.target.value)} dir="ltr" inputMode="numeric" className="w-28 text-center num" />
     </Field>
@@ -29,7 +33,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       className="max-w-xl rounded-[10px] border border-sand bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb) });
+        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays) });
       }}
     >
       {num("approvalHoldHours", "مهلة مسك القطع لحد موافقة مدير الفرع (بالساعات)", "لو المدير ما وافقش في المهلة دي القطع بترجع متاحة")}
@@ -46,6 +50,17 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
           <option value="company">مينفعش يتكرر في الشركة كلها</option>
         </Select>
       </Field>
+      <h2 className="mb-3 mt-2 text-[17px] font-bold">المصنع والتسليم</h2>
+      <label className="mb-4 flex min-h-12 items-center gap-2">
+        <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.promisedDateRequired} onChange={(e) => set("promisedDateRequired", e.target.checked)} />
+        ميعاد التسليم المتفق عليه مع العميل إجباري في العقد الجديد
+      </label>
+      {num("productionBufferDays", "\"مطلوب قبل\" في طلب التصنيع = ميعاد العميل ناقص (يوم)", "مدة للمخزن بين ما القطع تيجي من المصنع وتسليم العميل")}
+      {num("coordinationGapDays", "فرق المواعيد بين قسمين المصنع (يوم)", "لو الفرق بين الميعادين المتوقعين أكتر من كده بيظهر تنبيه للقسمين")}
+      <label className="mb-4 flex min-h-12 items-center gap-2">
+        <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.partialDeliveryException} onChange={(e) => set("partialDeliveryException", e.target.checked)} />
+        مدير الفرع يقدر يوافق على تسليم جزئي مرة واحدة بسبب مكتوب (استثناء)
+      </label>
       {!readOnly ? <Button type="submit" variant="primary" disabled={a.pending}>{a.pending ? "بيتحفظ..." : "احفظ"}</Button> : <p className="text-ink-2">التعديل للأدمن بس.</p>}
     </form>
   );

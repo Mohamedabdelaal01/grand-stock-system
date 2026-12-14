@@ -37,6 +37,8 @@ export interface SessionUser {
   role: Actor["role"];
   locationId: string | null;
   locationName: string | null;
+  factoryDivisionId: string | null;
+  factoryDivisionName: string | null;
   mustChangePassword: boolean;
   username: string;
   phone: string;
@@ -49,7 +51,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (!token) return null;
   const s = await prisma.session.findUnique({
     where: { tokenHash: tokenHash(token) },
-    include: { user: { include: { location: true } } },
+    include: { user: { include: { location: true, factoryDivision: true } } },
   });
   if (!s || s.expiresAt.getTime() < Date.now() || !s.user.isActive) return null;
   if (s.expiresAt.getTime() - Date.now() < (SESSION_DAYS - 1) * DAY) {
@@ -62,6 +64,8 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     role: u.role,
     locationId: u.locationId,
     locationName: u.location?.nameAr ?? null,
+    factoryDivisionId: u.factoryDivisionId,
+    factoryDivisionName: u.factoryDivision?.nameAr ?? null,
     mustChangePassword: u.mustChangePassword,
     username: u.username,
     phone: u.phone,
@@ -71,7 +75,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
 export async function getActor(): Promise<Actor | null> {
   const u = await getSessionUser();
   if (!u) return null;
-  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, ip: await clientIp() };
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId, ip: await clientIp() };
 }
 
 /** For pages: redirect to login (or to the forced password change). */
@@ -84,5 +88,5 @@ export async function requireUser(next?: string): Promise<SessionUser> {
 
 export async function requireActor(): Promise<Actor> {
   const u = await requireUser();
-  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, ip: await clientIp() };
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId, ip: await clientIp() };
 }

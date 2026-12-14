@@ -7,7 +7,7 @@ import { codes } from "@/domain/core/codes";
 import { DomainError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { branchManagers, divisionsOfUnits, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
 import { locationName } from "@/domain/notifications/facts";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { getSettings } from "@/domain/core/settings";
@@ -189,7 +189,8 @@ export async function recordReturn(actor: Actor, raw: RecordReturnInput) {
     const defects = items.filter((i) => i.reason === "MANUFACTURING_DEFECT");
     if (defects.length) {
       // The factory never sees the customer or the contract (C7).
-      await notifyUsers(tx, await factoryManagers(tx), {
+      const defectUnits = resolved.filter((r) => r.item.reason === "MANUFACTURING_DEFECT").map((r) => r.unit.id);
+      await notifyUsers(tx, await factoryManagers(tx, await divisionsOfUnits(tx, defectUnits)), {
         type: "return.defect",
         titleAr: `مرتجع عيب تصنيع: ${defects.map((d) => d.label).join("، ")}`,
         bodyAr: `${ret.code} — ${RETURN_REASON_AR.MANUFACTURING_DEFECT}`,

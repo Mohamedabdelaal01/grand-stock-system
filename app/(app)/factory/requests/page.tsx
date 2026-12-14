@@ -3,6 +3,8 @@ import { ForbiddenError } from "@/domain/core/errors";
 import { listProduction } from "@/domain/queries/production";
 import { EmptyState, PageHeader } from "@/components/domain/page";
 import { ProductionRow } from "@/components/domain/production-row";
+import { DivisionFilter } from "@/components/domain/division-filter";
+import { factoryView } from "@/domain/factory/scope";
 
 export const metadata = { title: "الطلبات" };
 
@@ -12,13 +14,15 @@ const COLUMNS = [
   { status: "READY", title: "جاهز للاستلام" },
 ] as const;
 
-export default async function FactoryRequestsPage() {
+export default async function FactoryRequestsPage({ searchParams }: { searchParams: Promise<{ div?: string }> }) {
   const actor = await requireActor();
   if (!["FACTORY_MANAGER", "CEO", "ADMIN", "WAREHOUSE_MANAGER"].includes(actor.role)) throw new ForbiddenError();
-  const rows = await listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"] });
+  const v = await factoryView(actor, (await searchParams).div);
+  const rows = await listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined });
   return (
     <>
-      <PageHeader title="الطلبات" subtitle="العاجل الأول، وبعده الأقدم" />
+      <PageHeader title={v.locked && v.divisionName ? `الطلبات — ${v.divisionName}` : "الطلبات"} subtitle="العاجل الأول، وبعده الأقدم" />
+      {!v.locked ? <DivisionFilter base="/factory/requests" current={v.code} divisions={v.options} /> : null}
       {rows.length === 0 ? (
         <EmptyState title="مفيش طلبات مفتوحة" />
       ) : (

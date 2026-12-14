@@ -18,7 +18,7 @@ export function scopeReturns(actor: Actor): Prisma.CustomerReturnWhereInput {
     case "BRANCH_MANAGER":
       return { branchId: actor.locationId ?? NONE };
     case "FACTORY_MANAGER":
-      return { items: { some: { reason: "MANUFACTURING_DEFECT" } } };
+      return { items: { some: factoryItemScope(actor) } };
     case "WAREHOUSE_MANAGER":
     case "CEO":
     case "ADMIN":
@@ -28,13 +28,21 @@ export function scopeReturns(actor: Actor): Prisma.CustomerReturnWhereInput {
   }
 }
 
+/** The return items a factory manager may see: manufacturing defects of his division (follow-up 03). */
+export function factoryItemScope(actor: Actor): Prisma.CustomerReturnItemWhereInput {
+  return {
+    reason: "MANUFACTURING_DEFECT",
+    ...(actor.factoryDivisionId ? { unit: { pieceSku: { variant: { model: { category: { divisionId: actor.factoryDivisionId } } } } } } : {}),
+  };
+}
+
 const include = {
   contract: true,
   branch: true,
   receivedLocation: true,
   recorder: true,
   items: {
-    include: { unit: { include: { pieceSku: { include: { pieceType: true, variant: { include: { model: true, finish: true } } } } } } },
+    include: { unit: { include: { pieceSku: { include: { pieceType: true, variant: { include: { model: { include: { category: true } }, finish: true } } } } } } },
     orderBy: { createdAt: "asc" },
   },
 } satisfies Prisma.CustomerReturnInclude;
@@ -74,7 +82,11 @@ async function shape(actor: Actor, rows: Row[]) {
           status: r.contract.status,
         },
     items: r.items
-      .filter((i) => !isFactory || i.reason === "MANUFACTURING_DEFECT")
+      .filter(
+        (i) =>
+          !isFactory ||
+          (i.reason === "MANUFACTURING_DEFECT" && (!actor.factoryDivisionId || i.unit.pieceSku.variant.model.category.divisionId === actor.factoryDivisionId)),
+      )
       .map((i) => ({
         id: i.id,
         unitId: i.unitId,

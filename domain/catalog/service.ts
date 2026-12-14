@@ -2,10 +2,22 @@ import { z } from "zod";
 import { withTx, type Tx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
-import { DomainError, NotFoundError } from "@/domain/core/errors";
+import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { assertCan } from "@/lib/permissions";
 import { uuidSchema } from "@/domain/core/validation";
+import { divisionCodeForCategory } from "@/domain/factory/divisions";
+
+/** Follow-up 03: a division manager edits only his division's categories, models and variants. */
+async function assertCategoryDivision(tx: Tx, actor: Actor, categoryId: string) {
+  if (actor.role !== "FACTORY_MANAGER" || !actor.factoryDivisionId) return;
+  const c = await tx.category.findUnique({ where: { id: categoryId }, select: { divisionId: true } });
+  if (c && c.divisionId !== actor.factoryDivisionId) throw new ForbiddenError("الفئة دي تبع القسم التاني في المصنع");
+}
+async function assertModelDivision(tx: Tx, actor: Actor, modelId: string) {
+  const m = await tx.productModel.findUnique({ where: { id: modelId }, select: { categoryId: true } });
+  if (m) await assertCategoryDivision(tx, actor, m.categoryId);
+}
 
 const nameSchema = z.string().trim().min(1, { message: "اكتب الاسم" }).max(80);
 const codeSchema = z
@@ -24,20 +36,38 @@ function uniqueGuard(e: unknown, msg: string): never {
   throw e;
 }
 
-export const categorySchema = z.object({ id: uuidSchema.nullish(), nameAr: nameSchema, sort: z.coerce.number().int().default(0), isActive: z.boolean().default(true) });
+export const categorySchema = z.object({
+  id: uuidSchema.nullish(),
+  nameAr: nameSchema,
+  sort: z.coerce.number().int().default(0),
+  isActive: z.boolean().default(true),
+  /** ADMIN only (follow-up 03): which factory division makes this category; affects new requests only. */
+  divisionId: uuidSchema.nullish(),
+});
 export async function saveCategory(actor: Actor, raw: z.input<typeof categorySchema>) {
   assertCan(actor, "catalog.edit");
   const input = categorySchema.parse(raw);
   return withTx(async (tx) => {
     try {
+      if (input.divisionId) {
+        if (actor.role !== "ADMIN") throw new ForbiddenError("تغيير قسم المصنع للأدمن بس");
+        const div = await tx.factoryDivision.findUnique({ where: { id: input.divisionId } });
+        if (!div || !div.isActive) throw new DomainError("القسم ده مش موجود");
+      }
       if (input.id) {
         const before = await tx.category.findUnique({ where: { id: input.id } });
         if (!before) throw new NotFoundError();
-        const c = await tx.category.update({ where: { id: input.id }, data: { nameAr: input.nameAr, sort: input.sort, isActive: input.isActive } });
-        await done(tx, actor, "category.update", "category", c.id, before, c);
+        await assertCategoryDivision(tx, actor, before.id);
+        const c = await tx.category.update({
+          where: { id: input.id },
+          data: { nameAr: input.nameAr, sort: input.sort, isActive: input.isActive, ...(input.divisionId ? { divisionId: input.divisionId } : {}) },
+        });
+        await done(tx, actor, before.divisionId !== c.divisionId ? "category.division" : "category.update", "category", c.id, before, c);
         return c;
       }
-      const c = await tx.category.create({ data: { nameAr: input.nameAr, sort: input.sort } });
+      const fallback = await tx.factoryDivision.findUnique({ where: { code: divisionCodeForCategory(input.nameAr) } });
+      const divisionId = input.divisionId ?? (actor.role === "FACTORY_MANAGER" ? actor.factoryDivisionId : null) ?? fallback?.id ?? null;
+      const c = await tx.category.create({ data: { nameAr: input.nameAr, sort: input.sort, divisionId } });
       await done(tx, actor, "category.create", "category", c.id, null, c);
       return c;
     } catch (e) {
@@ -104,9 +134,11 @@ export async function saveModel(actor: Actor, raw: z.input<typeof modelSchema>) 
   const input = modelSchema.parse(raw);
   return withTx(async (tx) => {
     try {
+      await assertCategoryDivision(tx, actor, input.categoryId);
       if (input.id) {
         const before = await tx.productModel.findUnique({ where: { id: input.id } });
         if (!before) throw new NotFoundError();
+        await assertCategoryDivision(tx, actor, before.categoryId);
         if (before.code !== input.code) throw new DomainError("كود الموديل مش بيتغير بعد ما يتسجل");
         const m = await tx.productModel.update({
           where: { id: input.id },
@@ -144,6 +176,7 @@ export async function createVariant(actor: Actor, raw: z.input<typeof variantSch
       tx.finish.findUnique({ where: { id: input.finishId } }),
     ]);
     if (!model || !finish) throw new NotFoundError();
+    await assertCategoryDivision(tx, actor, model.categoryId);
     const exists = await tx.variant.findUnique({ where: { modelId_finishId: { modelId: model.id, finishId: finish.id } } });
     if (exists) throw new DomainError("الموديل ده بالتشطيب ده موجود قبل كده");
     const sku = `${model.code}-${finish.code}`;
@@ -186,6 +219,7 @@ export async function setVariantPieces(actor: Actor, raw: { variantId: string; i
   const pieces = variantSchema.shape.pieces.parse(raw.pieces);
   return withTx(async (tx) => {
     const v = await tx.variant.findUnique({ where: { id: raw.variantId }, include: { pieces: true } });
+    if (v) await assertModelDivision(tx, actor, v.modelId);
     if (!v) throw new NotFoundError();
     await setPiecesInternal(tx, v.id, v.sku, pieces);
     if (raw.isActive !== undefined) await tx.variant.update({ where: { id: v.id }, data: { isActive: raw.isActive } });

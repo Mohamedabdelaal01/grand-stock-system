@@ -15,6 +15,7 @@ import { inboxCount } from "@/domain/queries/inbox";
 import { needsWhatsappPrompt, whatsappProblems } from "@/domain/queries/whatsapp";
 import { waConfig } from "@/domain/notifications/whatsapp/config";
 import { WhatsappPrompt } from "@/components/domain/whatsapp-prompt";
+import { prisma } from "@/lib/db";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -25,6 +26,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const domain = showBanner ? await domainStatus() : null;
   const wa = showBanner ? await whatsappProblems() : [];
   const askWhatsapp = await needsWhatsappPrompt(user.id);
+  // Follow-up 03: ADMIN must decide each factory manager's division (or "الاتنين").
+  const undecidedFactory =
+    user.role === "ADMIN" ? await prisma.user.count({ where: { role: "FACTORY_MANAGER", isActive: true, factoryDivisionSetAt: null } }) : 0;
   const badges: Record<string, number> = {};
   if (user.role === "BRANCH_MANAGER" && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
 
@@ -53,6 +57,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <p className="truncate text-[14px] opacity-80">
                   {ROLE_AR[user.role]}
                   {user.locationName ? ` — ${user.locationName}` : ""}
+                  {user.factoryDivisionName ? ` — ${user.factoryDivisionName}` : ""}
                 </p>
               </div>
               <BellLink dark />
@@ -100,6 +105,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
               <Link href={user.role === "ADMIN" ? "/admin/whatsapp" : "/dashboard"} className="underline-offset-4 hover:underline">
                 تنبيه واتساب: {wa.join(" — ")}
+              </Link>
+            </div>
+          ) : null}
+          {undecidedFactory ? (
+            <div role="status" className="no-print border-b border-held bg-held-tint px-4 py-2 text-[15px] font-medium text-held">
+              <Link href="/admin/users?role=FACTORY_MANAGER" className="underline-offset-4 hover:underline">
+                حدّد قسم كل مدير مصنع ({undecidedFactory}) — من المستخدمين
               </Link>
             </div>
           ) : null}

@@ -140,8 +140,10 @@ export function scopeProduction(actor: Actor): Prisma.ProductionRequestWhereInpu
       return { branchId: actor.locationId ?? "00000000-0000-0000-0000-000000000000" };
     case "SALES":
       return { contract: { salesUserId: actor.id } };
-    case "WAREHOUSE_MANAGER":
     case "FACTORY_MANAGER":
+      // Follow-up 03: a division manager sees only his division; division-less sees both.
+      return actor.factoryDivisionId ? { divisionId: actor.factoryDivisionId } : {};
+    case "WAREHOUSE_MANAGER":
     case "CEO":
     case "ADMIN":
       return {};

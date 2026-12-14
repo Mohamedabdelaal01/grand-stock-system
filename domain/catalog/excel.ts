@@ -8,6 +8,7 @@ import { normalizeDigits } from "@/domain/core/validation";
 import { assertCan } from "@/lib/permissions";
 import { buildWorkbook } from "@/domain/export/excel";
 import { addOpeningBalance } from "@/domain/stock/service";
+import { divisionCodeForCategory } from "@/domain/factory/divisions";
 
 const CATALOG_COLS = [
   { header: "كود الموديل", key: "modelCode" },
@@ -139,7 +140,11 @@ export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportR
       for (const p of parsed) {
         if (!catId.has(p.category)) {
           let c = await tx.category.findUnique({ where: { nameAr: p.category } });
-          if (!c) { c = await tx.category.create({ data: { nameAr: p.category } }); summary.categories++; }
+          if (!c) {
+            const div = await tx.factoryDivision.findUnique({ where: { code: divisionCodeForCategory(p.category) } });
+            c = await tx.category.create({ data: { nameAr: p.category, divisionId: div?.id ?? null } });
+            summary.categories++;
+          }
           catId.set(p.category, c.id);
         }
         if (!finId.has(p.finishCode)) {

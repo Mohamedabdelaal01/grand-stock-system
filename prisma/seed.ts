@@ -6,8 +6,9 @@ import "dotenv/config";
 import { prisma } from "../lib/db";
 import { company } from "../config/company";
 import { hashPassword } from "../lib/auth/password";
+import { seedDivisions } from "../domain/factory/divisions";
 
-export const CATEGORIES = ["غرف نوم", "غرف سفرة", "انتريهات", "ركنات", "غرف أطفال", "مكملات"];
+export const CATEGORIES = ["غرف نوم", "غرف سفرة", "انتريهات", "ركنات", "غرف أطفال وشبابي", "مكملات"];
 export const PIECE_TYPES = [
   "سرير", "دولاب", "تسريحة", "كومود", "شوفونيرة", "نيش", "بوفيه", "ترابيزة سفرة", "كرسي",
   "كنبة 3", "كنبة 2", "فوتيه", "ركنة", "ترابيزة وسط", "سرير أطفال", "مكتب", "دولاب أطفال",
@@ -30,6 +31,7 @@ export async function seedBase() {
     const c = await prisma.category.findUnique({ where: { nameAr } });
     if (!c) await prisma.category.create({ data: { nameAr, sort: i } });
   }
+  await seedDivisions(prisma);
   for (const nameAr of PIECE_TYPES) {
     const p = await prisma.pieceType.findUnique({ where: { nameAr } });
     if (!p) await prisma.pieceType.create({ data: { nameAr } });
