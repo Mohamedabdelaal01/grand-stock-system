@@ -63,7 +63,7 @@ export const factoryDivisions = [
  */
 export const customColorDivisions = ["UPH"] as const;
 /** The standard finish every website model is imported with. */
-export const standardFinish = { code: "STD", name: "قياسي" } as const;
+export const standardFinish = { code: "STD", name: "استاندر" } as const;
 
 /** Division for categories not listed above (for example مكملات). */
 export const unassignedCategoryDivision = "WOOD" as const;
