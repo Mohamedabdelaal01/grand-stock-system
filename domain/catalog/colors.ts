@@ -44,7 +44,7 @@ export function allowsCustomColor(category: { nameAr: string; division?: { code:
   return (customColorDivisions as readonly string[]).includes(code);
 }
 
-const PURPOSE_ACTION = { contract: "contract.create", stock: "units.add", production: "production.create" } as const;
+const PURPOSE_ACTION = { contract: "contract.create", stock: "units.opening", production: "production.create" } as const;
 
 const resolveSchema = z.object({
   modelId: uuidSchema,

@@ -21,6 +21,7 @@ const EXPECT: Partial<Record<(typeof ACTIONS)[number], Role[]>> = {
   "attachment.upload": ["BRANCH_MANAGER"],
   "catalog.edit": ["WAREHOUSE_MANAGER", "FACTORY_MANAGER", "ADMIN"],
   "units.add": ["WAREHOUSE_MANAGER", "ADMIN"],
+  "units.opening": ["WAREHOUSE_MANAGER", "BRANCH_MANAGER", "ADMIN"],
   "units.photos": ["WAREHOUSE_MANAGER", "BRANCH_MANAGER", "ADMIN"],
   // follow-up 01 (C7 table)
   "production.reject": ["WAREHOUSE_MANAGER"],

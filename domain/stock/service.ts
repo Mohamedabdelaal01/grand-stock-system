@@ -32,8 +32,9 @@ export const openingBalanceSchema = z.object({
 
 /** Opening balance / add units (WAREHOUSE_MANAGER, ADMIN). Labels are queued for printing. */
 export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openingBalanceSchema>) {
-  assertCan(actor, "units.add", "إضافة القطع لمدير المخزن");
+  assertCan(actor, "units.opening", "مش مسموحلك تضيف رصيد افتتاحي");
   const input = openingBalanceSchema.parse(raw);
+  if (actor.role === "BRANCH_MANAGER" && input.locationId !== actor.locationId) throw new ForbiddenError("تقدر تسجّل رصيد معرض فرعك بس");
   const total = input.rows.reduce((s, r) => s + r.qty, 0);
   if (total > 2000) throw new DomainError("أقصى حاجة 2000 قطعة في المرة");
   return idempotent(input.requestId, actor.id, "units.opening", async (tx) => {

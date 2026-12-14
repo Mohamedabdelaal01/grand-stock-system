@@ -25,13 +25,15 @@ type Row = {
   photoIds: string[];
 };
 const OTHER = "__other";
-const newRow = (): Row => ({ key: Date.now() + Math.random(), modelId: "", variantId: "", qty: {}, status: "IN_STOCK", color: [], photoIds: [] });
+const newRow = (status: St = "IN_STOCK"): Row => ({ key: Date.now() + Math.random(), modelId: "", variantId: "", qty: {}, status, color: [], photoIds: [] });
 
 const STATUS: Record<St, string> = { IN_STOCK: "سليمة في المخزن", ON_DISPLAY: "معروضة", DAMAGED: "تالفة" };
 
-export function OpeningBalanceForm({ tree, locations }: { tree: CatalogTree; locations: { id: string; nameAr: string }[] }) {
+export function OpeningBalanceForm({ tree, locations, canPrint, showroom = false }: { tree: CatalogTree; locations: { id: string; nameAr: string }[]; canPrint: boolean; showroom?: boolean }) {
+  /** A branch manager records his showroom: lines start as "معروضة". */
+  const first: St = showroom ? "ON_DISPLAY" : "IN_STOCK";
   const [loc, setLoc] = useState(locations[0]?.id ?? "");
-  const [rows, setRows] = useState<Row[]>([newRow()]);
+  const [rows, setRows] = useState<Row[]>([newRow(first)]);
   const [done, setDone] = useState<{ count: number; first?: string; last?: string; unitIds: string[] } | null>(null);
   // Colour variants made here ("لون مختلف"), merged into the catalog until the page reloads.
   const [extra, setExtra] = useState<CatalogTree["variants"]>([]);
@@ -42,7 +44,7 @@ export function OpeningBalanceForm({ tree, locations }: { tree: CatalogTree; loc
     success: (r) => `اتضاف ${r.count} قطعة`,
     onSuccess: (r) => {
       setDone(r);
-      setRows([newRow()]);
+      setRows([newRow(first)]);
     },
   });
   const n = (s: string | undefined) => Number(normalizeDigits(s || "0"));
@@ -72,9 +74,13 @@ export function OpeningBalanceForm({ tree, locations }: { tree: CatalogTree; loc
           <p className="font-bold">
             اتضاف {done.count} قطعة{done.first ? <> (من <bdi dir="ltr">{done.first}</bdi> لـ <bdi dir="ltr">{done.last}</bdi>)</> : null}.
           </p>
-          <Button asChild variant="primary" className="mt-2">
-            <a href={`/labels?units=${done.unitIds.join(",")}`} target="_blank" rel="noopener">اطبع الملصقات</a>
-          </Button>
+          {canPrint ? (
+            <Button asChild variant="primary" className="mt-2">
+              <a href={`/labels?units=${done.unitIds.join(",")}`} target="_blank" rel="noopener">اطبع الملصقات</a>
+            </Button>
+          ) : (
+            <p className="mt-1 text-[15px]">الملصقات بقت في طابور الطباعة عند مدير المخزن.</p>
+          )}
         </div>
       ) : null}
       <Field label="المكان" htmlFor="obl">
@@ -155,7 +161,7 @@ export function OpeningBalanceForm({ tree, locations }: { tree: CatalogTree; loc
         );
       })}
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={() => setRows((rs) => [...rs, newRow()])}>
+        <Button variant="secondary" onClick={() => setRows((rs) => [...rs, newRow(first)])}>
           <Plus className="size-4" aria-hidden /> سطر كمان
         </Button>
         <Button variant="primary" disabled={!loc || !total || invalid || a.pending} onClick={() => a.run({ locationId: loc, rows: payload })}>

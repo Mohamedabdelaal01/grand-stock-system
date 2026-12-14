@@ -60,6 +60,7 @@ export const MORE: Record<Role, NavItem[]> = {
   BRANCH_MANAGER: [
     { href: "/production/new", label: "طلب تصنيع جديد", icon: "file-plus" },
     { href: "/contracts/new", label: "عقد جديد", icon: "file-plus" },
+    { href: "/opening-balance", label: "رصيد المعرض", icon: "list" },
     { href: "/transfers", label: "التحويلات", icon: "truck" },
     { href: "/returns", label: "المرتجعات", icon: "history" },
     { href: "/reports", label: "التقارير", icon: "sheet" },

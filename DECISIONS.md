@@ -200,3 +200,8 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     or a branch manager for his own branch, at most 3 per unit. Any role that sees stock may open
     them (a unit carries no customer data). The stock card shows them per location, so sales know
     what each showroom displays and in which colour.
+68. **A branch manager records his own showroom** (owner, 2026-12-14: pieces already on display at
+    go-live): the opening balance opens for him as "رصيد المعرض", limited to his branch
+    (`units.opening`, checked in `addOpeningBalance`), lines start as "معروضة", with colours and
+    photos. He doesn't print labels: the units join the warehouse's label queue. Later display
+    pieces keep the normal flow (DISPLAY request → receipt → transfer → scan).

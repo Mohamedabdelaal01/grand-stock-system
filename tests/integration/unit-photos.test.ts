@@ -61,3 +61,19 @@ describe("photos of display pieces (another colour)", () => {
     expect((await photosOf(prisma, "stock_unit", [unitId!])).get(unitId!)).toHaveLength(3);
   });
 });
+
+describe("showroom opening balance by the branch manager", () => {
+  it("records pieces in his own branch only; sales can't", async () => {
+    const { skus } = await makeVariant([["سرير", 1]], "غرف نوم");
+    const bm = await makeUser("BRANCH_MANAGER", "NSR");
+    const nsr = await loc("NSR");
+    const alx = await loc("ALX");
+    const photo = await uploadPhoto(bm, "UNIT_PHOTO", { name: "a.jpg", bytes: JPEG });
+    const res = await addOpeningBalance(bm, { requestId: rid(), locationId: nsr.id, rows: [{ pieceSkuId: skus["سرير"]!.id, qty: 1, status: "ON_DISPLAY", photoIds: [photo.id] }] });
+    const unit = await prisma.stockUnit.findUniqueOrThrow({ where: { id: res.unitIds[0]! } });
+    expect(unit).toMatchObject({ locationId: nsr.id, status: "ON_DISPLAY", labelPrintedAt: null });
+    await expect(addOpeningBalance(bm, { requestId: rid(), locationId: alx.id, rows: [{ pieceSkuId: skus["سرير"]!.id, qty: 1, status: "ON_DISPLAY" }] })).rejects.toThrow(/فرعك/);
+    const sales = await makeUser("SALES", "NSR");
+    await expect(addOpeningBalance(sales, { requestId: rid(), locationId: nsr.id, rows: [{ pieceSkuId: skus["سرير"]!.id, qty: 1, status: "ON_DISPLAY" }] })).rejects.toThrow();
+  });
+});
