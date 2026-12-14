@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { go, login, scan, sql, uniq } from "./helpers";
+import { go, login, scan, sql, uniq, inDays, deliverWhole } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -28,6 +28,7 @@ async function contractWithPiece(page: Page, p: PieceRow, qty: number) {
   await page.locator("#cn").fill(uniq("L"));
   await page.locator("#cname").fill("عميل تجربة");
   await page.locator("#cphone").fill("01012345678");
+  await page.locator("#cpromised").fill(inDays(21));
   await page.getByRole("button", { name: "التالي: القطع" }).click();
   await page.locator("#cat").selectOption(p.category_id);
   await page.locator("#model").selectOption(p.model_id);
@@ -144,15 +145,7 @@ async function pieceInWarehouse(min: number) {
   return p!;
 }
 
-async function deliverAll(wh: Page, contractId: string) {
-  await go(wh, `/deliver/${contractId}`, "#manual-scan");
-  const mine = wh.locator("section").filter({ has: wh.locator("h2", { hasText: "قطع تسلّمها انت" }) });
-  const serials = await mine.locator("li bdi").allInnerTexts();
-  expect(serials.length).toBeGreaterThan(0);
-  for (const s of serials) await scan(wh, s.trim());
-  await expect(wh.getByText("العقد ده اتقفل")).toBeVisible({ timeout: 20_000 });
-  return serials.map((s) => s.trim());
-}
+const deliverAll = deliverWhole;
 
 test("(C) delivered piece comes back damaged with a photo → manager asks for a replacement → fills it from stock → warehouse delivers again", async ({ browser }) => {
   const p = await pieceInWarehouse(2);

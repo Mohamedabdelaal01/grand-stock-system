@@ -1,16 +1,16 @@
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import type { Actor } from "@/domain/core/actor";
-import { NotFoundError } from "@/domain/core/errors";
+import { ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { canSeeCustomerPhone, scopeProduction } from "@/lib/permissions";
 import { rejectionsForRequest } from "./quality";
 
 /** Open contracts of a branch with their current shortages, grouped by variant (prefill for W4). */
 export async function branchShortages(branchId: string) {
   const rows = await prisma.$queryRaw<
-    { contract_id: string; contract_number: string; customer_name: string; requirement_id: string; piece_sku_id: string; variant_id: string; piece_name: string; qty_short: number }[]
+    { contract_id: string; contract_number: string; customer_name: string; promised: string | null; requirement_id: string; piece_sku_id: string; variant_id: string; piece_name: string; qty_short: number }[]
   >`
-    SELECT c.id AS contract_id, c.contract_number, c.customer_name, v.requirement_id, v.piece_sku_id,
+    SELECT c.id AS contract_id, c.contract_number, c.customer_name, to_char(c.promised_delivery_date, 'YYYY-MM-DD') AS promised, v.requirement_id, v.piece_sku_id,
            ps.variant_id, pt.name_ar AS piece_name, v.qty_short
     FROM v_requirement_status v
     JOIN contracts c ON c.id = v.contract_id
@@ -18,9 +18,9 @@ export async function branchShortages(branchId: string) {
     JOIN piece_types pt ON pt.id = ps.piece_type_id
     WHERE c.branch_id = ${branchId}::uuid AND c.status = 'OPEN' AND v.qty_short > 0
     ORDER BY c.created_at, pt.name_ar`;
-  const map = new Map<string, { id: string; number: string; customer: string; variants: Record<string, { requirementId: string; pieceSkuId: string; pieceName: string; short: number }[]> }>();
+  const map = new Map<string, { id: string; number: string; customer: string; promised: string | null; variants: Record<string, { requirementId: string; pieceSkuId: string; pieceName: string; short: number }[]> }>();
   for (const r of rows) {
-    const c = map.get(r.contract_id) ?? { id: r.contract_id, number: r.contract_number, customer: r.customer_name, variants: {} };
+    const c = map.get(r.contract_id) ?? { id: r.contract_id, number: r.contract_number, customer: r.customer_name, promised: r.promised, variants: {} };
     (c.variants[r.variant_id] ??= []).push({ requirementId: r.requirement_id, pieceSkuId: r.piece_sku_id, pieceName: r.piece_name, short: r.qty_short });
     map.set(r.contract_id, c);
   }
@@ -28,6 +28,7 @@ export async function branchShortages(branchId: string) {
 }
 
 const include = {
+  division: true,
   branch: true,
   destination: true,
   contract: true,
@@ -36,7 +37,10 @@ const include = {
   lines: { include: { pieceSku: { include: { pieceType: true } } } },
 } satisfies Prisma.ProductionRequestInclude;
 
-export async function listProduction(actor: Actor, opts: { status?: string[]; take?: number; branchId?: string; modelId?: string } = {}) {
+export async function listProduction(
+  actor: Actor,
+  opts: { status?: string[]; take?: number; branchId?: string; modelId?: string; divisionId?: string; contractIds?: string[] } = {},
+) {
   const rows = await prisma.productionRequest.findMany({
     where: {
       AND: [
@@ -44,6 +48,8 @@ export async function listProduction(actor: Actor, opts: { status?: string[]; ta
         opts.status ? { status: { in: opts.status as never } } : {},
         opts.branchId ? { branchId: opts.branchId } : {},
         opts.modelId ? { variant: { modelId: opts.modelId } } : {},
+        opts.divisionId ? { divisionId: opts.divisionId } : {},
+        opts.contractIds ? { contractId: { in: opts.contractIds } } : {},
       ],
     },
     include,
@@ -63,7 +69,13 @@ export async function getProduction(actor: Actor, id: string) {
     where: { AND: [{ id }, scopeProduction(actor)] },
     include: { ...include, receipts: { include: { lines: true, warehouse: true }, orderBy: { createdAt: "asc" } }, transfers: true },
   });
-  if (!r) throw new NotFoundError("طلب التصنيع مش موجود أو مش من صلاحيتك");
+  if (!r) {
+    // Follow-up 03: the other division's request is a clear 403, not a missing page.
+    if (actor.role === "FACTORY_MANAGER" && (await prisma.productionRequest.count({ where: { id } }))) {
+      throw new ForbiddenError("الطلب ده تبع القسم التاني في المصنع");
+    }
+    throw new NotFoundError("طلب التصنيع مش موجود أو مش من صلاحيتك");
+  }
   const [requester, timeline, receivedMoves, rejections] = await Promise.all([
     prisma.user.findUnique({ where: { id: r.requestedBy } }),
     prisma.auditLog.findMany({ where: { entityType: "production_request", entityId: r.id }, orderBy: { id: "asc" } }),
@@ -85,18 +97,18 @@ export async function getProduction(actor: Actor, id: string) {
 }
 
 /** W6: factory demand = open requests, grouped by model+finish, with free warehouse stock for info. */
-export async function factoryDemand() {
+export async function factoryDemand(divisionId?: string | null) {
   const rows = await prisma.$queryRaw<
     { variant_id: string; piece_sku_id: string; qty_new: number; qty_in_progress: number; qty_ready_not_received: number; requests_count: number; oldest_request_at: Date; free_in_warehouses_now: number }[]
   >`SELECT * FROM v_factory_demand`;
   const variantIds = [...new Set(rows.map((r) => r.variant_id))];
   const variants = await prisma.variant.findMany({
-    where: { id: { in: variantIds } },
+    where: { id: { in: variantIds }, ...(divisionId ? { model: { category: { divisionId } } } : {}) },
     include: { model: { include: { category: true } }, finish: true, pieces: { include: { pieceType: true } } },
   });
   const reqCounts = await prisma.productionRequest.groupBy({
     by: ["variantId"],
-    where: { status: { in: ["NEW", "IN_PROGRESS", "READY"] } },
+    where: { status: { in: ["NEW", "IN_PROGRESS", "READY"] }, ...(divisionId ? { divisionId } : {}) },
     _count: { _all: true },
     _min: { createdAt: true },
   });

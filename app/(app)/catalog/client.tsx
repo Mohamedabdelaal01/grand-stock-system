@@ -32,8 +32,16 @@ function Trigger({ isNew, label }: { isNew: boolean; label: string }) {
   );
 }
 
-export function EditCategory({ category }: { category?: { id: string; nameAr: string; sort: number; isActive: boolean } }) {
+export function EditCategory({
+  category,
+  divisions,
+}: {
+  category?: { id: string; nameAr: string; sort: number; isActive: boolean; divisionId: string | null };
+  /** Only passed to ADMIN (follow-up 03): which factory division makes this category. */
+  divisions?: Opt[];
+}) {
   const [open, setOpen] = useState(false);
+  const [division, setDivision] = useState(category?.divisionId ?? "");
   const [name, setName] = useState(category?.nameAr ?? "");
   const [sort, setSort] = useState(String(category?.sort ?? 0));
   const [active, setActive] = useState(category?.isActive ?? true);
@@ -44,8 +52,16 @@ export function EditCategory({ category }: { category?: { id: string; nameAr: st
       <DialogContent title={category ? "تعديل فئة" : "فئة جديدة"}>
         <Field label="الاسم" htmlFor="cn" error={a.fieldErrors.nameAr}><Input id="cn" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="الترتيب" htmlFor="cs"><Input id="cs" value={sort} onChange={(e) => setSort(e.target.value)} dir="ltr" inputMode="numeric" className="w-24 text-center" /></Field>
+        {divisions ? (
+          <Field label="قسم المصنع" htmlFor="cd" hint="الطلبات الجديدة بس هي اللي بتروح للقسم الجديد؛ الطلبات المفتوحة بتفضل مع قسمها.">
+            <Select id="cd" value={division} onChange={(e) => setDivision(e.target.value)}>
+              <option value="">{category ? "زي ما هو" : "حسب الإعدادات"}</option>
+              {divisions.map((d) => <option key={d.id} value={d.id}>{d.nameAr}</option>)}
+            </Select>
+          </Field>
+        ) : null}
         {category ? <ActiveToggle value={active} onChange={setActive} /> : null}
-        <Button variant="primary" disabled={a.pending} onClick={() => a.run({ id: category?.id, nameAr: name, sort: Number(sort) || 0, isActive: active })}>احفظ</Button>
+        <Button variant="primary" disabled={a.pending} onClick={() => a.run({ id: category?.id, nameAr: name, sort: Number(sort) || 0, isActive: active, divisionId: division || null })}>احفظ</Button>
       </DialogContent>
     </Dialog>
   );

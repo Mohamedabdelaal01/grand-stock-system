@@ -13,7 +13,7 @@ export default async function WarehousePage() {
   const actor = await requireActor();
   if (actor.role !== "WAREHOUSE_MANAGER") redirect("/");
   const f = await warehouseFeed();
-  const nothing = !f.ready.length && !f.dispatched.length && !f.drafts.length && !f.toApprove.length && !f.labels && !f.deliverUnits;
+  const nothing = !f.ready.length && !f.dispatched.length && !f.drafts.length && !f.toApprove.length && !f.labels && !f.readyContracts && !f.waiting.length;
   return (
     <>
       <PageHeader
@@ -23,12 +23,33 @@ export default async function WarehousePage() {
       />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="جاهز في المصنع" value={formatNumber(f.ready.length)} href="#ready" />
-        <Stat label="قطع جاهزة للتسليم" value={formatNumber(f.deliverUnits)} href="/deliver" />
+        <Stat label="عقود جاهزة للتسليم" value={formatNumber(f.readyContracts)} href="/deliver" />
         <Stat label="ملصقات مستنية طباعة" value={formatNumber(f.labels)} href="/labels" />
         <Stat label="قطع تالفة في المخزن" value={formatNumber(f.damaged)} href="/units?status=DAMAGED" />
       </div>
 
       {nothing ? <EmptyState title="مفيش حاجة مستنياك دلوقتي" hint="أول ما المصنع يخلّص طلب أو تحويل يوصل هيظهر هنا." /> : null}
+
+      {f.waiting.length ? (
+        <Section title={`عقود مستنية اكتمال (${f.waiting.length})`}>
+          <p className="mb-2 text-[15px] text-ink-2">القطع دي متسكّنة ومستنية باقي العقد — العميل بيستلم العقد كامل مرة واحدة.</p>
+          <ul id="waiting" className="space-y-2">
+            {f.waiting.map((w) => (
+              <li key={w.id}>
+                <Link href={`/contracts/${w.id}`} className="block rounded-[10px] border border-sand bg-surface px-3 py-3 hover:border-ink-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold">عقد <Code>{w.contractNumber}</Code> — {w.branch}</span>
+                    <span className="num text-ink-2">جاهز {w.reserved} من {w.owed}</span>
+                  </div>
+                  <ul className="mt-1 text-[15px] text-ink-2">
+                    {w.waits.map((x) => <li key={x}>{x}</li>)}
+                  </ul>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       {f.ready.length ? (
         <Section title="جاهز للاستلام من المصنع">

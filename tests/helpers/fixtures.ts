@@ -20,10 +20,18 @@ export async function loc(code: string) {
   return l;
 }
 
-export async function makeUser(role: Role, locationCode?: string): Promise<Actor> {
+export async function division(code: "UPH" | "WOOD") {
+  return prisma.factoryDivision.findUniqueOrThrow({ where: { code } });
+}
+
+/** `divisionCode` only for FACTORY_MANAGER (follow-up 03); without it the manager covers both divisions. */
+export async function makeUser(role: Role, locationCode?: string, divisionCode?: "UPH" | "WOOD"): Promise<Actor> {
   const location = locationCode ? await loc(locationCode) : null;
+  const div = divisionCode ? await division(divisionCode) : null;
   const u = await prisma.user.create({
     data: {
+      factoryDivisionId: div?.id ?? null,
+      factoryDivisionSetAt: div ? new Date() : null,
       nameAr: `${role} ${uniq()}`,
       phone: randomPhone(),
       username: `u${uniq().toLowerCase()}`,
@@ -33,12 +41,12 @@ export async function makeUser(role: Role, locationCode?: string): Promise<Actor
       mustChangePassword: false,
     },
   });
-  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr };
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId };
 }
 
 /** A fresh model+finish with a set bill of pieces: e.g. [["سرير",1],["كومود",2]]. */
-export async function makeVariant(pieces: [string, number][] = [["سرير", 1], ["دولاب", 1], ["كومود", 2]]) {
-  const cat = await prisma.category.findFirstOrThrow({ where: { nameAr: "غرف نوم" } });
+export async function makeVariant(pieces: [string, number][] = [["سرير", 1], ["دولاب", 1], ["كومود", 2]], category = "غرف نوم") {
+  const cat = await prisma.category.findFirstOrThrow({ where: { nameAr: category } });
   const code = `M${uniq()}`;
   const model = await prisma.productModel.create({ data: { code, nameAr: `موديل ${code}`, categoryId: cat.id } });
   const fcode = `F${uniq()}`;
@@ -97,4 +105,29 @@ export async function makePdf(uploadedBy: string) {
       uploadedBy,
     },
   });
+}
+
+/** A Cairo calendar day `n` days from today, as YYYY-MM-DD (promised delivery dates in tests). */
+export function inDays(n: number) {
+  const d = new Date(Date.now() + n * 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(d);
+}
+
+/** Run `fn` with an app_settings override, then put the config default back (rows can't be deleted). */
+export async function withSetting<T>(key: string, value: unknown, fn: () => Promise<T>): Promise<T> {
+  const { settings } = await import("@/config/company");
+  await prisma.appSetting.upsert({ where: { key }, create: { key, value: value as never }, update: { value: value as never } });
+  try {
+    return await fn();
+  } finally {
+    const def = (settings as Record<string, unknown>)[key];
+    await prisma.appSetting.upsert({ where: { key }, create: { key, value: def as never }, update: { value: def as never } });
+  }
+}
+
+/** Follow-up 03 D3: deliver everything the actor may deliver on the contract, in one step. */
+export async function deliverAll(actor: Actor, contractId: string) {
+  const { deliveryPlan, deliverContract } = await import("@/domain/contracts/delivery");
+  const plan = await deliveryPlan(prisma, actor, contractId);
+  return deliverContract(actor, { requestId: rid(), contractId, unitIds: plan.units.map((u) => u.unitId) });
 }

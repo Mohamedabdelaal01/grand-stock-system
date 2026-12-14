@@ -5,16 +5,20 @@ import { codes } from "@/domain/core/codes";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
 import { cairoTime, firstName, locationName } from "@/domain/notifications/facts";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
+import { evaluateCoordination } from "@/domain/factory/coordination";
 import { getSettings } from "@/domain/core/settings";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import { freeCounts, pickFreeUnits, releaseAllocation, type ReleasedUnit } from "@/domain/reservations/allocate";
 import { afterRelease } from "@/domain/production/offers";
 import { onContractCancelled } from "@/domain/production/service";
-import { contractRequestSchema, type ContractRequestInput } from "./schema";
+import { contractRequestSchema, daySchema, type ContractRequestInput } from "./schema";
+import { cairoToday, dayDate, dayLabel, isoOf } from "./dates";
+import { reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
+import { z } from "zod";
 import { expandLine } from "./requirements";
 
 export interface PreviewPiece {
@@ -170,6 +174,15 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         ? { contractNumber: input.contractNumber }
         : { contractNumber: input.contractNumber, branchId };
     const existing = await tx.contract.findFirst({ where: dupWhere });
+    // Follow-up 03 B: a new contract carries the delivery date agreed with the customer.
+    if (!existing) {
+      if (settings.promisedDateRequired && !input.promisedDeliveryDate) {
+        throw new DomainError("اكتب ميعاد التسليم المتفق عليه مع العميل", "PROMISED_DATE_REQUIRED");
+      }
+      if (input.promisedDeliveryDate && input.promisedDeliveryDate < cairoToday()) {
+        throw new DomainError("ميعاد التسليم لازم يكون النهارده أو بعد كده", "PROMISED_DATE_PAST");
+      }
+    }
     let contractId: string;
     let addedToExisting = false;
     if (existing) {
@@ -194,6 +207,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
           customerName: input.customerName,
           customerPhone: input.customerPhone,
           notes: input.notes ?? null,
+          promisedDeliveryDate: input.promisedDeliveryDate ? dayDate(input.promisedDeliveryDate) : null,
           clientRequestId: input.requestId,
         },
       });
@@ -626,5 +640,51 @@ export async function cancelContract(actor: Actor, input: { requestId: string; c
     await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
     await emit(tx, { type: "stock" });
     return { released: released.length, ...prodChanges };
+  });
+}
+
+export const promisedDateSchema = z.object({
+  requestId: requestIdSchema,
+  contractId: uuidSchema,
+  date: daySchema.pipe(z.string({ message: "اختار الميعاد الجديد" })),
+  reason: reasonSchema,
+});
+
+/**
+ * Follow-up 03 B: only the contract's branch manager moves the customer's date, with a reason.
+ * Sales and the managers of the divisions that still owe pieces on the contract are told.
+ */
+export async function updatePromisedDate(actor: Actor, raw: z.input<typeof promisedDateSchema>) {
+  if (actor.role !== "BRANCH_MANAGER") throw new ForbiddenError("تغيير ميعاد التسليم لمدير الفرع بس");
+  const input = promisedDateSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "contract.promised_date", async (tx) => {
+    await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${input.contractId}::uuid FOR UPDATE`;
+    const c = await tx.contract.findUnique({ where: { id: input.contractId } });
+    if (!c) throw new NotFoundError("العقد مش موجود");
+    assertOwnBranch(actor, c.branchId, "العقد ده مش في فرعك");
+    if (c.status !== "OPEN") throw new DomainError("العقد ده مقفول");
+    if (input.date < cairoToday()) throw new DomainError("الميعاد الجديد لازم يكون النهارده أو بعد كده", "PROMISED_DATE_PAST");
+    const before = c.promisedDeliveryDate ? isoOf(c.promisedDeliveryDate) : null;
+    if (before === input.date) throw new DomainError("ده نفس الميعاد الحالي");
+    await tx.contract.update({ where: { id: c.id }, data: { promisedDeliveryDate: dayDate(input.date) } });
+    await audit(tx, actor, "contract.promised_date", "contract", c.id, { promisedDeliveryDate: before }, { promisedDeliveryDate: input.date, reason: input.reason });
+    const open = await tx.productionRequest.findMany({
+      where: { contractId: c.id, status: { in: ["NEW", "IN_PROGRESS", "READY"] } },
+      select: { divisionId: true },
+    });
+    const title = `ميعاد تسليم عقد ${c.contractNumber} بقى ${dayLabel(input.date)}`;
+    const body = `${before ? `كان ${dayLabel(before)} — ` : ""}${input.reason}`;
+    await notifyUsers(tx, [c.salesUserId], { type: "contract.promised_date", titleAr: title, bodyAr: body, link: `/contracts/${c.id}` });
+    if (open.length) {
+      await notifyUsers(tx, await factoryManagers(tx, open.map((o) => o.divisionId)), {
+        type: "contract.promised_date",
+        titleAr: title,
+        bodyAr: body,
+        link: "/factory/shared",
+      });
+    }
+    await evaluateCoordination(tx, c.id);
+    await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
+    return { ok: true, date: input.date };
   });
 }

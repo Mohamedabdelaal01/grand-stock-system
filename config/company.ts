@@ -35,9 +35,30 @@ export const settings = {
   pdfMaxMb: 15,
   digits: "latin" as "latin" | "arabic-indic",
   timezone: "Africa/Cairo",
+  /** Follow-up 03: sales must enter the delivery date agreed with the customer. */
+  promisedDateRequired: true,
+  /** Production "مطلوب قبل" defaults to the promised date minus this many days. */
+  productionBufferDays: 3,
+  /** Flag a shared contract when its divisions' expected dates differ by more than this. */
+  coordinationGapDays: 3,
+  /** true = the branch manager may approve one partial delivery (with a reason, 48 h). */
+  partialDeliveryException: false,
 } as const;
 
 export type Settings = typeof settings;
+
+/**
+ * Follow-up 03, Section 0: the factory has two divisions, each with its own manager. A production
+ * request goes to the division of its model's category. Category names are the real names in the
+ * database (see DECISIONS.md for the mapping).
+ */
+export const factoryDivisions = [
+  { code: "UPH", name: "قسم الانتريهات والركنات", shortName: "الانتريهات والركنات", categories: ["انتريهات", "ركنات"] },
+  { code: "WOOD", name: "قسم غرف النوم والسفرة والشبابي", shortName: "النوم والسفرة والشبابي", categories: ["غرف نوم", "غرف سفرة", "غرف أطفال وشبابي"] },
+] as const;
+
+/** Division for categories not listed above (for example مكملات). */
+export const unassignedCategoryDivision = "WOOD" as const;
 
 /**
  * Follow-up 02, Section 0. Defaults; the matching environment variables override them

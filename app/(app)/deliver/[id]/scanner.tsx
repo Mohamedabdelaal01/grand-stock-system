@@ -1,24 +1,67 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Check } from "lucide-react";
 import { Scanner, type ScanOutcome } from "@/components/domain/scanner";
-import { deliverScanAction } from "@/app/actions/contracts";
+import { Button } from "@/components/ui/button";
+import { Code } from "@/components/domain/page";
+import { useAction } from "@/hooks/use-action";
+import { checkDeliveryScanAction, deliverContractAction } from "@/app/actions/contracts";
+import { cn } from "@/lib/utils";
 
-export function DeliverScanner({ contractId }: { contractId: string }) {
+interface PlanUnit {
+  unitId: string;
+  serial: string;
+  piece: string;
+}
+
+/**
+ * Follow-up 03 D3: scan every remaining unit (each scan is only checked), then one "سلّم"
+ * delivers them all. The server refuses an incomplete list too.
+ */
+export function DeliverScanner({ contractId, units, partial }: { contractId: string; units: PlanUnit[]; partial: boolean }) {
   const router = useRouter();
+  const [scanned, setScanned] = useState<string[]>([]);
+  const seen = useRef(new Set<string>());
+  const deliver = useAction(deliverContractAction, {
+    success: (r) => (r.contractDelivered ? "العقد اتسلّم بالكامل" : `اتسلّم ${r.units} قطعة`),
+    onSuccess: () => router.refresh(),
+  });
   const onScan = useCallback(
     async (scan: string): Promise<ScanOutcome> => {
-      const r = await deliverScanAction({ requestId: crypto.randomUUID(), contractId, scan });
+      const r = await checkDeliveryScanAction({ requestId: crypto.randomUUID(), contractId, scan });
       if (!r.ok) return { ok: false, message: r.error };
-      router.refresh();
-      return {
-        ok: true,
-        message: r.data.contractDelivered ? `اتسلّم ${r.data.serial} — العقد اتسلّم بالكامل` : `اتسلّم ${r.data.serial}`,
-        detail: `${r.data.piece} — ${r.data.delivered} من ${r.data.required}`,
-      };
+      if (seen.current.has(r.data.unitId)) return { ok: true, message: `${r.data.serial} اتمسحت قبل كده`, detail: r.data.piece };
+      seen.current.add(r.data.unitId);
+      setScanned((s) => [...s, r.data.unitId]);
+      return { ok: true, message: `تمام ${r.data.serial}`, detail: `${r.data.piece} — اتمسح ${seen.current.size} من ${r.data.total}` };
     },
-    [contractId, router],
+    [contractId],
   );
-  return <Scanner onScan={onScan} />;
+  const done = scanned.length === units.length;
+  return (
+    <div className="space-y-4">
+      <Scanner onScan={onScan} />
+      <p className="text-lg font-bold" role="status" data-testid="scan-count">
+        اتمسح {scanned.length} من {units.length}
+      </p>
+      <ul className="space-y-1" data-testid="deliver-units">
+        {units.map((u) => {
+          const ok = scanned.includes(u.unitId);
+          return (
+            <li key={u.unitId} className={cn("flex items-center gap-2 rounded-[10px] px-3 py-2", ok ? "bg-success-tint text-success" : "bg-surface")}>
+              {ok ? <Check className="size-5" aria-label="اتمسحت" /> : <span className="inline-block size-5" aria-hidden />}
+              <Code>{u.serial}</Code> {u.piece}
+            </li>
+          );
+        })}
+      </ul>
+      {deliver.error ? <p role="alert" className="text-danger">{deliver.error}</p> : null}
+      <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned })}>
+        {deliver.pending ? "بيتسلّم..." : partial ? `سلّم ${units.length} قطعة (تسليم جزئي بموافقة)` : "سلّم العقد كله"}
+      </Button>
+      {!done ? <p className="text-[15px] text-ink-2">زرار التسليم بيشتغل لما تمسح كل القطع.</p> : null}
+    </div>
+  );
 }

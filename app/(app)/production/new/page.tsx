@@ -6,6 +6,7 @@ import { branchShortages } from "@/domain/queries/production";
 import { getSettings } from "@/domain/core/settings";
 import { PageHeader } from "@/components/domain/page";
 import { ProductionForm } from "./form";
+import { cairoToday } from "@/domain/contracts/dates";
 
 export const metadata = { title: "طلب تصنيع جديد" };
 
@@ -28,6 +29,8 @@ export default async function NewProductionPage({ searchParams }: { searchParams
         warehouses={warehouses.map((w) => ({ id: w.id, name: w.nameAr }))}
         initial={{ contractId: sp.contract, variantId: sp.variant, purpose: sp.purpose }}
         pdfMaxMb={settings.pdfMaxMb}
+        bufferDays={settings.productionBufferDays}
+        today={cairoToday()}
       />
     </>
   );

@@ -26,10 +26,27 @@ interface Line {
 
 const STEPS = ["العقد والعميل", "القطع", "مراجعة"];
 
-export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: { tree: CatalogTree; displayAllowed: boolean; isManager: boolean; holdHours: number }) {
+export function ContractWizard({
+  tree,
+  displayAllowed,
+  isManager,
+  holdHours,
+  promisedRequired,
+  today,
+}: {
+  tree: CatalogTree;
+  displayAllowed: boolean;
+  isManager: boolean;
+  holdHours: number;
+  /** Follow-up 03 B: PROMISED_DATE_REQUIRED. */
+  promisedRequired: boolean;
+  /** Cairo day (YYYY-MM-DD), the earliest allowed promised date. */
+  today: string;
+}) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [contractNumber, setContractNumber] = useState("");
+  const [promised, setPromised] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -84,6 +101,8 @@ export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: {
     if (customerName.trim().length < 2) e.customerName = "اكتب اسم العميل";
     const p = normalizeDigits(customerPhone).replace(/[\s-]/g, "");
     if (!EG_MOBILE.test(p)) e.customerPhone = "رقم الموبايل لازم يكون 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015";
+    if (promisedRequired && !promised) e.promisedDeliveryDate = "اكتب ميعاد التسليم المتفق عليه مع العميل";
+    else if (promised && promised < today) e.promisedDeliveryDate = "الميعاد لازم يكون النهارده أو بعد كده";
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -122,6 +141,14 @@ export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: {
             </Field>
             <Field label="موبايل العميل" htmlFor="cphone" error={errors.customerPhone}>
               <Input id="cphone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} dir="ltr" inputMode="tel" placeholder="01xxxxxxxxx" aria-invalid={!!errors.customerPhone} />
+            </Field>
+            <Field
+              label="ميعاد التسليم المتفق عليه مع العميل"
+              htmlFor="cpromised"
+              error={errors.promisedDeliveryDate}
+              hint="العقد بيتسلّم للعميل مرة واحدة كامل، والمصنع بيشتغل على الميعاد ده."
+            >
+              <Input id="cpromised" type="date" min={today} value={promised} onChange={(e) => setPromised(e.target.value)} dir="ltr" aria-invalid={!!errors.promisedDeliveryDate} className="w-48" />
             </Field>
             <Button variant="primary" className="w-full sm:w-auto" onClick={() => validateStep1() && setStep(1)}>
               التالي: القطع
@@ -164,6 +191,7 @@ export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: {
               <p>
                 عقد رقم <bdi dir="ltr" className="font-mono">{contractNumber}</bdi> — {customerName} — <bdi dir="ltr">{customerPhone}</bdi>
               </p>
+              {promised ? <p className="text-ink-2">ميعاد التسليم: <bdi dir="ltr" className="num">{promised}</bdi></p> : null}
             </CardBody>
           </Card>
           {!preview ? (
@@ -214,6 +242,7 @@ export function ContractWizard({ tree, displayAllowed, isManager, holdHours }: {
                   contractNumber,
                   customerName,
                   customerPhone,
+                  promisedDeliveryDate: promised || null,
                   lines,
                   snapshot: preview?.map((p) => ({ lineRef: p.key, pieceSkuId: p.pieceSkuId, expected: p.willHold })),
                 })

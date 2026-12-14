@@ -126,7 +126,12 @@ export async function authorizeAttachment(actor: Actor, id: string) {
     for (const link of att.links) if (await canSeeEntity(actor, link.entityType as PhotoEntity, link.entityId)) return att;
     throw new ForbiddenError("مش مسموحلك تفتح الصورة دي");
   }
-  if (["FACTORY_MANAGER", "WAREHOUSE_MANAGER", "CEO", "ADMIN"].includes(actor.role)) return att;
+  if (actor.role === "FACTORY_MANAGER") {
+    // Follow-up 03: a division manager opens only his division's request PDFs.
+    if (!actor.factoryDivisionId || att.prodRequests.some((pr) => pr.divisionId === actor.factoryDivisionId)) return att;
+    throw new ForbiddenError("الملف ده تبع القسم التاني في المصنع");
+  }
+  if (["WAREHOUSE_MANAGER", "CEO", "ADMIN"].includes(actor.role)) return att;
   const ok = att.prodRequests.some(
     (pr) =>
       (actor.role === "BRANCH_MANAGER" && actor.locationId === pr.branchId) ||
@@ -146,16 +151,21 @@ async function canSeeEntity(actor: Actor, type: PhotoEntity, id: string): Promis
     });
     if (!r) return false;
     const pr = r.requestLine.request;
-    if (actor.role === "FACTORY_MANAGER") return true;
+    if (actor.role === "FACTORY_MANAGER") return !actor.factoryDivisionId || pr.divisionId === actor.factoryDivisionId;
     if (actor.role === "BRANCH_MANAGER") return actor.locationId === pr.branchId;
     if (actor.role === "SALES") return pr.contract?.salesUserId === actor.id;
     return false;
   }
-  const item = await prisma.customerReturnItem.findUnique({ where: { id }, include: { customerReturn: { include: { contract: true } } } });
+  const item = await prisma.customerReturnItem.findUnique({
+    where: { id },
+    include: { customerReturn: { include: { contract: true } }, unit: { include: { pieceSku: { include: { variant: { include: { model: { include: { category: true } } } } } } } } },
+  });
   if (!item) return false;
   const ret = item.customerReturn;
   // The factory sees manufacturing-defect photos only (they carry no customer data).
-  if (actor.role === "FACTORY_MANAGER") return item.reason === "MANUFACTURING_DEFECT";
+  if (actor.role === "FACTORY_MANAGER") {
+    return item.reason === "MANUFACTURING_DEFECT" && (!actor.factoryDivisionId || item.unit.pieceSku.variant.model.category.divisionId === actor.factoryDivisionId);
+  }
   if (actor.role === "BRANCH_MANAGER") return actor.locationId === ret.branchId;
   if (actor.role === "SALES") return ret.contract.salesUserId === actor.id;
   return false;

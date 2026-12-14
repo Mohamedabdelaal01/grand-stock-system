@@ -42,3 +42,13 @@ replaced by a per-kind CHECK.
 | B Notification service | one `notify(event)` in /domain/notifications, no behaviour change | planned |
 | C WhatsApp | schema, templates + linter, outbox in notify, worker (quiet hours, coalescing, retries, budget, daily summary), webhook, screens, log driver | planned |
 | D Docs & demo | README chapters, CLAUDE.md rules, demo deliveries, PROGRESS/DECISIONS | planned |
+
+## Follow-up 03 (docs/followup-prompt-03: factory divisions + whole-contract delivery)
+
+| Part | Scope | Status |
+|---|---|---|
+| A Divisions | `factory_divisions` (UPH, WOOD), `categories.division_id`, `production_requests.division_id` (set on create, never changes, backfilled), `users.factory_division_id`, scoping of requests/PDFs/photos/rejections/defects/catalog/demand/exports, routing note on the request form, ADMIN banner + users/catalog screens | done |
+| B Promised date | `contracts.promised_delivery_date` (required on new contracts), BM-only edit with reason, "مطلوب قبل" default, expected complete date + late badge | done |
+| C Coordination | "باقي العقد" panel, "عقود مشتركة" tab, "العقد مستنيك" chip, expected date required to start, waiting_on_division / promise_at_risk / dates_gap notifications | done |
+| D Whole-contract delivery | readiness (all reserved, nothing in transit, one location), delivery gate (scan all, then سلّم) in the service, optional 48 h partial exception, warehouse "عقود مستنية اكتمال", part-arrived info notification | done |
+| E Screens, demo, docs | factory header/filter, CEO factory-by-division + late contracts, BM columns + filter, seed demo, tests, E2E, README/CLAUDE/DECISIONS/PROGRESS | done |

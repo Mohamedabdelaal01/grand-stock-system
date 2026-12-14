@@ -74,7 +74,7 @@ export async function getUnit(id: string) {
       movements: { orderBy: { id: "desc" }, take: 200, include: { fromLocation: true, toLocation: true } },
       allocations: {
         where: { isActive: true },
-        include: { reservation: { include: { contract: { select: { id: true, contractNumber: true, customerName: true, branchId: true } } } } },
+        include: { reservation: { include: { contract: { select: { id: true, contractNumber: true, customerName: true, branchId: true, status: true } } } } },
       },
     },
   });

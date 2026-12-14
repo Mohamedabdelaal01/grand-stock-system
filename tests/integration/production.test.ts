@@ -10,7 +10,7 @@ import {
   setFactoryInfo,
 } from "@/domain/production/service";
 import { acceptFreedOffer } from "@/domain/production/offers";
-import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid } from "../helpers/fixtures";
+import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, manager2: Actor, otherBranchManager: Actor, factory: Actor, wh: Actor;
 const phone = "01112345678";
@@ -27,7 +27,7 @@ beforeAll(async () => {
 async function shortContract(by: Actor = sales, pieces: [string, number][] = [["سرير", 1], ["كومود", 2]], inStock: Record<string, number> = { "سرير": 1 }) {
   const v = await makeVariant(pieces);
   for (const [name, n] of Object.entries(inStock)) await addUnits(v.skus[name]!.id, "WH1", n);
-  const res = await createContractRequest(by, {
+  const res = await createContractRequest(by, { promisedDeliveryDate: inDays(30),
     requestId: rid(), contractNumber: `S-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, customerName: "عميل", customerPhone: phone,
     lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
   });
@@ -101,8 +101,8 @@ describe("R6 production state machine", () => {
     const c = await shortContract();
     const pr = await contractRequest(manager, c);
     await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" })).rejects.toThrow();
-    await expect(advanceProduction(manager, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" })).rejects.toThrow();
-    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await expect(advanceProduction(manager, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) })).rejects.toThrow();
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
     await setFactoryInfo(factory, { requestId: rid(), productionRequestId: pr.id, expectedReadyDate: "2027-01-10", factoryNote: "الخشب وصل" });
     await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
     const p = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } });
@@ -114,7 +114,7 @@ describe("R6 production state machine", () => {
   it("cancel rules: BM only while NEW, factory while NEW or IN_PROGRESS; requirement returns to short", async () => {
     const c = await shortContract();
     const pr = await contractRequest(manager, c);
-    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
     await expect(cancelProduction(manager, { requestId: rid(), productionRequestId: pr.id, reason: "مش محتاجينه" })).rejects.toThrow(/جديد/);
     await cancelProduction(factory, { requestId: rid(), productionRequestId: pr.id, reason: "الخامة مش متوفرة" });
     const rs = await reqStatus(c.res.contractId);
@@ -130,7 +130,7 @@ describe("R7 production receipt", () => {
   it("receipt reserves the new units for the SAME contract; partial receipt keeps READY", async () => {
     const c = await shortContract();
     const pr = await contractRequest(manager, c);
-    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
     await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
     const line = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: pr.id } });
     const wh1 = await loc("WH1");
@@ -160,7 +160,7 @@ describe("R7 production receipt", () => {
     const d = await createProductionRequest(manager, { requestId: rid(), purpose: "DISPLAY", variantId: v.variant.id, lines: [{ pieceSkuId: v.skus["فوتيه"]!.id, qty: 2 }] });
     const s = await createProductionRequest(manager, { requestId: rid(), purpose: "STOCK", variantId: v.variant.id, destinationLocationId: wh1.id, lines: [{ pieceSkuId: v.skus["فوتيه"]!.id, qty: 1 }] });
     for (const id of [d.id, s.id]) {
-      await advanceProduction(factory, { requestId: rid(), productionRequestId: id, to: "IN_PROGRESS" });
+      await advanceProduction(factory, { requestId: rid(), productionRequestId: id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
       await advanceProduction(factory, { requestId: rid(), productionRequestId: id, to: "READY" });
     }
     const dl = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: d.id } });
@@ -183,12 +183,12 @@ describe("R8 freed-stock offer", () => {
     const v = await makeVariant([["كومود", 1]]);
     const [unitId] = await addUnits(v.skus["كومود"]!.id, "WH1", 1);
     // Contract A (branch MAD) takes the only unit.
-    const a = await createContractRequest(sales, {
+    const a = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `FA-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
     // Contract B (branch MAD) is short → production request NEW.
-    const b = await createContractRequest(sales, {
+    const b = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `FB-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
@@ -218,12 +218,12 @@ describe("R8 freed-stock offer", () => {
     const v = await makeVariant([["تسريحة", 1]]);
     const [unitId] = await addUnits(v.skus["تسريحة"]!.id, "WH1", 1);
     const salesH = await makeUser("SALES", "HLW");
-    const holder = await createContractRequest(sales, {
+    const holder = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `RH-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
     const mk = async (s: Actor, m: Actor, tag: string) => {
-      const c = await createContractRequest(s, {
+      const c = await createContractRequest(s, { promisedDeliveryDate: inDays(30),
         requestId: rid(), contractNumber: `${tag}-${Date.now()}`, customerName: "عميل", customerPhone: phone,
         lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
       });
@@ -254,11 +254,11 @@ describe("R8 freed-stock offer", () => {
   it("no offer once the request is IN_PROGRESS", async () => {
     const v = await makeVariant([["شوفونيرة", 1]]);
     const [unitId] = await addUnits(v.skus["شوفونيرة"]!.id, "WH1", 1);
-    const holder = await createContractRequest(sales, {
+    const holder = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `IP-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
-    const c = await createContractRequest(sales, {
+    const c = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `IQ-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
@@ -268,7 +268,7 @@ describe("R8 freed-stock offer", () => {
       requestId: rid(), purpose: "CONTRACT", contractId: c.contractId, variantId: v.variant.id, attachmentId: pdf.id,
       lines: [{ pieceSkuId: v.skus["شوفونيرة"]!.id, qty: 1, requirementId: rs[0]!.requirementId }],
     });
-    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
     await cancelReservation(sales, { requestId: rid(), reservationId: holder.reservationId! });
     expect(await prisma.scheduledOffer.count({ where: { unitId, status: "OPEN" } })).toBe(0);
   });
@@ -279,7 +279,7 @@ describe("R10 contract cancel converts in-progress requests to STOCK", () => {
     const c = await shortContract(manager, [["سرير", 1], ["كومود", 2]], {});
     const pNew = await contractRequest(manager, c, "سرير");
     const pRun = await contractRequest(manager, c, "كومود");
-    await advanceProduction(factory, { requestId: rid(), productionRequestId: pRun.id, to: "IN_PROGRESS" });
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pRun.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
     await cancelContract(manager, { requestId: rid(), contractId: c.res.contractId, reason: "العميل لغى" });
     const a = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pNew.id } });
     const b = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pRun.id }, include: { lines: true } });

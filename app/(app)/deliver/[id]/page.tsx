@@ -2,11 +2,13 @@ import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { assertCan } from "@/lib/permissions";
 import { getContract } from "@/domain/queries/contracts";
-import { contractDeliveryUnits } from "@/domain/queries/units";
 import { isDomainError } from "@/domain/core/errors";
+import { prisma } from "@/lib/db";
+import { deliveryPlan, type DeliveryPlan } from "@/domain/contracts/delivery";
+import { contractState } from "@/domain/contracts/readiness";
 import { PageHeader, Section, Code } from "@/components/domain/page";
 import { ContractProgress } from "@/components/domain/contract-progress";
-import { ContractBadge, UnitStatusBadge } from "@/components/domain/status-badge";
+import { ContractBadge } from "@/components/domain/status-badge";
 import { DeliverScanner } from "./scanner";
 
 export const metadata = { title: "تسليم بالمسح" };
@@ -22,9 +24,19 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
     if (isDomainError(e)) notFound();
     throw e;
   }
-  const units = await contractDeliveryUnits(actor, id);
-  const mine = units.filter((u) => u.deliverable);
-  const others = units.filter((u) => !u.deliverable);
+  // D3: the delivery opens only for a ready contract (or the branch manager's exception);
+  // otherwise it is refused with the exact missing parts.
+  let plan: DeliveryPlan | null = null;
+  let refusal: string | null = null;
+  if (c.status === "OPEN") {
+    try {
+      plan = await deliveryPlan(prisma, actor, id);
+    } catch (e) {
+      if (!isDomainError(e)) throw e;
+      refusal = e.message;
+    }
+  }
+  const state = refusal?.startsWith("العقد لسه مش جاهز") ? await contractState(prisma, id) : null;
   const delivered = c.pieces.reduce((s, p) => s + p.segments.filter((x) => x.kind === "delivered").reduce((a, x) => a + x.qty, 0), 0);
   const required = c.pieces.reduce((s, p) => s + p.qtyRequired, 0);
   return (
@@ -36,8 +48,24 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
       />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div>
-          {c.status === "OPEN" ? (
-            <DeliverScanner contractId={c.id} />
+          {plan ? (
+            <>
+              <p className="mb-3 text-[15px] text-ink-2">
+                {plan.approvalId ? "تسليم جزئي بموافقة مدير الفرع" : "العقد جاهز كله"} — كل القطع في {plan.locationName}. امسح كل قطعة وهي خارجة، وبعدين اضغط سلّم.
+              </p>
+              <DeliverScanner contractId={c.id} units={plan.units.map((u) => ({ unitId: u.unitId, serial: u.serial, piece: u.piece }))} partial={!!plan.approvalId} />
+            </>
+          ) : refusal ? (
+            <div role="alert" className="rounded-[10px] border border-danger bg-danger-tint px-4 py-3 text-danger">
+              <p className="font-bold">{refusal.split(" — ")[0]}</p>
+              {state?.waits.length ? (
+                <ul className="mt-2 list-disc ps-5">
+                  {state.waits.map((w) => <li key={w}>{w}</li>)}
+                </ul>
+              ) : (
+                <p className="mt-1">{refusal}</p>
+              )}
+            </div>
           ) : (
             <p className="rounded-[10px] bg-success-tint px-4 py-3 font-bold text-success" role="status">
               العقد ده اتقفل ({delivered} من {required} قطعة اتسلّمت).
@@ -48,32 +76,6 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
           <Section title={`التقدم: ${delivered} من ${required}`}>
             <ContractProgress pieces={c.pieces} />
           </Section>
-          <Section title={`قطع تسلّمها انت (${mine.length})`}>
-            {mine.length ? (
-              <ul className="space-y-1">
-                {mine.map((u) => (
-                  <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-surface px-3 py-2">
-                    <span><Code>{u.serial}</Code> {u.name}</span>
-                    <span className="text-[15px] text-ink-2">{u.location}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-ink-2">مفيش قطع متسكّنة في مكانك على العقد ده.</p>
-            )}
-          </Section>
-          {others.length ? (
-            <Section title="قطع في أماكن تانية">
-              <ul className="space-y-1">
-                {others.map((u) => (
-                  <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-surface px-3 py-2 text-ink-2">
-                    <span><Code>{u.serial}</Code> {u.name}</span>
-                    <span className="flex items-center gap-2 text-[15px]">{u.location} <UnitStatusBadge status={u.status} commitment={u.commitment} /></span>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          ) : null}
         </div>
       </div>
     </>

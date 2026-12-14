@@ -1,9 +1,14 @@
+import { z } from "zod";
+import type { Db } from "@/lib/db";
+import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, notifyUsers } from "@/domain/core/notify";
+import { branchManagers, ceoAndAdmins, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { getSettings } from "@/domain/core/settings";
+import { contractState, type ContractState, type ReservedUnit } from "./readiness";
 import { normalizeDigits } from "@/domain/core/validation";
 import { assertCan } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
@@ -24,76 +29,209 @@ export function parseScan(raw: string): { serial?: string; token?: string } {
   return { serial };
 }
 
+export const PARTIAL_APPROVAL_HOURS = 48;
+
+export interface DeliveryPlan {
+  state: ContractState;
+  /** Units the warehouse must scan, all of them, before "سلّم". */
+  units: ReservedUnit[];
+  locationId: string;
+  locationName: string;
+  /** Set when the delivery runs under the branch manager's partial-delivery exception. */
+  approvalId: string | null;
+}
+
+/** The branch manager's partial-delivery approval that can still be used, if the flag is on. */
+export async function activeApproval(db: Db, contractId: string, now = new Date()) {
+  const settings = await getSettings(db);
+  if (!settings.partialDeliveryException) return null;
+  return db.partialDeliveryApproval.findFirst({
+    where: { contractId, usedAt: null, expiresAt: { gt: now } },
+    orderBy: { createdAt: "desc" },
+    include: { approver: { select: { nameAr: true } } },
+  });
+}
+
 /**
- * W9 / R9: deliver one scanned unit against a contract. Only units with an active APPROVED
- * allocation to that contract are accepted. Warehouse manager delivers units in warehouses;
- * branch manager delivers units in his own branch. Partial delivery is allowed.
+ * D3: what this actor may deliver on this contract right now. Without an exception the contract
+ * must be ready (D1) and every remaining unit is delivered at once, from one place. Throws with
+ * the exact missing parts otherwise.
  */
-export async function deliverScan(actor: Actor, input: { requestId: string; contractId: string; scan: string }) {
+export async function deliveryPlan(db: Db, actor: Actor, contractId: string, now = new Date()): Promise<DeliveryPlan> {
+  const contract = await db.contract.findUnique({ where: { id: contractId }, select: { id: true, status: true } });
+  if (!contract) throw new NotFoundError("العقد مش موجود");
+  if (contract.status !== "OPEN") throw new DomainError("العقد ده مقفول");
+  const state = (await contractState(db, contractId))!;
+  const approval = state.ready ? null : await activeApproval(db, contractId, now);
+  let units: ReservedUnit[];
+  if (state.ready) {
+    units = state.units;
+  } else if (approval) {
+    const allowed = new Set(approval.unitIds);
+    units = state.units.filter((u) => allowed.has(u.unitId));
+    if (!units.length) throw new DomainError("قطع الموافقة على التسليم الجزئي مبقتش متسكّنة على العقد", "APPROVAL_EMPTY");
+    if (units.some((u) => u.status === "IN_TRANSIT")) throw new DomainError("في قطعة من الموافقة لسه في الطريق — استلمها الأول", "IN_TRANSIT");
+    if (new Set(units.map((u) => u.locationId)).size > 1) throw new DomainError("قطع الموافقة في أكتر من مكان — حوّلها لمكان واحد الأول", "MULTI_LOCATION");
+  } else {
+    throw new DomainError(`العقد لسه مش جاهز للتسليم — العميل بيستلم العقد كامل مرة واحدة: ${state.waits.join("، ")}`, "CONTRACT_NOT_READY");
+  }
+  const first = units[0]!;
+  if (actor.role === "WAREHOUSE_MANAGER" && first.locationType !== "WAREHOUSE") {
+    throw new ForbiddenError(`القطع في ${first.locationName} — مدير الفرع هو اللي يسلّمها`);
+  }
+  if (actor.role === "BRANCH_MANAGER" && first.locationId !== actor.locationId) {
+    throw new ForbiddenError(`القطع في ${first.locationName} مش في فرعك`);
+  }
+  return { state, units, locationId: first.locationId, locationName: first.locationName, approvalId: approval?.id ?? null };
+}
+
+/** Resolves a scan to a unit row (serial, QR token or old URL label). */
+async function findScanned(db: Db, raw: string) {
+  const q = parseScan(raw);
+  const unit = await db.stockUnit.findFirst({ where: q.token ? { qrToken: q.token } : { serial: q.serial }, select: { id: true, serial: true } });
+  if (!unit) throw new DomainError("الكود ده مش متسجل عندنا — اكتب السيريال يدوي", "UNKNOWN_UNIT", 404);
+  return unit;
+}
+
+/**
+ * Read-only check of one scan during delivery: is this unit one of the units of this delivery?
+ * Nothing changes until deliverContract runs with every unit.
+ */
+export async function checkDeliveryScan(actor: Actor, input: { contractId: string; scan: string }) {
   assertCan(actor, "delivery.deliver", "التسليم لمدير المخزن أو مدير الفرع بس");
-  const q = parseScan(input.scan);
-  return idempotent(input.requestId, actor.id, "delivery.scan", async (tx) => {
-    const unitRow = await tx.stockUnit.findFirst({
-      where: q.token ? { qrToken: q.token } : { serial: q.serial },
-      include: { location: true, pieceSku: { include: { pieceType: true, variant: { include: { model: true, finish: true } } } } },
-    });
-    if (!unitRow) throw new DomainError("الكود ده مش متسجل عندنا — اكتب السيريال يدوي", "UNKNOWN_UNIT", 404);
-    await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${input.contractId}::uuid FOR UPDATE`;
-    const contract = await tx.contract.findUnique({ where: { id: input.contractId } });
-    if (!contract) throw new NotFoundError("العقد مش موجود");
-    if (contract.status !== "OPEN") throw new DomainError("العقد ده مقفول");
-    const unit = await lockUnit(tx, unitRow.id);
-    const alloc = await tx.allocation.findFirst({
-      where: { unitId: unit.id, isActive: true },
-      include: { reservation: true, requirement: true },
-    });
-    if (!alloc || alloc.reservation.contractId !== contract.id) {
-      throw new DomainError(`القطعة ${unit.serial} مش متسكّنة على العقد ده`, "WRONG_UNIT");
-    }
-    if (alloc.reservation.status !== "APPROVED") {
+  const plan = await deliveryPlan(prisma, actor, input.contractId);
+  const unit = await findScanned(prisma, input.scan);
+  const hit = plan.units.find((u) => u.unitId === unit.id);
+  if (!hit) {
+    const alloc = await prisma.allocation.findFirst({ where: { unitId: unit.id, isActive: true }, include: { reservation: true } });
+    if (alloc?.reservation.contractId === input.contractId && alloc.reservation.status !== "APPROVED") {
       throw new DomainError(`القطعة ${unit.serial} لسه مستنية موافقة مدير الفرع`, "NOT_APPROVED");
     }
-    if (actor.role === "WAREHOUSE_MANAGER" && unitRow.location.type !== "WAREHOUSE") {
-      throw new ForbiddenError(`القطعة دي في ${unitRow.location.nameAr} — مدير الفرع هو اللي يسلّمها`);
+    if (alloc?.reservation.contractId === input.contractId) throw new DomainError(`القطعة ${unit.serial} مش من القطع اللي هتتسلّم دلوقتي`, "NOT_IN_PLAN");
+    throw new DomainError(`القطعة ${unit.serial} مش متسكّنة على العقد ده`, "WRONG_UNIT");
+  }
+  return { unitId: hit.unitId, serial: hit.serial, piece: hit.piece, total: plan.units.length };
+}
+
+const deliverSchema = z.object({
+  requestId: z.string().uuid(),
+  contractId: z.string().uuid(),
+  unitIds: z.array(z.string().uuid()).min(1, { message: "امسح القطع الأول" }),
+});
+
+/**
+ * W9 / R9 + follow-up 03 D3: deliver the whole contract in one step. Every remaining unit (or,
+ * under the branch manager's exception, every unit of that approval) must be in the scanned list,
+ * enforced here and not only in the UI.
+ */
+export async function deliverContract(actor: Actor, raw: z.input<typeof deliverSchema>) {
+  assertCan(actor, "delivery.deliver", "التسليم لمدير المخزن أو مدير الفرع بس");
+  const input = deliverSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "delivery.contract", async (tx) => {
+    await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${input.contractId}::uuid FOR UPDATE`;
+    const plan = await deliveryPlan(tx, actor, input.contractId);
+    const contract = (await tx.contract.findUnique({ where: { id: input.contractId } }))!;
+    const scanned = new Set(input.unitIds);
+    const missing = plan.units.filter((u) => !scanned.has(u.unitId));
+    if (missing.length) {
+      throw new DomainError(`لازم تمسح كل القطع قبل التسليم — ناقص ${missing.length}: ${missing.map((u) => u.serial).join("، ")}`, "SCAN_INCOMPLETE");
     }
-    if (actor.role === "BRANCH_MANAGER" && unitRow.locationId !== actor.locationId) {
-      throw new ForbiddenError(`القطعة دي في ${unitRow.location.nameAr} مش في فرعك`);
+    const extra = input.unitIds.filter((id) => !plan.units.some((u) => u.unitId === id));
+    if (extra.length) throw new DomainError("في قطعة اتمسحت مش من القطع اللي هتتسلّم", "NOT_IN_PLAN");
+
+    for (const p of plan.units) {
+      const unit = await lockUnit(tx, p.unitId);
+      if (unit.status === "IN_TRANSIT") throw new DomainError(`القطعة ${unit.serial} لسه في الطريق — استلمها الأول`);
+      const alloc = await tx.allocation.findFirst({ where: { unitId: unit.id, isActive: true }, include: { reservation: true } });
+      if (!alloc || alloc.reservation.contractId !== contract.id || alloc.reservation.status !== "APPROVED") {
+        throw new DomainError(`القطعة ${unit.serial} مش متسكّنة على العقد ده`, "WRONG_UNIT");
+      }
+      await moveUnit(tx, actor, unit, "DELIVER", { refType: "contract", refId: contract.id, note: `تسليم عقد ${contract.contractNumber}` });
+      await tx.allocation.update({ where: { id: alloc.id }, data: { isActive: false, releasedAt: new Date(), releaseReason: "اتسلّمت للعميل" } });
+      await tx.contractRequirement.update({ where: { id: alloc.requirementId }, data: { qtyDelivered: { increment: 1 } } });
     }
-    if (unit.status === "IN_TRANSIT") throw new DomainError("القطعة دي لسه في الطريق — استلمها الأول");
-    await moveUnit(tx, actor, unit, "DELIVER", { refType: "contract", refId: contract.id, note: `تسليم عقد ${contract.contractNumber}` });
-    await tx.allocation.update({
-      where: { id: alloc.id },
-      data: { isActive: false, releasedAt: new Date(), releaseReason: "اتسلّمت للعميل" },
-    });
-    await tx.contractRequirement.update({ where: { id: alloc.requirementId }, data: { qtyDelivered: { increment: 1 } } });
+    if (plan.approvalId) {
+      await tx.partialDeliveryApproval.update({ where: { id: plan.approvalId }, data: { usedAt: new Date(), usedBy: actor.id } });
+    }
     const reqs = await tx.contractRequirement.findMany({ where: { contractId: contract.id } });
     const done = reqs.every((r) => r.qtyDelivered >= r.qtyRequired);
-    if (done) {
-      await tx.contract.update({ where: { id: contract.id }, data: { status: "DELIVERED", deliveredAt: new Date() } });
-      await notifyUsers(tx, [contract.salesUserId, ...(await branchManagers(tx, contract.branchId))], {
-        type: "contract.delivered",
-        titleAr: `عقد ${contract.contractNumber} اتسلّم بالكامل`,
-        bodyAr: contract.customerName,
-        link: `/contracts/${contract.id}`,
-        event: "contract.delivered",
-        wa: { params: [reqs.reduce((s, r) => s + r.qtyDelivered, 0), contract.contractNumber, 0], path: `/contracts/${contract.id}` },
-      });
-    }
-    await audit(tx, actor, "delivery.unit", "stock_unit", unit.id, { status: unitRow.status }, {
-      status: "DELIVERED",
-      contractId: contract.id,
-      contractDelivered: done,
+    const delivered = reqs.reduce((s, r) => s + r.qtyDelivered, 0);
+    const required = reqs.reduce((s, r) => s + r.qtyRequired, 0);
+    await tx.contract.update({
+      where: { id: contract.id },
+      data: done ? { status: "DELIVERED", deliveredAt: new Date(), readyNotifiedAt: null } : { readyNotifiedAt: null },
+    });
+    await notifyUsers(tx, [contract.salesUserId, ...(await branchManagers(tx, contract.branchId))], {
+      type: "contract.delivered",
+      titleAr: done ? `عقد ${contract.contractNumber} اتسلّم بالكامل` : `اتسلّم جزء من عقد ${contract.contractNumber} (موافقة تسليم جزئي)`,
+      bodyAr: `${plan.units.length} قطعة — ${contract.customerName}`,
+      link: `/contracts/${contract.id}`,
+      event: "contract.delivered",
+      wa: { params: [plan.units.length, contract.contractNumber, required - delivered], path: `/contracts/${contract.id}`, hideFromFactory: [contract.customerName] },
+    });
+    await audit(tx, actor, "delivery.contract", "contract", contract.id, { status: contract.status }, {
+      status: done ? "DELIVERED" : "OPEN",
+      units: plan.units.map((u) => u.serial),
+      locationId: plan.locationId,
+      partialApprovalId: plan.approvalId,
     });
     await emit(tx, { type: "contract", ids: [contract.id], branchId: contract.branchId });
     await emit(tx, { type: "stock" });
-    const delivered = reqs.reduce((s, r) => s + r.qtyDelivered, 0);
-    const required = reqs.reduce((s, r) => s + r.qtyRequired, 0);
-    return {
-      serial: unit.serial,
-      piece: `${unitRow.pieceSku.pieceType.nameAr} ${unitRow.pieceSku.variant.model.nameAr} ${unitRow.pieceSku.variant.finish.nameAr}`,
-      delivered,
-      required,
-      contractDelivered: done,
-    };
+    return { delivered, required, units: plan.units.length, contractDelivered: done, partial: !!plan.approvalId };
   });
 }
+
+const approvalSchema = z.object({
+  requestId: z.string().uuid(),
+  contractId: z.string().uuid(),
+  unitIds: z.array(z.string().uuid()).min(1, { message: "اختار القطع اللي هتتسلّم" }),
+  reason: z.string().trim().min(3, { message: "اكتب السبب (مثلاً العميل طلب كتابة)" }).max(500),
+});
+
+/**
+ * D3 exception (PARTIAL_DELIVERY_EXCEPTION = true only): the contract's branch manager allows one
+ * partial delivery of the listed reserved units, valid for 48 hours.
+ */
+export async function approvePartialDelivery(actor: Actor, raw: z.input<typeof approvalSchema>) {
+  const input = approvalSchema.parse(raw);
+  if (actor.role !== "BRANCH_MANAGER") throw new ForbiddenError("الموافقة على تسليم جزئي لمدير فرع العقد بس");
+  return idempotent(input.requestId, actor.id, "delivery.partial_approval", async (tx) => {
+    const settings = await getSettings(tx);
+    if (!settings.partialDeliveryException) throw new ForbiddenError("التسليم الجزئي مقفول في الإعدادات");
+    await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${input.contractId}::uuid FOR UPDATE`;
+    const contract = await tx.contract.findUnique({ where: { id: input.contractId } });
+    if (!contract) throw new NotFoundError("العقد مش موجود");
+    if (contract.branchId !== actor.locationId) throw new ForbiddenError("ده مش عقد فرعك");
+    if (contract.status !== "OPEN") throw new DomainError("العقد ده مقفول");
+    const state = (await contractState(tx, contract.id))!;
+    if (state.ready) throw new DomainError("العقد جاهز كله — سلّمه كامل من غير موافقة");
+    const picked = state.units.filter((u) => input.unitIds.includes(u.unitId));
+    if (picked.length !== new Set(input.unitIds).size) throw new DomainError("في قطعة مختارة مش متسكّنة على العقد ده");
+    if (new Set(picked.map((u) => u.locationId)).size > 1) throw new DomainError("القطع المختارة في أكتر من مكان — اختار من مكان واحد");
+    const now = new Date();
+    const existing = await tx.partialDeliveryApproval.findFirst({ where: { contractId: contract.id, usedAt: null, expiresAt: { gt: now } } });
+    if (existing) throw new DomainError("في موافقة تسليم جزئي لسه شغالة على العقد ده");
+    const a = await tx.partialDeliveryApproval.create({
+      data: {
+        contractId: contract.id,
+        approvedBy: actor.id,
+        reason: input.reason,
+        unitIds: picked.map((u) => u.unitId),
+        expiresAt: new Date(now.getTime() + PARTIAL_APPROVAL_HOURS * 3600_000),
+        clientRequestId: input.requestId,
+      },
+    });
+    await audit(tx, actor, "delivery.partial_approval", "contract", contract.id, null, {
+      approvalId: a.id, reason: input.reason, units: picked.map((u) => u.serial), expiresAt: a.expiresAt.toISOString(),
+    });
+    await notifyUsers(tx, [...(await warehouseManagers(tx)), ...(await ceoAndAdmins(tx))], {
+      type: "delivery.partial_approval",
+      titleAr: `موافقة تسليم جزئي على عقد ${contract.contractNumber} (${picked.length} قطعة)`,
+      bodyAr: `${input.reason} — صالحة 48 ساعة ولمرة واحدة`,
+      link: `/contracts/${contract.id}`,
+    });
+    await emit(tx, { type: "contract", ids: [contract.id], branchId: contract.branchId });
+    return { approvalId: a.id, units: picked.length, expiresAt: a.expiresAt };
+  });
+}
+

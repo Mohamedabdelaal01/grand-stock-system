@@ -10,7 +10,7 @@ import {
   expireHolds,
   previewContract,
 } from "@/domain/contracts/service";
-import { addUnits, makeUser, makeVariant, reqStatus, rid, unitStates } from "../helpers/fixtures";
+import { addUnits, makeUser, makeVariant, reqStatus, rid, unitStates, inDays } from "../helpers/fixtures";
 
 let sales: Actor;
 let sales2: Actor;
@@ -35,7 +35,7 @@ describe("R2 contract request", () => {
     expect(preview.pieces.map((p) => [p.pieceName, p.willHold, p.short])).toEqual(
       expect.arrayContaining([["سرير", 1, 0], ["كومود", 1, 1]]),
     );
-    const res = await createContractRequest(sales, {
+    const res = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(),
       contractNumber: `C-${Date.now()}`,
       customerName: "أحمد علي",
@@ -56,7 +56,7 @@ describe("R2 contract request", () => {
 
   it("registers a contract with zero stock: all short, no reservation", async () => {
     const { variant } = await makeVariant([["سرير", 1]]);
-    const res = await createContractRequest(sales, {
+    const res = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(),
       contractNumber: `Z-${Date.now()}`,
       customerName: "منى",
@@ -74,18 +74,18 @@ describe("R2 contract request", () => {
     const { variant, skus } = await makeVariant([["سرير", 1]]);
     await addUnits(skus["سرير"]!.id, "WH1", 2);
     const no = `D-${Date.now()}`;
-    const a = await createContractRequest(sales, {
+    const a = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: no, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: variant.id, kind: "PIECE", pieceSkuId: skus["سرير"]!.id, qty: 1 }],
     });
-    const b = await createContractRequest(sales, {
+    const b = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: no, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: variant.id, kind: "PIECE", pieceSkuId: skus["سرير"]!.id, qty: 1 }],
     });
     expect(b.contractId).toBe(a.contractId);
     expect(b.addedToExisting).toBe(true);
     await expect(
-      createContractRequest(sales2, {
+      createContractRequest(sales2, { promisedDeliveryDate: inDays(30),
         requestId: rid(), contractNumber: no, customerName: "عميل", customerPhone: phone,
         lines: [{ variantId: variant.id, kind: "SET", qty: 1 }],
       }),
@@ -95,7 +95,7 @@ describe("R2 contract request", () => {
   it("rejects invalid phone numbers", async () => {
     const { variant } = await makeVariant([["سرير", 1]]);
     await expect(
-      createContractRequest(sales, {
+      createContractRequest(sales, { promisedDeliveryDate: inDays(30),
         requestId: rid(), contractNumber: "P1", customerName: "عميل", customerPhone: "0123",
         lines: [{ variantId: variant.id, kind: "SET", qty: 1 }],
       }),
@@ -110,7 +110,7 @@ describe("R1 no double booking", () => {
     const salesUsers = await Promise.all(Array.from({ length: 20 }, () => makeUser("SALES", "NSR")));
     const results = await Promise.allSettled(
       salesUsers.map((s, i) =>
-        createContractRequest(s, {
+        createContractRequest(s, { promisedDeliveryDate: inDays(30),
           requestId: rid(),
           contractNumber: `R1-${Date.now()}-${i}`,
           customerName: "عميل",
@@ -132,7 +132,7 @@ describe("R1 no double booking", () => {
   it("the partial unique index rejects a second active allocation on one unit", async () => {
     const { variant, skus } = await makeVariant([["سرير", 1]]);
     const [unitId] = await addUnits(skus["سرير"]!.id, "WH1", 1);
-    const res = await createContractRequest(sales, {
+    const res = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `IX-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: variant.id, kind: "SET", qty: 1 }],
     });
@@ -147,7 +147,7 @@ describe("R3 approval", () => {
   async function pending() {
     const { variant, skus } = await makeVariant([["دولاب", 1]]);
     const ids = await addUnits(skus["دولاب"]!.id, "WH1", 1);
-    const res = await createContractRequest(sales, {
+    const res = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `A-${Date.now()}-${Math.random()}`.slice(0, 28), customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: variant.id, kind: "SET", qty: 1 }],
     });
@@ -192,7 +192,7 @@ describe("R3 approval", () => {
   it("a request created by the branch manager is auto-approved", async () => {
     const { variant, skus } = await makeVariant([["سرير", 1]]);
     const ids = await addUnits(skus["سرير"]!.id, "WH1", 1);
-    const res = await createContractRequest(manager, {
+    const res = await createContractRequest(manager, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `M-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: variant.id, kind: "SET", qty: 1 }],
     });
@@ -206,13 +206,13 @@ describe("R10 cancellations", () => {
   it("sales cancels own pending; cannot cancel approved", async () => {
     const { variant, skus } = await makeVariant([["سرير", 1]]);
     const ids = await addUnits(skus["سرير"]!.id, "WH1", 2);
-    const a = await createContractRequest(sales, {
+    const a = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `X-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: variant.id, kind: "PIECE", pieceSkuId: skus["سرير"]!.id, qty: 1 }],
     });
     await cancelReservation(sales, { requestId: rid(), reservationId: a.reservationId! });
     expect((await unitStates(ids)).every((u) => u.commitment === "FREE")).toBe(true);
-    const b = await createContractRequest(sales, {
+    const b = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `Y-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: variant.id, kind: "PIECE", pieceSkuId: skus["سرير"]!.id, qty: 1 }],
     });
@@ -225,7 +225,7 @@ describe("R10 cancellations", () => {
   it("branch manager cancels a whole contract", async () => {
     const { variant, skus } = await makeVariant([["سرير", 1]]);
     const ids = await addUnits(skus["سرير"]!.id, "WH1", 1);
-    const a = await createContractRequest(manager, {
+    const a = await createContractRequest(manager, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `CC-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: variant.id, kind: "SET", qty: 1 }],
     });
@@ -242,7 +242,7 @@ describe("R15 idempotency", () => {
     const { variant, skus } = await makeVariant([["سرير", 1]]);
     await addUnits(skus["سرير"]!.id, "WH1", 5);
     const input = {
-      requestId: rid(), contractNumber: `I-${Date.now()}`, customerName: "عميل", customerPhone: phone,
+      requestId: rid(), contractNumber: `I-${Date.now()}`, customerName: "عميل", customerPhone: phone, promisedDeliveryDate: inDays(30),
       lines: [{ variantId: variant.id, kind: "SET" as const, qty: 1 }],
     };
     const [a, b] = await Promise.all([createContractRequest(sales, input), createContractRequest(sales, input)]);
@@ -264,13 +264,13 @@ describe("A: change notice between review and submit", () => {
     const snapshot = preview.pieces.map((p) => ({ lineRef: p.key, pieceSkuId: p.pieceSkuId, expected: p.willHold }));
 
     // Someone else registers first and takes the only unit.
-    const other = await createContractRequest(sales2, {
+    const other = await createContractRequest(sales2, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `T1-${Date.now()}`, customerName: "عميل تاني", customerPhone: phone, lines,
     });
     expect(other.held).toBe(1);
     expect(other.changes).toEqual([]);
 
-    const mine = await createContractRequest(sales, {
+    const mine = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `T2-${Date.now()}`, customerName: "عميل", customerPhone: phone, lines, snapshot,
     });
     expect(mine.changes).toEqual([
@@ -289,7 +289,7 @@ describe("A: change notice between review and submit", () => {
     const { variant, skus } = await makeVariant([["كومود", 1]]);
     const [unitId] = await addUnits(skus["كومود"]!.id, "WH1", 1);
     const lines = [{ variantId: variant.id, kind: "PIECE" as const, pieceSkuId: skus["كومود"]!.id, qty: 1 }];
-    const other = await createContractRequest(sales2, {
+    const other = await createContractRequest(sales2, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `F1-${Date.now()}`, customerName: "عميل تاني", customerPhone: phone, lines,
     });
     const preview = await previewContract(prisma, manager, { lines });
@@ -298,7 +298,7 @@ describe("A: change notice between review and submit", () => {
 
     await cancelReservation(sales2, { requestId: rid(), reservationId: other.reservationId! });
 
-    const mine = await createContractRequest(manager, {
+    const mine = await createContractRequest(manager, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `F2-${Date.now()}`, customerName: "عميل", customerPhone: phone, lines, snapshot,
     });
     expect(mine.changes).toEqual([
@@ -315,7 +315,7 @@ describe("A: change notice between review and submit", () => {
     const lines = [{ variantId: variant.id, kind: "SET" as const, qty: 1 }];
     const preview = await previewContract(prisma, sales, { lines });
     const snapshot = preview.pieces.map((p) => ({ lineRef: p.key, pieceSkuId: p.pieceSkuId, expected: p.willHold }));
-    const res = await createContractRequest(sales, {
+    const res = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `N-${Date.now()}`, customerName: "عميل", customerPhone: phone, lines, snapshot,
     });
     expect(res.changes).toEqual([]);

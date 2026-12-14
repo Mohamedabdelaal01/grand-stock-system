@@ -2,9 +2,9 @@
 
 import { act } from "@/lib/action";
 import { prisma } from "@/lib/db";
-import { cancelContract, cancelReservation, createContractRequest, decideReservation, previewContract } from "@/domain/contracts/service";
+import { cancelContract, cancelReservation, createContractRequest, decideReservation, previewContract, updatePromisedDate } from "@/domain/contracts/service";
 import type { ContractRequestInput } from "@/domain/contracts/schema";
-import { deliverScan } from "@/domain/contracts/delivery";
+import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
 
 export async function previewContractAction(input: Pick<ContractRequestInput, "lines"> & { requestId: string }) {
@@ -22,12 +22,21 @@ export async function cancelReservationAction(input: { requestId: string; reserv
 export async function cancelContractAction(input: { requestId: string; contractId: string; reason: string }) {
   return act((a) => cancelContract(a, input));
 }
-export async function deliverScanAction(input: { requestId: string; contractId: string; scan: string }) {
-  return act((a) => deliverScan(a, input));
+export async function checkDeliveryScanAction(input: { requestId: string; contractId: string; scan: string }) {
+  return act((a) => checkDeliveryScan(a, input), []);
+}
+export async function deliverContractAction(input: { requestId: string; contractId: string; unitIds: string[] }) {
+  return act((a) => deliverContract(a, input));
+}
+export async function approvePartialDeliveryAction(input: { requestId: string; contractId: string; unitIds: string[]; reason: string }) {
+  return act((a) => approvePartialDelivery(a, input));
 }
 export async function acceptOfferAction(input: { requestId: string; offerId: string }) {
   return act((a) => acceptFreedOffer(a, input));
 }
 export async function dismissOfferAction(input: { requestId: string; offerId: string }) {
   return act((a) => dismissFreedOffer(a, input));
+}
+export async function updatePromisedDateAction(input: { requestId: string; contractId: string; date: string; reason: string }) {
+  return act((a) => updatePromisedDate(a, input));
 }

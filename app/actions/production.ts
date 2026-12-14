@@ -15,7 +15,7 @@ import {
 export async function createProductionAction(input: ProductionRequestInput) {
   return act((a) => createProductionRequest(a, input));
 }
-export async function advanceProductionAction(input: { requestId: string; productionRequestId: string; to: "IN_PROGRESS" | "READY" }) {
+export async function advanceProductionAction(input: { requestId: string; productionRequestId: string; to: "IN_PROGRESS" | "READY"; expectedReadyDate?: string | null }) {
   return act((a) => advanceProduction(a, input));
 }
 export async function factoryInfoAction(input: { requestId: string; productionRequestId: string; expectedReadyDate?: string | null; factoryNote?: string | null }) {

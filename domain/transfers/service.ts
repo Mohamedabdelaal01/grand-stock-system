@@ -1,3 +1,4 @@
+import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
@@ -183,6 +184,9 @@ export async function receiveTransferScan(actor: Actor, input: { requestId: stri
       finished = true;
     }
     await audit(tx, actor, "transfer.receive_unit", "transfer", t.id, null, { unit: u.serial, finished });
+    // D3: a reserved unit arriving may complete its contract in one place.
+    const alloc = await tx.allocation.findFirst({ where: { unitId: u.id, isActive: true, reservation: { status: "APPROVED" } }, select: { reservation: { select: { contractId: true } } } });
+    if (alloc) await notifyIfReadyForDelivery(tx, alloc.reservation.contractId);
     await emit(tx, { type: "transfer", ids: [t.id] });
     await emit(tx, { type: "stock" });
     return { serial: u.serial, already: false, received, total: t.items.length, finished };

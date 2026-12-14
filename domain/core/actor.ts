@@ -7,6 +7,8 @@ export interface Actor {
   locationId: string | null;
   nameAr: string;
   ip?: string | null;
+  /** FACTORY_MANAGER only (follow-up 03): null/undefined = both divisions. */
+  factoryDivisionId?: string | null;
 }
 
 /** System actor used by jobs (housekeeping, backup). */

@@ -139,3 +139,32 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
 51. **"Ready for delivery" is computed after approvals, factory receipts and fills from stock**:
     when everything still owed on a contract is reserved, sales, the branch manager and the
     warehouse get `contract.ready_for_delivery`.
+
+## Follow-up 03 (factory divisions, whole-contract delivery)
+
+52. **Category → division mapping:** انتريهات and ركنات → UPH; غرف نوم, غرف سفرة and the kids'
+    category → WOOD; anything not listed (today مكملات) → WOOD via
+    `UNASSIGNED_CATEGORY_DIVISION`. ADMIN can move a category later; requests already made keep
+    their division.
+53. **"غرف أطفال" is renamed in place to "غرف أطفال وشبابي"** (same row, same id) when no
+    شبابي category exists, so the spec's name is used without a duplicate category.
+54. **Existing factory managers start without a division** (they see both) and ADMIN gets a
+    banner until each one is set; "الاتنين" is the explicit choice for a general manager.
+55. **Defaults:** PROMISED_DATE_REQUIRED true, PRODUCTION_BUFFER_DAYS 3, COORDINATION_GAP_DAYS 3,
+    PARTIAL_DELIVERY_EXCEPTION false. Contracts made before the change keep a null promised date
+    (no lateness computed for them).
+56. **READY counts as "today"** for a division's expected date; a request still without a date
+    makes the expected complete date unknown, and 5 days before the customer's date it raises
+    promise_at_risk once (housekeeping).
+57. **Chip order on "عقود مشتركة":** the other side ready > late vs the customer > dates gap >
+    on track. A contract counts as shared when it has open requests in two divisions, or one
+    division while other pieces are already reserved.
+58. **Delivery happens from one place:** if a contract's units sit in a branch and the
+    warehouse, the warehouse transfers them first; the deliverer is whoever holds that place
+    (warehouse manager or the branch's manager). Scans are only checked; one call delivers all.
+59. **The CEO's daily line is in-app only** (once a Cairo day, kept in app_settings
+    `coordination.digest_day`), so the approved WhatsApp daily summary template is untouched.
+60. **The partly-delivered demo contract is now a ready one** (partial delivery no longer exists
+    without the exception); the demo has two division managers (`factory.uph`, `factory.wood`)
+    and the old `factory` account is the general manager.
+

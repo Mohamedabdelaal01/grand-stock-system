@@ -6,6 +6,7 @@ import { expireHolds } from "@/domain/contracts/service";
 import { storage } from "@/lib/storage";
 import { countdown } from "@/lib/format";
 import { dailyDomainCheck } from "@/domain/site/status";
+import { coordinationSweep } from "@/domain/factory/coordination";
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -92,6 +93,11 @@ export async function housekeeping(now = new Date()) {
   out.sessions = (await prisma.session.deleteMany({ where: { expiresAt: { lt: now } } })).count;
   out.loginAttempts = (await prisma.loginAttempt.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - DAY) } } })).count;
   out.idempotencyKeys = (await prisma.idempotencyKey.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - 30 * DAY) } } })).count;
+  // Follow-up 03 C5: promise-at-risk for requests still without a date close to the customer's
+  // date, plus the CEO's daily line of late contracts.
+  const coord = await withTx((tx) => coordinationSweep(tx));
+  out.promiseAtRisk = coord.risk;
+  out.ceoDigest = coord.digest;
   // Phase A: once a day, confirm the production domain still reaches this system.
   try {
     out.domainCheck = (await dailyDomainCheck(now)) ? 1 : 0;

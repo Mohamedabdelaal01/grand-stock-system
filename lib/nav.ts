@@ -37,8 +37,8 @@ export const TABS: Record<Role, NavItem[]> = {
   FACTORY_MANAGER: [
     { href: "/factory", label: "المطلوب", icon: "gauge" },
     { href: "/factory/requests", label: "الطلبات", icon: "list" },
+    { href: "/factory/shared", label: "عقود مشتركة", icon: "files" },
     { href: "/quality", label: "الجودة", icon: "clipboard" },
-    { href: "/stock", label: "المخزون", icon: "boxes" },
   ],
   CEO: [
     { href: "/dashboard", label: "اللوحة", icon: "gauge" },
@@ -76,6 +76,7 @@ export const MORE: Record<Role, NavItem[]> = {
   ],
   COUNTER: [],
   FACTORY_MANAGER: [
+    { href: "/stock", label: "المخزون", icon: "boxes" },
     { href: "/catalog", label: "الكتالوج", icon: "tags" },
     { href: "/reports", label: "التقارير", icon: "sheet" },
     { href: "/notifications", label: "الإشعارات", icon: "bell" },
@@ -84,6 +85,7 @@ export const MORE: Record<Role, NavItem[]> = {
     { href: "/stock", label: "المخزون", icon: "boxes" },
     { href: "/contracts", label: "العقود", icon: "files" },
     { href: "/factory", label: "طلب المصنع", icon: "factory" },
+    { href: "/factory/shared", label: "عقود مشتركة", icon: "files" },
     { href: "/quality", label: "جودة المصنع", icon: "clipboard" },
     { href: "/returns", label: "المرتجعات", icon: "history" },
     { href: "/transfers", label: "التحويلات", icon: "truck" },

@@ -11,7 +11,7 @@ import { claimDue, heartbeat, queueDailySummary, sendClaimed, tick as tickAll, T
 import { cairoParts, cairoWallToUtc } from "@/domain/notifications/whatsapp/quiet";
 import { handleWebhook, REPLY_AUTO, REPLY_STOPPED, verifySignature } from "@/domain/notifications/whatsapp/webhook";
 import { ensureTemplateRows } from "@/domain/notifications/whatsapp/sync";
-import { addUnits, makeUser as makeAnyUser, makeVariant, rid } from "../helpers/fixtures";
+import { addUnits, makeUser as makeAnyUser, makeVariant, rid, inDays } from "../helpers/fixtures";
 
 /** Users made by this file: the worker passes below only touch their rows, never other files' data. */
 const mine: string[] = [];
@@ -58,7 +58,7 @@ async function contractWithHold(by: Actor = sales) {
   const v = await makeVariant([["سرير", 1], ["كومود", 2]]);
   await addUnits(v.skus["سرير"]!.id, "WH1", 1);
   await addUnits(v.skus["كومود"]!.id, "WH1", 2);
-  const res = await createContractRequest(by, {
+  const res = await createContractRequest(by, { promisedDeliveryDate: inDays(30),
     requestId: rid(),
     contractNumber: `W-${Date.now()}-${Math.floor(Math.random() * 1e4)}`,
     customerName: "مدام سعاد الخاصة",

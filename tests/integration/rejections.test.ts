@@ -6,7 +6,7 @@ import { advanceProduction, createProductionRequest, receiveProduction } from "@
 import { authorizeAttachment, sniffImage, uploadPhoto } from "@/domain/production/attachments";
 import { listRejections, qualitySummary } from "@/domain/queries/quality";
 import { getProduction } from "@/domain/queries/production";
-import { loc, makePdf, makeUser, makeVariant, reqStatus, rid } from "../helpers/fixtures";
+import { loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, otherManager: Actor, otherSales: Actor, factory: Actor, wh: Actor, ceo: Actor;
 
@@ -28,7 +28,7 @@ beforeAll(async () => {
 /** A contract short of 2 كومود with a READY production request for them. */
 async function readyRequest(qty = 2) {
   const v = await makeVariant([["كومود", qty]]);
-  const c = await createContractRequest(sales, {
+  const c = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
     requestId: rid(), contractNumber: `Q-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, customerName: "عميل", customerPhone: "01012345678",
     lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
   });
@@ -38,7 +38,7 @@ async function readyRequest(qty = 2) {
     requestId: rid(), purpose: "CONTRACT", contractId: c.contractId, variantId: v.variant.id, attachmentId: pdf.id,
     lines: [{ pieceSkuId: v.skus["كومود"]!.id, qty, requirementId: r!.requirementId }],
   });
-  await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+  await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
   await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
   const line = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: pr.id } });
   return { v, c, pr, line, wh1: await loc("WH1") };
@@ -127,7 +127,7 @@ describe("B: rejecting defective pieces at production receipt", () => {
 
   it("READY → IN_PROGRESS is refused outside the receipt service", async () => {
     const { pr } = await readyRequest(1);
-    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" })).rejects.toThrow(
+    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) })).rejects.toThrow(
       /مش ممكن طلب التصنيع تتحول من "جاهز للاستلام" لـ "تحت التصنيع"/,
     );
   });

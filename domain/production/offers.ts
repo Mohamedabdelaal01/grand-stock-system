@@ -130,7 +130,7 @@ export async function acceptFreedOffer(actor: Actor, input: { requestId: string;
       reservationId: reservation.id,
       requestCancelled,
     });
-    await notifyUsers(tx, await factoryManagers(tx), {
+    await notifyUsers(tx, await factoryManagers(tx, request.divisionId), {
       type: requestCancelled ? "production.cancelled" : "production.reduced",
       titleAr: requestCancelled ? `طلب ${request.code} اتلغى` : `طلب ${request.code} قلّ قطعة`,
       bodyAr: requestCancelled

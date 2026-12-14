@@ -1,3 +1,5 @@
+import { contractStates } from "@/domain/contracts/readiness";
+import { getSettings } from "@/domain/core/settings";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import type { Actor } from "@/domain/core/actor";
@@ -160,6 +162,16 @@ export async function listContracts(
   }));
 }
 
+/** Follow-up 03 E: open contracts in scope whose expected complete date is after the customer's date. */
+export async function lateContractIds(actor: Actor) {
+  const open = await prisma.contract.findMany({
+    where: { AND: [scopeContracts(actor), { status: "OPEN", promisedDeliveryDate: { not: null } }] },
+    select: { id: true },
+  });
+  const states = await contractStates(prisma, open.map((c) => c.id));
+  return [...states.values()].filter((s) => s.late).map((s) => s.contractId);
+}
+
 export async function getContract(actor: Actor, id: string) {
   const c = await prisma.contract.findFirst({
     where: { AND: [{ id }, scopeContracts(actor)] },
@@ -197,12 +209,25 @@ export async function deliverableContracts(actor: Actor, q?: string) {
     include: { reservation: { include: { contract: { include: { branch: true } } } } },
     take: 500,
   });
-  const map = new Map<string, { id: string; contractNumber: string; customerName: string; branch: string; units: number }>();
+  const map = new Map<string, { id: string; contractNumber: string; customerName: string; branch: string; units: number; partial: boolean }>();
   for (const a of allocs) {
     const c = a.reservation.contract;
-    const e = map.get(c.id) ?? { id: c.id, contractNumber: c.contractNumber, customerName: c.customerName, branch: c.branch.nameAr, units: 0 };
+    const e = map.get(c.id) ?? { id: c.id, contractNumber: c.contractNumber, customerName: c.customerName, branch: c.branch.nameAr, units: 0, partial: false };
     e.units++;
     map.set(c.id, e);
   }
-  return [...map.values()];
+  // Follow-up 03 D3: only contracts that are ready as a whole (all in one place, nothing in
+  // transit), or that carry the branch manager's partial-delivery approval.
+  const states = await contractStates(prisma, [...map.keys()]);
+  const settings = await getSettings(prisma);
+  const approvals = settings.partialDeliveryException
+    ? new Set((await prisma.partialDeliveryApproval.findMany({ where: { contractId: { in: [...map.keys()] }, usedAt: null, expiresAt: { gt: new Date() } }, select: { contractId: true } })).map((a) => a.contractId))
+    : new Set<string>();
+  const out = [];
+  for (const e of map.values()) {
+    const s = states.get(e.id);
+    if (s?.ready && s.units.length === e.units) out.push(e);
+    else if (approvals.has(e.id)) out.push({ ...e, partial: true });
+  }
+  return out;
 }

@@ -23,6 +23,8 @@ export const userSchema = z.object({
   locationId: uuidSchema.nullish().or(z.literal("").transform(() => null)),
   isActive: z.boolean().default(true),
   password: z.string().optional().nullable(),
+  /** FACTORY_MANAGER only (follow-up 03): a division id, "BOTH", or empty = not decided yet. */
+  factoryDivision: z.union([z.literal("BOTH"), uuidSchema]).nullish().or(z.literal("").transform(() => null)),
 });
 
 function stripHash<T extends { passwordHash?: string }>(u: T) {
@@ -48,7 +50,20 @@ export async function saveUser(actor: Actor, raw: z.input<typeof userSchema>) {
       where: { OR: [{ phone: input.phone }, { username: input.username }], ...(input.id ? { NOT: { id: input.id } } : {}) },
     });
     if (dup) throw new DomainError(dup.phone === input.phone ? "رقم الموبايل ده متسجل لمستخدم تاني" : "اسم المستخدم ده مستخدم");
+    let factoryDivisionId: string | null = null;
+    let factoryDivisionSetAt: Date | null = null;
+    if (input.role === "FACTORY_MANAGER" && input.factoryDivision) {
+      if (input.factoryDivision !== "BOTH") {
+        const div = await tx.factoryDivision.findUnique({ where: { id: input.factoryDivision } });
+        if (!div || !div.isActive) throw new DomainError("القسم ده مش موجود");
+        factoryDivisionId = div.id;
+      }
+      const before = input.id ? await tx.user.findUnique({ where: { id: input.id }, select: { factoryDivisionId: true, factoryDivisionSetAt: true } }) : null;
+      factoryDivisionSetAt = before?.factoryDivisionSetAt && before.factoryDivisionId === factoryDivisionId ? before.factoryDivisionSetAt : new Date();
+    }
     const data = {
+      factoryDivisionId,
+      factoryDivisionSetAt,
       nameAr: input.nameAr,
       phone: input.phone,
       username: input.username,
@@ -122,6 +137,10 @@ export const settingsSchema = z.object({
   countApprovalThreshold: z.coerce.number().int().min(0).max(1000),
   pdfMaxMb: z.coerce.number().int().min(1).max(50),
   digits: z.enum(["latin", "arabic-indic"]),
+  promisedDateRequired: z.boolean(),
+  productionBufferDays: z.coerce.number().int().min(0).max(60),
+  coordinationGapDays: z.coerce.number().int().min(0).max(60),
+  partialDeliveryException: z.boolean(),
 });
 
 export async function saveSettings(actor: Actor, raw: z.input<typeof settingsSchema>) {
