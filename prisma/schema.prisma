@@ -260,14 +260,16 @@ model User {
   /// Set when ADMIN chose the division (or "الاتنين"); null = still to be decided.
   factoryDivisionSetAt DateTime?        @map("factory_division_set_at") @db.Timestamptz(3)
 
-  location           Location?             @relation(fields: [locationId], references: [id])
-  factoryDivision    FactoryDivision?      @relation(fields: [factoryDivisionId], references: [id])
-  notificationPrefs  NotificationPref[]    @relation("PrefUser")
+  location           Location?                 @relation(fields: [locationId], references: [id])
+  factoryDivision    FactoryDivision?          @relation(fields: [factoryDivisionId], references: [id])
+  notificationPrefs  NotificationPref[]        @relation("PrefUser")
   whatsappDeliveries WhatsappDelivery[]
   sessions           Session[]
   notifications      Notification[]
-  rejections         ProductionRejection[] @relation("RejectionCreator")
-  returns            CustomerReturn[]      @relation("ReturnRecorder")
+  rejections         ProductionRejection[]     @relation("RejectionCreator")
+  returns            CustomerReturn[]          @relation("ReturnRecorder")
+  partialApprovals   PartialDeliveryApproval[] @relation("PartialApprover")
+  partialUses        PartialDeliveryApproval[] @relation("PartialUser")
 
   @@index([role, locationId])
   @@map("users")
@@ -494,15 +496,18 @@ model Contract {
   waitingNotifiedOn    DateTime?      @map("waiting_notified_on") @db.Date
   riskNotifiedAt       DateTime?      @map("risk_notified_at") @db.Timestamptz(3)
   datesGapKey          String?        @map("dates_gap_key")
+  /// Follow-up 03 D: contract.ready_for_delivery already sent for the current readiness.
+  readyNotifiedAt      DateTime?      @map("ready_notified_at") @db.Timestamptz(3)
   createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branch       Location              @relation("ContractBranch", fields: [branchId], references: [id])
-  lines        ContractLine[]
-  requirements ContractRequirement[]
-  reservations Reservation[]
-  prodRequests ProductionRequest[]
-  returns      CustomerReturn[]
+  branch           Location                  @relation("ContractBranch", fields: [branchId], references: [id])
+  lines            ContractLine[]
+  requirements     ContractRequirement[]
+  reservations     Reservation[]
+  prodRequests     ProductionRequest[]
+  partialApprovals PartialDeliveryApproval[]
+  returns          CustomerReturn[]
 
   @@unique([branchId, contractNumber])
   @@index([contractNumber])
@@ -1097,4 +1102,25 @@ model WorkerHeartbeat {
   info       Json     @default("{}")
 
   @@map("worker_heartbeats")
+}
+
+/// Follow-up 03 D3: the branch manager's one-time exception to whole-contract delivery.
+model PartialDeliveryApproval {
+  id              String    @id @default(uuid()) @db.Uuid
+  contractId      String    @map("contract_id") @db.Uuid
+  approvedBy      String    @map("approved_by") @db.Uuid
+  reason          String
+  unitIds         String[]  @map("unit_ids") @db.Uuid
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt          DateTime? @map("used_at") @db.Timestamptz(3)
+  usedBy          String?   @map("used_by") @db.Uuid
+  clientRequestId String    @unique @map("client_request_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  contract Contract @relation(fields: [contractId], references: [id])
+  approver User     @relation("PartialApprover", fields: [approvedBy], references: [id])
+  user     User?    @relation("PartialUser", fields: [usedBy], references: [id])
+
+  @@index([contractId])
+  @@map("partial_delivery_approvals")
 }

@@ -575,15 +575,19 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
         await tx.allocation.create({ data: { reservationId: res.id, requirementId: c.line.requirementId, unitId: u.id } });
       }
       const ids = [pr.contract.salesUserId, ...(await branchManagers(tx, pr.contract.branchId))];
-      await notifyUsers(tx, ids, {
-        type: "production.received",
-        titleAr: `وصلت المخزن واتسكّنت على عقد رقم ${pr.contract.contractNumber}`,
-        bodyAr: `${created.length} قطعة من ${pr.variant.model.nameAr} ${pr.variant.finish.nameAr} — جاهزة للتسليم`,
-        link: `/contracts/${pr.contract.id}`,
-        event: "production.received",
-        wa: { params: [created.length, pr.code], path: `/production/${pr.id}` },
-      });
-      await notifyIfReadyForDelivery(tx, pr.contract.id);
+      // D4: the whole contract ready → contract.ready_for_delivery; one part only → an
+      // informational "part arrived" (WhatsApp off by default), never "جاهزة للتسليم".
+      const whole = await notifyIfReadyForDelivery(tx, pr.contract.id);
+      if (!whole) {
+        await notifyUsers(tx, ids, {
+          type: "contract.part_arrived",
+          titleAr: `جزء من عقد ${pr.contract.contractNumber} وصل المخزن ومستني باقي العقد`,
+          bodyAr: `${created.length} قطعة من ${pr.variant.model.nameAr} ${pr.variant.finish.nameAr} اتسكّنت على العقد — التسليم لما العقد يكمل كله`,
+          link: `/contracts/${pr.contract.id}`,
+          event: "contract.part_arrived",
+          wa: { params: [pr.contract.contractNumber], path: `/contracts/${pr.contract.id}` },
+        });
+      }
       await evaluateCoordination(tx, pr.contract.id, complete ? { readyDivisionId: pr.divisionId } : {});
       await emit(tx, { type: "contract", ids: [pr.contract.id], branchId: pr.contract.branchId });
     } else if (pr.purpose === "DISPLAY") {

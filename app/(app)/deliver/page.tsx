@@ -18,7 +18,7 @@ export default async function DeliverPickPage({ searchParams }: { searchParams: 
   const rows = await deliverableContracts(actor, term);
   return (
     <>
-      <PageHeader title="تسليم لعميل" subtitle="اختار العقد وبعدين امسح كل قطعة وهي خارجة" />
+      <PageHeader title="تسليم لعميل" subtitle="العقود الجاهزة كلها بس — اختار العقد وامسح كل قطعه وبعدين سلّم" />
       <form className="mb-4 flex gap-2" role="search">
         <label htmlFor="dq" className="sr-only">رقم العقد</label>
         <Input id="dq" name="q" defaultValue={q ?? ""} placeholder="رقم العقد" inputMode="numeric" dir="ltr" className="max-w-xs text-start" />
@@ -27,7 +27,11 @@ export default async function DeliverPickPage({ searchParams }: { searchParams: 
       {rows.length === 0 ? (
         <EmptyState
           title={term ? "مفيش عقد بالرقم ده جاهز للتسليم" : "مفيش عقود جاهزة للتسليم"}
-          hint={actor.role === "WAREHOUSE_MANAGER" ? "العقد بيظهر هنا لما يكون عليه قطع متسكّنة في المخزن." : "العقد بيظهر هنا لما يكون عليه قطع متسكّنة في فرعك."}
+          hint={
+            actor.role === "WAREHOUSE_MANAGER"
+              ? "العقد بيظهر هنا لما يكمل كله ويبقى كل قطعه متسكّنة في المخزن — العميل بيستلم العقد كامل مرة واحدة."
+              : "العقد بيظهر هنا لما يكمل كله ويبقى كل قطعه متسكّنة في فرعك — العميل بيستلم العقد كامل مرة واحدة."
+          }
         />
       ) : (
         <ul className="space-y-2">
@@ -38,7 +42,7 @@ export default async function DeliverPickPage({ searchParams }: { searchParams: 
                   عقد <Code>{c.contractNumber}</Code> — {c.customerName}
                 </span>
                 <span className="text-ink-2">
-                  {c.branch} — {formatNumber(c.units)} قطعة جاهزة
+                  {c.branch} — {formatNumber(c.units)} قطعة {c.partial ? "(تسليم جزئي بموافقة)" : "— العقد كامل"}
                 </span>
               </Link>
             </li>

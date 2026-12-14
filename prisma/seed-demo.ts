@@ -15,7 +15,8 @@ import { addOpeningBalance, changeCondition } from "@/domain/stock/service";
 import { createContractRequest, decideReservation, cancelContract } from "@/domain/contracts/service";
 import { addDays, cairoToday } from "@/domain/contracts/dates";
 import { requirementStatus } from "@/domain/contracts/requirements";
-import { deliverScan } from "@/domain/contracts/delivery";
+import { deliverContract, deliveryPlan } from "@/domain/contracts/delivery";
+import { contractState } from "@/domain/contracts/readiness";
 import { uploadPdf, uploadPhoto } from "@/domain/production/attachments";
 import { decideReturn, fillShortageFromStock, recordReturn } from "@/domain/returns/service";
 import { advanceProduction, createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
@@ -204,13 +205,15 @@ export async function seedDemo() {
       notes, urgent, lines, neededBy: new Date(Date.now() + 21 * 86_400_000).toISOString().slice(0, 10),
     });
   };
+  // Follow-up 03 D3: the whole contract goes out at once, from the one place its units are in.
   const deliverAll = async (contractId: string) => {
-    const allocs = await prisma.allocation.findMany({ where: { isActive: true, reservation: { contractId, status: "APPROVED" } }, include: { unit: { include: { location: true } } } });
-    for (const a of allocs) {
-      const actor = a.unit.location.type === "WAREHOUSE" ? wm : bm[a.unit.location.code]!;
-      await deliverScan(actor, { requestId: rid(), contractId, scan: a.unit.serial });
-    }
+    const st = (await contractState(prisma, contractId))!;
+    const where = await prisma.location.findUniqueOrThrow({ where: { id: st.units[0]!.locationId } });
+    const actor = where.type === "WAREHOUSE" ? wm : bm[where.code]!;
+    const plan = await deliveryPlan(prisma, actor, contractId);
+    await deliverContract(actor, { requestId: rid(), contractId, unitIds: plan.units.map((u) => u.unitId) });
   };
+
 
   // 4 holds waiting for approval
   for (const [b, c] of [["NSR", "MODERN-GRY"], ["MAD", "OSLO-GRY"], ["HLW", "VENICE-OAK"], ["ALX", "STAR-WHT"]] as const) await contract(sales[b]!, [c]);
@@ -279,7 +282,7 @@ export async function seedDemo() {
     const lines = await linesOf(pr.id);
     await receiveProduction(wm, { requestId: rid(), productionRequestId: pr.id, warehouseId: WH.id, lines: lines.filter((l) => l.qty > l.qtyReceived).map((l) => ({ lineId: l.id, qty: l.qty - l.qtyReceived })) });
   }
-  // 3 delivered (+1 partly delivered)
+  // 3 delivered (+1 ready for delivery)
   const delivered: Record<string, string> = {};
   for (const [b, c] of [["NSR", "NOVA-WALD"], ["AIN", "STAR-OAK"], ["HLW", "OSLO-GRY"]] as const) {
     const r = await contract(bm[b]!, [c]);
@@ -313,11 +316,8 @@ export async function seedDemo() {
     });
     await decideReturn(bm.AIN!, { requestId: rid(), returnId: ret.returnId, decision: "NO_REPLACEMENT", note: "العميل لقى دولاب عنده ومش محتاجه" });
   }
-  {
-    const r = await contract(bm.ALX!, ["VENICE-GRY"]);
-    const allocs = await prisma.allocation.findMany({ where: { isActive: true, reservation: { contractId: r.contractId } }, include: { unit: true }, take: 2 });
-    for (const a of allocs) await deliverScan(wm, { requestId: rid(), contractId: r.contractId, scan: a.unit.serial });
-  }
+  // One contract ready as a whole in the warehouse, waiting for the delivery (D3).
+  await contract(bm.ALX!, ["VENICE-GRY"]);
   // 2 cancelled (one with a request in production → converted to STOCK)
   {
     const r = await contract(sales.FSL!, ["MODERN-GRY"]);

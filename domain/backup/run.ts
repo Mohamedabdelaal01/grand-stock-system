@@ -20,6 +20,7 @@ export const BUSINESS_TABLES = [
   "audit_logs", "notifications", "app_settings", "freed_stock_offers",
   "production_rejections", "entity_attachments", "customer_returns", "customer_return_items",
   "factory_divisions",
+  "partial_delivery_approvals",
 ] as const;
 
 export type Snapshot = { counts: Record<string, number>; maxMovementId: string; maxAuditId: string };

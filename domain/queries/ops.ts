@@ -1,3 +1,4 @@
+import { contractStates } from "@/domain/contracts/readiness";
 import { prisma, type Prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { ForbiddenError, NotFoundError } from "@/domain/core/errors";
@@ -112,5 +113,50 @@ export async function warehouseFeed() {
     }),
     prisma.stockUnit.count({ where: { status: "DAMAGED", location: { type: "WAREHOUSE" } } }),
   ]);
-  return { ready, dispatched, drafts, toApprove, labels, deliverReservations: toDeliver.length, deliverUnits: toDeliver.reduce((s, r) => s + r._count._all, 0), damaged };
+  const completion = await contractsAwaitingCompletion();
+  return {
+    ready, dispatched, drafts, toApprove, labels,
+    deliverReservations: toDeliver.length,
+    deliverUnits: toDeliver.reduce((s, r) => s + r._count._all, 0),
+    readyContracts: completion.ready,
+    waiting: completion.waiting,
+    damaged,
+  };
+}
+
+/**
+ * Follow-up 03 D2: open contracts with pieces already reserved in the warehouse, split into the
+ * ones ready as a whole and the ones still waiting for other parts (what is ready, what is missing).
+ */
+export async function contractsAwaitingCompletion(take = 50) {
+  const rows = await prisma.allocation.findMany({
+    where: { isActive: true, reservation: { status: "APPROVED", contract: { status: "OPEN" } }, unit: { location: { type: "WAREHOUSE" } } },
+    select: { reservation: { select: { contractId: true } } },
+    distinct: ["reservationId"],
+  });
+  const ids = [...new Set(rows.map((r) => r.reservation.contractId))];
+  const [states, contracts] = await Promise.all([
+    contractStates(prisma, ids),
+    prisma.contract.findMany({ where: { id: { in: ids } }, select: { id: true, branch: { select: { nameAr: true } } } }),
+  ]);
+  const branch = new Map(contracts.map((c) => [c.id, c.branch.nameAr]));
+  let ready = 0;
+  const waiting = [];
+  for (const s of states.values()) {
+    if (s.ready) {
+      ready++;
+      continue;
+    }
+    waiting.push({
+      id: s.contractId,
+      contractNumber: s.contractNumber,
+      branch: branch.get(s.contractId) ?? "",
+      reserved: s.reserved,
+      owed: s.owed,
+      waits: s.waits,
+      expected: s.expectedUnknown ? null : s.expectedComplete,
+    });
+  }
+  waiting.sort((a, b) => (a.expected ?? "9999").localeCompare(b.expected ?? "9999"));
+  return { ready, waiting: waiting.slice(0, take) };
 }

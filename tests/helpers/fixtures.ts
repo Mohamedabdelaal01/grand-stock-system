@@ -124,3 +124,10 @@ export async function withSetting<T>(key: string, value: unknown, fn: () => Prom
     await prisma.appSetting.upsert({ where: { key }, create: { key, value: def as never }, update: { value: def as never } });
   }
 }
+
+/** Follow-up 03 D3: deliver everything the actor may deliver on the contract, in one step. */
+export async function deliverAll(actor: Actor, contractId: string) {
+  const { deliveryPlan, deliverContract } = await import("@/domain/contracts/delivery");
+  const plan = await deliveryPlan(prisma, actor, contractId);
+  return deliverContract(actor, { requestId: rid(), contractId, unitIds: plan.units.map((u) => u.unitId) });
+}

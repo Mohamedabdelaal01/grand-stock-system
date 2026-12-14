@@ -19,6 +19,7 @@ import { getSettings } from "@/domain/core/settings";
 import { prisma } from "@/lib/db";
 import { FillFromStock } from "./fill-from-stock";
 import { PromisedDateEdit } from "./promised-date";
+import { PartialApproval } from "./partial-approval";
 import { ContractTimeline } from "@/components/domain/contract-timeline";
 import { contractState } from "@/domain/contracts/readiness";
 import { cairoToday } from "@/domain/contracts/dates";
@@ -44,10 +45,6 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const isBM = actor.role === "BRANCH_MANAGER" && actor.locationId === c.branchId;
   const open = c.status === "OPEN";
   const shortVariants = [...new Map(c.pieces.filter((p) => p.qtyShort > 0).map((p) => [p.variantId, p])).values()];
-  const readyHere = c.pieces.some((p) =>
-    p.units.some((u) => u.reservationStatus === "APPROVED" && (u.status === "IN_STOCK" || u.status === "ON_DISPLAY")),
-  );
-  const canDeliver = open && readyHere && (actor.role === "WAREHOUSE_MANAGER" || isBM);
   const shortPieces = c.pieces.filter((p) => p.qtyShort > 0);
   const [returns, canReturn, free, settings, state] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
@@ -56,6 +53,20 @@ export default async function ContractPage({ params, searchParams }: { params: P
     getSettings(prisma),
     contractState(prisma, c.id),
   ]);
+  const approvals = await prisma.partialDeliveryApproval.findMany({
+    where: { contractId: c.id },
+    orderBy: { createdAt: "desc" },
+    include: { approver: { select: { nameAr: true } }, user: { select: { nameAr: true } } },
+  });
+  const now = new Date();
+  const activeApproval = settings.partialDeliveryException ? approvals.find((a) => !a.usedAt && a.expiresAt > now) : undefined;
+  // D3: delivery opens for the whole contract only (or under an active partial approval), by
+  // whoever holds the place where all the units are.
+  const where = state?.units.find((u) => u.status !== "IN_TRANSIT");
+  const holdsPlace = !!where && (actor.role === "WAREHOUSE_MANAGER" ? where.locationType === "WAREHOUSE" : isBM && where.locationId === actor.locationId);
+  const canDeliver = open && holdsPlace && (!!state?.ready || !!activeApproval);
+  const canApprovePartial =
+    settings.partialDeliveryException && open && isBM && !!state && !state.ready && !activeApproval && state.units.some((u) => u.status !== "IN_TRANSIT");
 
   return (
     <>
@@ -113,6 +124,31 @@ export default async function ContractPage({ params, searchParams }: { params: P
             action={isBM ? <PromisedDateEdit contractId={c.id} current={state.promised} today={cairoToday()} /> : undefined}
           />
         </div>
+      ) : null}
+
+      {approvals.length || canApprovePartial ? (
+        <Section title="تسليم جزئي" action={canApprovePartial && state ? <PartialApproval contractId={c.id} units={state.units.filter((u) => u.status !== "IN_TRANSIT").map((u) => ({ unitId: u.unitId, serial: u.serial, piece: u.piece, location: u.locationName }))} /> : undefined}>
+          {approvals.length ? (
+            <ul className="space-y-2" data-testid="partial-approvals">
+              {approvals.map((a) => (
+                <li key={a.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
+                  <p className="font-medium">
+                    موافقة {a.approver.nameAr} على {a.unitIds.length} قطعة — {a.reason}
+                  </p>
+                  <p className="text-[15px] text-ink-2">
+                    {a.usedAt
+                      ? `اتسلّمت ${formatDateTime(a.usedAt)}${a.user ? ` — ${a.user.nameAr}` : ""}`
+                      : a.expiresAt > now
+                        ? `شغالة لمرة واحدة — باقي ${countdown(a.expiresAt)}`
+                        : "انتهت من غير ما تتستخدم"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-ink-2">العميل بيستلم العقد كامل. لو طلب كتابة يستلم جزء، تقدر توافق على تسليم جزئي لمرة واحدة.</p>
+          )}
+        </Section>
       ) : null}
 
       <Section title="القطع">

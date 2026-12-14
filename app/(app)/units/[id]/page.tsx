@@ -9,6 +9,8 @@ import { UnitStatusBadge } from "@/components/domain/status-badge";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { UnitConditionActions } from "./condition";
+import { prisma } from "@/lib/db";
+import { contractState } from "@/domain/contracts/readiness";
 
 export const metadata = { title: "قطعة" };
 
@@ -25,6 +27,11 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
   }
   const alloc = u.allocations[0];
   const showContract = alloc && (actor.role !== "BRANCH_MANAGER" || alloc.reservation.contract.branchId === actor.locationId) && actor.role !== "FACTORY_MANAGER";
+  // D2: a reserved unit of an incomplete contract waits for the rest of the contract.
+  const waiting =
+    showContract && alloc.reservation.status === "APPROVED" && alloc.reservation.contract.status === "OPEN"
+      ? await contractState(prisma, alloc.reservation.contractId)
+      : null;
   return (
     <>
       <PageHeader
@@ -49,6 +56,14 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
                   <Link href={`/contracts/${alloc.reservation.contractId}`} className="underline underline-offset-4">
                     <Code>{alloc.reservation.contract.contractNumber}</Code> — {alloc.reservation.contract.customerName}
                   </Link>
+                  {waiting && !waiting.ready ? (
+                    <div className="mt-1 text-[15px] text-held" data-testid="unit-waiting">
+                      <p className="font-medium">متسكّن — مستني باقي العقد</p>
+                      <ul>{waiting.waits.map((w) => <li key={w}>{w}</li>)}</ul>
+                    </div>
+                  ) : waiting?.ready ? (
+                    <p className="mt-1 text-[15px] text-success">العقد كله جاهز للتسليم</p>
+                  ) : null}
                 </dd>
               </>
             ) : null}

@@ -6,7 +6,7 @@ const ACTION_AR: Record<string, string> = {
   "contract.create": "سجّل عقد", "contract.cancel": "لغى عقد", "reservation.approve": "وافق على حجز", "reservation.reject": "رفض حجز",
   "reservation.expire": "انتهت مهلة حجز", "reservation.cancel": "لغى حجز", "production.create": "عمل طلب تصنيع", "production.advance": "غيّر حالة طلب تصنيع",
   "production.cancel": "لغى طلب تصنيع", "production.receive": "استلم من المصنع", "production.factory_info": "حدّث معاد المصنع",
-  "delivery.unit": "سلّم قطعة لعميل", "transfer.create": "عمل تحويل", "transfer.dispatch": "بعت تحويل", "transfer.receive_unit": "استلم قطعة من تحويل",
+  "delivery.unit": "سلّم قطعة لعميل", "delivery.contract": "سلّم عقد للعميل", "delivery.partial_approval": "وافق على تسليم جزئي", "contract.promised_date": "غيّر ميعاد التسليم للعميل", "category.division": "غيّر قسم المصنع لفئة", "transfer.create": "عمل تحويل", "transfer.dispatch": "بعت تحويل", "transfer.receive_unit": "استلم قطعة من تحويل",
   "transfer.finish": "قفل استلام تحويل", "transfer.cancel": "لغى تحويل", "transfer.edit": "عدّل تحويل", "count.create": "فتح جرد", "count.submit": "بعت جرد للاعتماد",
   "count.approve": "اعتمد جرد", "count.undo": "تراجع عن مسحة جرد", "units.opening": "رصيد افتتاحي", "labels.printed": "طبع ملصقات",
   "user.create": "ضاف مستخدم", "user.update": "عدّل مستخدم", "location.create": "ضاف مكان", "location.update": "عدّل مكان", "settings.update": "غيّر الإعدادات",

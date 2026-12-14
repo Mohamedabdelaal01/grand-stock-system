@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { createContractRequest, decideReservation } from "@/domain/contracts/service";
-import { deliverScan } from "@/domain/contracts/delivery";
+import { checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
 import { changeCondition } from "@/domain/stock/service";
@@ -30,31 +30,34 @@ async function approvedContract(qty = 2) {
   return { v, ids, res };
 }
 
-describe("R9 delivery", () => {
-  it("rejects a pending (not approved) unit and a unit of another contract; partial delivery then full", async () => {
+describe("R9 delivery (follow-up 03 D3: whole contract)", () => {
+  it("refuses before approval and other contracts' units; scanning is only a check; all units go at once", async () => {
     const { ids, res } = await approvedContract(2);
     const units = await unitStates(ids);
-    await expect(deliverScan(wh, { requestId: rid(), contractId: res.contractId, scan: units[0]!.serial })).rejects.toThrow(/موافقة/);
+    await expect(checkDeliveryScan(wh, { contractId: res.contractId, scan: units[0]!.serial })).rejects.toThrow(/موافقة/);
     await decideReservation(manager, { requestId: rid(), reservationId: res.reservationId!, approve: true });
     const other = await approvedContract(1);
     const otherUnit = (await unitStates(other.ids))[0]!;
-    await expect(deliverScan(wh, { requestId: rid(), contractId: res.contractId, scan: otherUnit.serial })).rejects.toThrow(/مش متسكّنة على العقد ده/);
-    await expect(deliverScan(otherManager, { requestId: rid(), contractId: res.contractId, scan: units[0]!.serial })).rejects.toThrow();
-    const d1 = await deliverScan(wh, { requestId: rid(), contractId: res.contractId, scan: units[0]!.qrToken });
-    expect(d1).toMatchObject({ delivered: 1, required: 2, contractDelivered: false });
-    let c = await prisma.contract.findUniqueOrThrow({ where: { id: res.contractId } });
-    expect(c.status).toBe("OPEN");
-    const d2 = await deliverScan(wh, { requestId: rid(), contractId: res.contractId, scan: units[1]!.serial.replace("U-", "") });
-    expect(d2.contractDelivered).toBe(true);
-    c = await prisma.contract.findUniqueOrThrow({ where: { id: res.contractId } });
+    await expect(checkDeliveryScan(wh, { contractId: res.contractId, scan: otherUnit.serial })).rejects.toThrow(/مش متسكّنة على العقد ده/);
+    await expect(checkDeliveryScan(otherManager, { contractId: res.contractId, scan: units[0]!.serial })).rejects.toThrow();
+    const c1 = await checkDeliveryScan(wh, { contractId: res.contractId, scan: units[0]!.qrToken });
+    expect(c1).toMatchObject({ serial: units[0]!.serial, total: 2 });
+    expect((await unitStates(ids)).every((u) => u.status === "IN_STOCK")).toBe(true);
+    // One unit scanned is not enough: enforced in the service, not only the UI.
+    await expect(deliverContract(wh, { requestId: rid(), contractId: res.contractId, unitIds: [units[0]!.id] })).rejects.toThrow(/لازم تمسح كل القطع/);
+    await expect(deliverContract(wh, { requestId: rid(), contractId: res.contractId, unitIds: [units[0]!.id, units[1]!.id, otherUnit.id] })).rejects.toThrow();
+    const d = await deliverContract(wh, { requestId: rid(), contractId: res.contractId, unitIds: [units[1]!.id, units[0]!.id] });
+    expect(d).toMatchObject({ delivered: 2, required: 2, contractDelivered: true, partial: false });
+    const c = await prisma.contract.findUniqueOrThrow({ where: { id: res.contractId } });
     expect(c.status).toBe("DELIVERED");
     const after = await unitStates(ids);
     expect(after.every((u) => u.status === "DELIVERED")).toBe(true);
     const rs = await reqStatus(res.contractId);
     expect(rs[0]).toMatchObject({ qtyDelivered: 2, qtyReserved: 0, qtyShort: 0 });
+    expect(await prisma.auditLog.count({ where: { entityId: res.contractId, action: "delivery.contract" } })).toBe(1);
   });
 
-  it("a branch manager delivers only units in his own branch", async () => {
+  it("a branch manager delivers only when every unit is in his own branch", async () => {
     const v = await makeVariant([["ترابيزة وسط", 1]]);
     const ids = await addUnits(v.skus["ترابيزة وسط"]!.id, "ALX", 1, "ON_DISPLAY");
     const res = await createContractRequest(manager, { promisedDeliveryDate: inDays(30),
@@ -63,8 +66,8 @@ describe("R9 delivery", () => {
     });
     expect(res.held).toBe(1);
     const u = (await unitStates(ids))[0]!;
-    await expect(deliverScan(wh, { requestId: rid(), contractId: res.contractId, scan: u.serial })).rejects.toThrow(/مدير الفرع/);
-    const d = await deliverScan(manager, { requestId: rid(), contractId: res.contractId, scan: u.serial });
+    await expect(checkDeliveryScan(wh, { contractId: res.contractId, scan: u.serial })).rejects.toThrow(/مدير الفرع/);
+    const d = await deliverContract(manager, { requestId: rid(), contractId: res.contractId, unitIds: [u.id] });
     expect(d.contractDelivered).toBe(true);
   });
 });
@@ -92,9 +95,8 @@ describe("R11 transfers", () => {
     expect(us.find((u) => u.id === units[0]!.id)).toMatchObject({ status: "IN_STOCK", locationId: alx.id, commitment: "RESERVED" });
     expect(await prisma.allocation.count({ where: { unitId: { in: ids }, isActive: true } })).toBe(2);
     expect((await prisma.transferItem.findFirstOrThrow({ where: { transferId: t.id, unitId: units[1]!.id, removed: false } })).missing).toBe(true);
-    // the received reserved unit can now be delivered by the branch manager
-    const d = await deliverScan(manager, { requestId: rid(), contractId: res.contractId, scan: units[0]!.serial });
-    expect(d.delivered).toBe(1);
+    // D3: the other unit is still in transit, so the contract can't be delivered yet.
+    await expect(deliverContract(manager, { requestId: rid(), contractId: res.contractId, unitIds: [units[0]!.id] })).rejects.toThrow(/في الطريق/);
 
     const v = await makeVariant([["فوتيه", 1]]);
     const [dispId] = await addUnits(v.skus["فوتيه"]!.id, "WH1", 1);

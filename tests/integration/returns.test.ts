@@ -2,7 +2,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma, withTx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { createContractRequest } from "@/domain/contracts/service";
-import { deliverScan } from "@/domain/contracts/delivery";
 import { createProductionRequest } from "@/domain/production/service";
 import { authorizeAttachment, uploadPhoto } from "@/domain/production/attachments";
 import { checkReturnScan, decideReturn, fillShortageFromStock, recordReturn } from "@/domain/returns/service";
@@ -11,7 +10,7 @@ import { getContract } from "@/domain/queries/contracts";
 import { inboxItems } from "@/domain/queries/inbox";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import { planTransition } from "@/domain/stock/state";
-import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, unitStates, inDays } from "../helpers/fixtures";
+import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, unitStates, inDays, deliverAll } from "../helpers/fixtures";
 
 let bm: Actor, sales: Actor, otherBm: Actor, otherSales: Actor, wh: Actor, factory: Actor, ceo: Actor;
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 7)]);
@@ -37,7 +36,7 @@ async function deliveredContract(qty = 1, by: Actor = sales, manager: Actor = bm
   // Hand the contract to the salesperson so "his contract" checks are meaningful.
   if (by.id !== manager.id) await prisma.contract.update({ where: { id: c.contractId }, data: { salesUserId: by.id } });
   const serials = (await unitStates(units)).map((u) => u.serial);
-  for (const s of serials) await deliverScan(wh, { requestId: rid(), contractId: c.contractId, scan: s });
+  await deliverAll(wh, c.contractId);
   return { v, c, units, serials };
 }
 
@@ -166,7 +165,7 @@ describe("C: customer returns", () => {
     await expect(fillShortageFromStock(sales, { requestId: rid(), contractId: c.contractId, requirementId: rs!.requirementId })).rejects.toMatchObject({ status: 403 });
 
     // Deliver the replacement → DELIVERED again.
-    await deliverScan(wh, { requestId: rid(), contractId: c.contractId, scan: u!.serial });
+    await deliverAll(wh, c.contractId);
     expect((await prisma.contract.findUniqueOrThrow({ where: { id: c.contractId } })).status).toBe("DELIVERED");
   });
 
