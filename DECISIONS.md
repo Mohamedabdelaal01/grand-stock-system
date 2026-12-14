@@ -181,4 +181,8 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     means the standard finish.
 63. **Model pictures are https links** (`product_models.image_url`, usually the website's
     Shopify CDN image), not files in our storage: set from the catalog form or the Excel import's
-    optional 8th column. Re-importing only fills or changes the picture of an existing model.
+    optional 8th column. Re-importing fills or changes the picture of an existing model and the
+    display name of an existing finish (the standard finish is "استاندر"); codes never change.
+64. **A انتريه/ركنة set can differ per customer** (e.g. one فوتيه instead of two): in "طقم كامل"
+    the form shows each piece's count. A changed count, like a mixed colour, turns the set into one
+    PIECE line per piece; the catalog's set itself stays as defined.

@@ -28,7 +28,11 @@ describe("model pictures", () => {
     expect(again).toMatchObject({ ok: true, summary: { models: 0, pieces: 0, images: 1 } });
     expect((await prisma.productModel.findUniqueOrThrow({ where: { code } })).imageUrl).toBe(url);
     const same = await importCatalog(admin, await xlsx([HEADER, [code, "انتريه تجربة", "انتريهات", "STD", "قياسي", "كنبة 3", 1, url]]));
-    expect(same).toMatchObject({ ok: true, summary: { images: 0 } });
+    expect(same).toMatchObject({ ok: true, summary: { images: 0, renamed: 0 } });
+    // The finish's name follows the file; its code stays.
+    const renamed = await importCatalog(admin, await xlsx([HEADER, [code, "انتريه تجربة", "انتريهات", "STD", "استاندر", "كنبة 3", 1, url]]));
+    expect(renamed).toMatchObject({ ok: true, summary: { renamed: 1, finishes: 0, variants: 0 } });
+    expect((await prisma.finish.findUniqueOrThrow({ where: { code: "STD" } })).nameAr).toBe("استاندر");
 
     const bad = await importCatalog(admin, await xlsx([HEADER, [code, "انتريه تجربة", "انتريهات", "STD", "قياسي", "كنبة 3", 1, "http://x.com/a.jpg"]]));
     expect(bad.ok).toBe(false);

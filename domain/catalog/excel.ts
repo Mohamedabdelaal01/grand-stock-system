@@ -136,7 +136,7 @@ export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportR
   });
   if (errors.length) return { ok: false, errors: errors.slice(0, 50) };
 
-  const summary = { categories: 0, finishes: 0, models: 0, pieceTypes: 0, variants: 0, pieces: 0, images: 0 };
+  const summary = { categories: 0, finishes: 0, models: 0, pieceTypes: 0, variants: 0, pieces: 0, images: 0, renamed: 0 };
   await withTx(
     async (tx) => {
       const catId = new Map<string, string>();
@@ -156,6 +156,11 @@ export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportR
         if (!finId.has(p.finishCode)) {
           let f = await tx.finish.findUnique({ where: { code: p.finishCode } });
           if (!f) { f = await tx.finish.create({ data: { code: p.finishCode, nameAr: p.finishName } }); summary.finishes++; }
+          else if (f.nameAr !== p.finishName) {
+            // A finish's display name follows the file (e.g. "قياسي" → "استاندر"); its code never changes.
+            f = await tx.finish.update({ where: { id: f.id }, data: { nameAr: p.finishName } });
+            summary.renamed++;
+          }
           finId.set(p.finishCode, f.id);
         }
         if (!modId.has(p.modelCode)) {
