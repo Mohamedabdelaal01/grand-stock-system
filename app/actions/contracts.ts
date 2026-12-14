@@ -6,9 +6,14 @@ import { cancelContract, cancelReservation, createContractRequest, decideReserva
 import type { ContractRequestInput } from "@/domain/contracts/schema";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
+import { resolveColorVariants } from "@/domain/catalog/colors";
 
 export async function previewContractAction(input: Pick<ContractRequestInput, "lines"> & { requestId: string }) {
   return act((a) => previewContract(prisma, a, input), []);
+}
+/** Contract form: the model in the typed colour codes (انتريهات وركنات), created on first use. */
+export async function resolveColorsAction(input: { requestId: string; modelId: string; colors: string[] }) {
+  return act((a) => resolveColorVariants(a, input), []);
 }
 export async function createContractAction(input: ContractRequestInput) {
   return act((a) => createContractRequest(a, input));

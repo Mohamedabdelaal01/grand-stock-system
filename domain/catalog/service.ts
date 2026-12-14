@@ -127,6 +127,13 @@ export const modelSchema = z.object({
   nameAr: nameSchema,
   categoryId: uuidSchema,
   description: z.string().trim().max(500).nullish(),
+  imageUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .transform((s) => s || null)
+    .pipe(z.string().url({ message: "رابط الصورة لازم يبدأ بـ https://" }).startsWith("https://", { message: "رابط الصورة لازم يبدأ بـ https://" }).nullable())
+    .nullish(),
   isActive: z.boolean().default(true),
 });
 export async function saveModel(actor: Actor, raw: z.input<typeof modelSchema>) {
@@ -142,13 +149,16 @@ export async function saveModel(actor: Actor, raw: z.input<typeof modelSchema>) 
         if (before.code !== input.code) throw new DomainError("كود الموديل مش بيتغير بعد ما يتسجل");
         const m = await tx.productModel.update({
           where: { id: input.id },
-          data: { nameAr: input.nameAr, categoryId: input.categoryId, description: input.description ?? null, isActive: input.isActive },
+          data: {
+            nameAr: input.nameAr, categoryId: input.categoryId, description: input.description ?? null, isActive: input.isActive,
+            ...(input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
+          },
         });
         await done(tx, actor, "model.update", "product_model", m.id, before, m);
         return m;
       }
       const m = await tx.productModel.create({
-        data: { code: input.code, nameAr: input.nameAr, categoryId: input.categoryId, description: input.description ?? null },
+        data: { code: input.code, nameAr: input.nameAr, categoryId: input.categoryId, description: input.description ?? null, imageUrl: input.imageUrl ?? null },
       });
       await done(tx, actor, "model.create", "product_model", m.id, null, m);
       return m;

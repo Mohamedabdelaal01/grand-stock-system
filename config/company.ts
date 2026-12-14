@@ -57,6 +57,14 @@ export const factoryDivisions = [
   { code: "WOOD", name: "قسم غرف النوم والسفرة والشبابي", shortName: "النوم والسفرة والشبابي", categories: ["غرف نوم", "غرف سفرة", "غرف أطفال وشبابي"] },
 ] as const;
 
+/**
+ * Divisions whose models are sold in the standard finish or in a colour the customer picks: the
+ * contract form lets the salesperson type a colour code per piece (UPH = انتريهات وركنات).
+ */
+export const customColorDivisions = ["UPH"] as const;
+/** The standard finish every website model is imported with. */
+export const standardFinish = { code: "STD", name: "قياسي" } as const;
+
 /** Division for categories not listed above (for example مكملات). */
 export const unassignedCategoryDivision = "WOOD" as const;
 

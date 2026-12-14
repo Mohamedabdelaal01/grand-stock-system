@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { ModelImage } from "@/components/domain/model-image";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
@@ -105,12 +106,13 @@ export function EditFinish({ finish }: { finish?: { id: string; code: string; na
   );
 }
 
-export function EditModel({ categories, model }: { categories: Opt[]; model?: { id: string; code: string; nameAr: string; categoryId: string; description: string | null; isActive: boolean } }) {
+export function EditModel({ categories, model }: { categories: Opt[]; model?: { id: string; code: string; nameAr: string; categoryId: string; description: string | null; imageUrl: string | null; isActive: boolean } }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(model?.nameAr ?? "");
   const [code, setCode] = useState(model?.code ?? "");
   const [cat, setCat] = useState(model?.categoryId ?? categories[0]?.id ?? "");
   const [desc, setDesc] = useState(model?.description ?? "");
+  const [image, setImage] = useState(model?.imageUrl ?? "");
   const [active, setActive] = useState(model?.isActive ?? true);
   const a = useAction(saveModelAction, { success: "اتحفظ", onSuccess: () => setOpen(false) });
   return (
@@ -127,8 +129,12 @@ export function EditModel({ categories, model }: { categories: Opt[]; model?: { 
           </Select>
         </Field>
         <Field label="وصف (اختياري)" htmlFor="md"><Textarea id="md" rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
+        <Field label="رابط الصورة (اختياري)" htmlFor="mi" error={a.fieldErrors.imageUrl} hint="انسخ رابط صورة المنتج من الموقع">
+          <Input id="mi" value={image} onChange={(e) => setImage(e.target.value)} dir="ltr" inputMode="url" className="text-start" placeholder="https://" />
+        </Field>
+        {image.startsWith("https://") ? <ModelImage url={image} name={name} size="lg" className="mb-4" /> : null}
         {model ? <ActiveToggle value={active} onChange={setActive} /> : null}
-        <Button variant="primary" disabled={a.pending || !cat} onClick={() => a.run({ id: model?.id, code, nameAr: name, categoryId: cat, description: desc.trim() || null, isActive: active })}>احفظ</Button>
+        <Button variant="primary" disabled={a.pending || !cat} onClick={() => a.run({ id: model?.id, code, nameAr: name, categoryId: cat, description: desc.trim() || null, imageUrl: image.trim(), isActive: active })}>احفظ</Button>
       </DialogContent>
     </Dialog>
   );

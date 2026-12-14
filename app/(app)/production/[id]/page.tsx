@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { getProduction } from "@/domain/queries/production";
 import { isDomainError } from "@/domain/core/errors";
 import { PageHeader, Section, Code } from "@/components/domain/page";
+import { ModelImage } from "@/components/domain/model-image";
 import { ProductionBadge, PurposeBadge, ReworkBadge, UrgentBadge } from "@/components/domain/status-badge";
 import { RejectionList } from "@/components/domain/rejection-list";
 import { ConfirmAction } from "@/components/domain/confirm-action";
@@ -59,9 +60,12 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
       <PageHeader
         back={{ href: backHref, label: "الطلبات" }}
         title={
-          <>
-            {r.variant.model.nameAr} — {r.variant.finish.nameAr}
-          </>
+          <span className="flex items-center gap-3">
+            <ModelImage url={r.variant.model.imageUrl} name={r.variant.model.nameAr} size="md" />
+            <span>
+              {r.variant.model.nameAr} — {r.variant.finish.nameAr}
+            </span>
+          </span>
         }
         subtitle={
           <span className="flex flex-wrap items-center gap-2">

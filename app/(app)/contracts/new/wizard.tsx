@@ -12,7 +12,8 @@ import { Card, CardBody } from "@/components/ui/card";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { useAction } from "@/hooks/use-action";
 import { useLive } from "@/components/shell/live";
-import { createContractAction, previewContractAction } from "@/app/actions/contracts";
+import { createContractAction, previewContractAction, resolveColorsAction } from "@/app/actions/contracts";
+import { ModelImage } from "@/components/domain/model-image";
 import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +52,12 @@ export function ContractWizard({
   const [customerPhone, setCustomerPhone] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [lines, setLines] = useState<Line[]>([]);
+  // Colour variants created from this form ("لون خاص"), merged into the catalog until the page reloads.
+  const [colorVariants, setColorVariants] = useState<CatalogTree["variants"]>([]);
+  const fullTree = useMemo(
+    () => ({ ...tree, variants: [...tree.variants, ...colorVariants.filter((c) => !tree.variants.some((v) => v.id === c.id))] }),
+    [tree, colorVariants],
+  );
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
 
   const [changed, setChanged] = useState<Set<string>>(new Set());
@@ -159,7 +166,14 @@ export function ContractWizard({
 
       {step === 1 ? (
         <>
-          <AddItem tree={tree} displayAllowed={displayAllowed} onAdd={(l) => setLines((x) => [...x, l])} />
+          <AddItem
+            tree={fullTree}
+            displayAllowed={displayAllowed}
+            onAdd={(added, newVariants) => {
+              if (newVariants.length) setColorVariants((x) => [...x.filter((v) => !newVariants.some((n) => n.id === v.id)), ...newVariants]);
+              setLines((x) => [...x, ...added]);
+            }}
+          />
           <h2 className="mb-2 mt-5 text-lg">القطع اللي في العقد</h2>
           {lines.length === 0 ? (
             <p className="rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-6 text-center text-ink-2">لسه ما ضفتش قطع — اختار الموديل وضيفه</p>
@@ -167,7 +181,7 @@ export function ContractWizard({
             <ul className="space-y-2">
               {lines.map((l, i) => (
                 <li key={i} className="flex items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2">
-                  <span>{describeLine(tree, l)}</span>
+                  <span>{describeLine(fullTree, l)}</span>
                   <Button size="icon" variant="ghost" aria-label="شيل" onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>
                     <Trash2 />
                   </Button>
@@ -358,7 +372,22 @@ function describeLine(tree: CatalogTree, l: Line) {
   return `${m?.name ?? ""} ${v?.finishName ?? ""} — ${piece} × ${l.qty}${l.fromDisplay ? " (من المعروض)" : ""}`;
 }
 
-function AddItem({ tree, displayAllowed, onAdd }: { tree: CatalogTree; displayAllowed: boolean; onAdd: (l: Line) => void }) {
+/** Same normalisation as the server's colorCodeSchema (domain/catalog/colors.ts). */
+function normColor(s: string) {
+  return normalizeDigits(s).trim().toUpperCase().replace(/\s+/g, "-");
+}
+const COLOR_RE = /^[A-Z0-9][A-Z0-9-]{0,14}$/;
+const CUSTOM = "__color";
+
+function AddItem({
+  tree,
+  displayAllowed,
+  onAdd,
+}: {
+  tree: CatalogTree;
+  displayAllowed: boolean;
+  onAdd: (lines: Line[], newVariants: CatalogTree["variants"]) => void;
+}) {
   const [categoryId, setCategoryId] = useState("");
   const [modelId, setModelId] = useState("");
   const [variantId, setVariantId] = useState("");
@@ -366,35 +395,84 @@ function AddItem({ tree, displayAllowed, onAdd }: { tree: CatalogTree; displayAl
   const [pieceSkuId, setPieceSkuId] = useState("");
   const [qty, setQty] = useState("1");
   const [fromDisplay, setFromDisplay] = useState(false);
+  /** "لون خاص": colour code per piece name ("" = قياسي). */
+  const [colors, setColors] = useState<Record<string, string>>({});
+  const resolveA = useAction(resolveColorsAction);
+  const category = tree.categories.find((c) => c.id === categoryId);
+  const model = tree.models.find((m) => m.id === modelId);
   const models = useMemo(() => tree.models.filter((m) => m.categoryId === categoryId && tree.variants.some((v) => v.modelId === m.id)), [tree, categoryId]);
   const variants = useMemo(() => tree.variants.filter((v) => v.modelId === modelId), [tree, modelId]);
-  const variant = variants.find((v) => v.id === variantId);
+  const custom = variantId === CUSTOM;
+  // A custom colour copies the standard variant's set (the one without a colour code).
+  const base = custom ? (variants.find((v) => v.sku.endsWith("-STD")) ?? variants.find((v) => !v.sku.includes("-C-")) ?? variants[0]) : undefined;
+  const variant = custom ? base : variants.find((v) => v.id === variantId);
   const n = Number(normalizeDigits(qty));
-  const valid = variant && Number.isInteger(n) && n >= 1 && n <= 500 && (kind === "SET" || pieceSkuId);
+  const piecesInPlay = variant ? (kind === "SET" ? variant.pieces : variant.pieces.filter((p) => p.id === pieceSkuId)) : [];
+  const badColor = custom && piecesInPlay.some((p) => colors[p.name] && !COLOR_RE.test(normColor(colors[p.name]!)));
+  const valid = variant && Number.isInteger(n) && n >= 1 && n <= 500 && (kind === "SET" || pieceSkuId) && !badColor;
+
+  function reset() {
+    setQty("1");
+    setPieceSkuId("");
+    setFromDisplay(false);
+    setColors({});
+  }
+
+  async function add() {
+    if (!variant) return;
+    const picked = piecesInPlay.map((p) => ({ piece: p, color: custom && colors[p.name] ? normColor(colors[p.name]!) : "" }));
+    const wanted = [...new Set(picked.map((x) => x.color).filter(Boolean))];
+    if (!wanted.length) {
+      onAdd([{ variantId: variant.id, kind, pieceSkuId: kind === "PIECE" ? pieceSkuId : undefined, qty: n, fromDisplay }], []);
+      reset();
+      return;
+    }
+    const r = await resolveA.run({ modelId, colors: wanted });
+    if (!r) return;
+    const byColor = new Map(r.map((v) => [v.color, v]));
+    const newVariants = r.map(({ color: _c, ...v }) => v);
+    const allSame = kind === "SET" && picked.every((x) => x.color === picked[0]!.color);
+    if (allSame) {
+      onAdd([{ variantId: byColor.get(picked[0]!.color)!.id, kind: "SET", qty: n, fromDisplay }], newVariants);
+    } else {
+      // Different colours (or standard + colour) in one set: one line per piece, each in its colour.
+      const lines: Line[] = [];
+      for (const { piece, color } of picked) {
+        const v = color ? byColor.get(color)! : variant;
+        const ps = v.pieces.find((p) => p.name === piece.name);
+        if (!ps) continue;
+        lines.push({ variantId: v.id, kind: "PIECE", pieceSkuId: ps.id, qty: kind === "SET" ? piece.qtyPerSet * n : n, fromDisplay });
+      }
+      onAdd(lines, newVariants);
+    }
+    reset();
+  }
 
   return (
     <Card>
       <CardBody>
         <div className="grid gap-x-3 sm:grid-cols-3">
           <Field label="الفئة" htmlFor="cat">
-            <Select id="cat" value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setModelId(""); setVariantId(""); }}>
+            <Select id="cat" value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setModelId(""); setVariantId(""); setColors({}); }}>
               <option value="">اختار</option>
               {tree.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           </Field>
           <Field label="الموديل" htmlFor="model">
-            <Select id="model" value={modelId} disabled={!categoryId} onChange={(e) => { setModelId(e.target.value); setVariantId(""); }}>
+            <Select id="model" value={modelId} disabled={!categoryId} onChange={(e) => { setModelId(e.target.value); setVariantId(""); setColors({}); }}>
               <option value="">اختار</option>
               {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Select>
           </Field>
-          <Field label="التشطيب" htmlFor="finish">
-            <Select id="finish" value={variantId} disabled={!modelId} onChange={(e) => { setVariantId(e.target.value); setPieceSkuId(""); }}>
+          <Field label={category?.customColor ? "اللون" : "التشطيب"} htmlFor="finish">
+            <Select id="finish" value={variantId} disabled={!modelId} onChange={(e) => { setVariantId(e.target.value); setPieceSkuId(""); setColors({}); }}>
               <option value="">اختار</option>
               {variants.map((v) => <option key={v.id} value={v.id}>{v.finishName}</option>)}
+              {category?.customColor && variants.length ? <option value={CUSTOM}>لون خاص (اكتب كود اللون)</option> : null}
             </Select>
           </Field>
         </div>
+        {model ? <ModelImage url={model.imageUrl} name={model.name} size="lg" className="mb-4" /> : null}
         {variant ? (
           <>
             <fieldset className="mb-4">
@@ -407,7 +485,7 @@ function AddItem({ tree, displayAllowed, onAdd }: { tree: CatalogTree; displayAl
                   </label>
                 ))}
               </div>
-              {kind === "SET" ? (
+              {kind === "SET" && !custom ? (
                 <p className="mt-2 text-[15px] text-ink-2">الطقم: {variant.pieces.map((p) => `${p.name} ${p.qtyPerSet}`).join("، ")}</p>
               ) : null}
             </fieldset>
@@ -424,6 +502,50 @@ function AddItem({ tree, displayAllowed, onAdd }: { tree: CatalogTree; displayAl
                 <Input id="qty" value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" dir="ltr" className="num" />
               </Field>
             </div>
+            {custom && piecesInPlay.length ? (
+              <fieldset className="mb-4 rounded-[10px] border border-sand bg-band p-3">
+                <legend className="px-1 text-[15px] font-medium">كود اللون لكل قطعة</legend>
+                <p className="mb-2 text-[15px] text-ink-2">سيب الخانة فاضية لو القطعة باللون القياسي.</p>
+                {kind === "SET" && piecesInPlay.length > 1 ? (
+                  <Field label="نفس اللون لكل القطع" htmlFor="color-all">
+                    <Input
+                      id="color-all"
+                      dir="ltr"
+                      className="font-mono"
+                      placeholder="مثلاً 512"
+                      onChange={(e) => {
+                        const c = e.target.value;
+                        setColors(Object.fromEntries(piecesInPlay.map((p) => [p.name, c])));
+                      }}
+                    />
+                  </Field>
+                ) : null}
+                <ul className="space-y-2">
+                  {piecesInPlay.map((p) => {
+                    const val = colors[p.name] ?? "";
+                    const bad = !!val && !COLOR_RE.test(normColor(val));
+                    return (
+                      <li key={p.id} className="flex items-center gap-3">
+                        <label htmlFor={`color-${p.id}`} className="flex-1">
+                          {p.name}
+                          {kind === "SET" ? <span className="num text-ink-2"> × {p.qtyPerSet}</span> : null}
+                        </label>
+                        <Input
+                          id={`color-${p.id}`}
+                          value={val}
+                          onChange={(e) => setColors((c) => ({ ...c, [p.name]: e.target.value }))}
+                          dir="ltr"
+                          placeholder="قياسي"
+                          aria-invalid={bad}
+                          className="w-36 font-mono"
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+                {badColor ? <p role="alert" className="mt-2 text-[15px] text-danger">كود اللون حروف إنجليزي وأرقام بس (لحد 15)</p> : null}
+              </fieldset>
+            ) : null}
             {displayAllowed ? (
               <label className="mb-4 flex min-h-12 items-center gap-3">
                 <input type="checkbox" checked={fromDisplay} onChange={(e) => setFromDisplay(e.target.checked)} className="size-5 accent-[#1C1917]" />
@@ -432,15 +554,8 @@ function AddItem({ tree, displayAllowed, onAdd }: { tree: CatalogTree; displayAl
             ) : null}
           </>
         ) : null}
-        <Button
-          disabled={!valid}
-          onClick={() => {
-            onAdd({ variantId, kind, pieceSkuId: kind === "PIECE" ? pieceSkuId : undefined, qty: n, fromDisplay });
-            setQty("1");
-            setPieceSkuId("");
-            setFromDisplay(false);
-          }}
-        >
+        {resolveA.error ? <p role="alert" className="mb-3 text-[15px] text-danger">{resolveA.error}</p> : null}
+        <Button disabled={!valid || resolveA.pending} onClick={add}>
           ضيف للعقد
         </Button>
       </CardBody>
