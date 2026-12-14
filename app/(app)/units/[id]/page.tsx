@@ -11,6 +11,8 @@ import { formatDateTime } from "@/lib/format";
 import { UnitConditionActions } from "./condition";
 import { prisma } from "@/lib/db";
 import { contractState } from "@/domain/contracts/readiness";
+import { photosOf, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
+import { UnitPhotos } from "./photos";
 
 export const metadata = { title: "قطعة" };
 
@@ -32,6 +34,8 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
     showContract && alloc.reservation.status === "APPROVED" && alloc.reservation.contract.status === "OPEN"
       ? await contractState(prisma, alloc.reservation.contractId)
       : null;
+  const photoIds = (await photosOf(prisma, "stock_unit", [u.id])).get(u.id) ?? [];
+  const canAddPhotos = can(actor, "units.photos") && (actor.role !== "BRANCH_MANAGER" || actor.locationId === u.locationId);
   return (
     <>
       <PageHeader
@@ -76,6 +80,7 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
             <dt className="text-ink-2">الملصق</dt>
             <dd>{u.labelPrintedAt ? `اتطبع ${formatDateTime(u.labelPrintedAt)}` : "لسه ما اتطبعش"}</dd>
           </dl>
+          <UnitPhotos unitId={u.id} photoIds={photoIds} canAdd={canAddPhotos} max={PHOTO_MAX_PER_ITEM} />
           {can(actor, "units.condition") ? <UnitConditionActions unitId={u.id} status={u.status} commitment={u.commitment} /> : null}
         </div>
         <Section title="تاريخ القطعة">

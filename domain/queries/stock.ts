@@ -8,8 +8,20 @@ export interface StockPiece {
   byLocation: Record<string, { free: number; held: number; reserved: number; inTransit: number; onDisplayFree: number; damaged: number }>;
 }
 
+/** A piece someone photographed (display pieces in another colour), so every branch can see it. */
+export interface StockPhoto {
+  unitId: string;
+  serial: string;
+  pieceName: string;
+  onDisplay: boolean;
+  photoIds: string[];
+}
+
 export interface StockCard {
   variantId: string;
+  modelImage: string | null;
+  /** locationId → photographed pieces there (in stock or on display). */
+  photosByLocation: Record<string, StockPhoto[]>;
   sku: string;
   modelCode: string;
   modelName: string;
@@ -56,7 +68,23 @@ export async function stockCards(opts: { q?: string; categoryId?: string } = {})
     ? await prisma.$queryRaw<{ piece_sku_id: string; location_id: string; free: number; held: number; reserved: number; in_transit: number; on_display_free: number; damaged: number }[]>`
         SELECT * FROM v_piece_availability WHERE piece_sku_id = ANY(${skuIds}::uuid[])`
     : [];
+  const photoRows = skuIds.length
+    ? await prisma.$queryRaw<{ unit_id: string; serial: string; piece_sku_id: string; location_id: string; status: string; attachment_id: string }[]>`
+        SELECT u.id AS unit_id, u.serial, u.piece_sku_id, u.location_id, u.status::text AS status, ea.attachment_id
+        FROM entity_attachments ea JOIN stock_units u ON u.id = ea.entity_id
+        WHERE ea.entity_type = 'stock_unit' AND u.piece_sku_id = ANY(${skuIds}::uuid[]) AND u.status IN ('IN_STOCK', 'ON_DISPLAY')
+        ORDER BY u.serial, ea.created_at`
+    : [];
   const cards: StockCard[] = variants.map((v) => {
+    const photosByLocation: StockCard["photosByLocation"] = {};
+    for (const p of v.pieces) {
+      for (const r of photoRows.filter((x) => x.piece_sku_id === p.id)) {
+        const list = (photosByLocation[r.location_id] ??= []);
+        const item = list.find((x) => x.unitId === r.unit_id);
+        if (item) item.photoIds.push(r.attachment_id);
+        else list.push({ unitId: r.unit_id, serial: r.serial, pieceName: p.pieceType.nameAr, onDisplay: r.status === "ON_DISPLAY", photoIds: [r.attachment_id] });
+      }
+    }
     const pieces: StockPiece[] = v.pieces.map((p) => {
       const byLocation: StockPiece["byLocation"] = {};
       for (const a of avail.filter((x) => x.piece_sku_id === p.id)) {
@@ -78,6 +106,8 @@ export async function stockCards(opts: { q?: string; categoryId?: string } = {})
     const totalFree = pieces.reduce((s, p) => s + Object.values(p.byLocation).reduce((a, b) => a + b.free + b.onDisplayFree, 0), 0);
     return {
       variantId: v.id,
+      modelImage: v.model.imageUrl,
+      photosByLocation,
       sku: v.sku,
       modelCode: v.model.code,
       modelName: v.model.nameAr,

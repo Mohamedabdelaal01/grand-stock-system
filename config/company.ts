@@ -59,9 +59,12 @@ export const factoryDivisions = [
 
 /**
  * Divisions whose models are sold in the standard finish or in a colour the customer picks: the
- * contract form lets the salesperson type a colour code per piece (UPH = انتريهات وركنات).
+ * contract form lets the salesperson type the colour per piece (تنجيد / قشرة / دهان + code).
+ * Owner, 2026-12-14: every category (انتريهات وركنات and نوم / سفرة / شبابي).
  */
-export const customColorDivisions = ["UPH"] as const;
+export const customColorDivisions = ["UPH", "WOOD"] as const;
+/** Divisions whose full sets the salesperson may reshape (e.g. a انتريه with one فوتيه). */
+export const adjustableSetDivisions = ["UPH"] as const;
 /** The standard finish every website model is imported with. */
 export const standardFinish = { code: "STD", name: "استاندر" } as const;
 

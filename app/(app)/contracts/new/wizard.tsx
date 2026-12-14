@@ -13,6 +13,8 @@ import { ToneBadge } from "@/components/domain/status-badge";
 import { useAction } from "@/hooks/use-action";
 import { useLive } from "@/components/shell/live";
 import { createContractAction, previewContractAction, resolveColorsAction } from "@/app/actions/contracts";
+import { ColorPartsEditor, draftValid, toParts, type DraftColor } from "@/components/domain/color-parts";
+import { COLOR_CODE_MESSAGE, colorKey } from "@/domain/catalog/color-spec";
 import { ModelImage } from "@/components/domain/model-image";
 import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
 import { cn } from "@/lib/utils";
@@ -372,11 +374,6 @@ function describeLine(tree: CatalogTree, l: Line) {
   return `${m?.name ?? ""} ${v?.finishName ?? ""} — ${piece} × ${l.qty}${l.fromDisplay ? " (من المعروض)" : ""}`;
 }
 
-/** Same normalisation as the server's colorCodeSchema (domain/catalog/colors.ts). */
-function normColor(s: string) {
-  return normalizeDigits(s).trim().toUpperCase().replace(/\s+/g, "-");
-}
-const COLOR_RE = /^[A-Z0-9][A-Z0-9-]{0,14}$/;
 const CUSTOM = "__color";
 
 function AddItem({
@@ -395,8 +392,8 @@ function AddItem({
   const [pieceSkuId, setPieceSkuId] = useState("");
   const [qty, setQty] = useState("1");
   const [fromDisplay, setFromDisplay] = useState(false);
-  /** "لون خاص": colour code per piece name ("" = استاندر). */
-  const [colors, setColors] = useState<Record<string, string>>({});
+  /** "لون خاص": the colour parts per piece name (none = استاندر). */
+  const [colors, setColors] = useState<Record<string, DraftColor>>({});
   /** انتريهات/ركنات, طقم كامل: how many of each piece in this customer's set (e.g. one فوتيه instead of two). */
   const [perPiece, setPerPiece] = useState<Record<string, string>>({});
   const resolveA = useAction(resolveColorsAction);
@@ -406,12 +403,13 @@ function AddItem({
   const variants = useMemo(() => tree.variants.filter((v) => v.modelId === modelId), [tree, modelId]);
   const custom = variantId === CUSTOM;
   // A custom colour copies the standard variant's set (the one without a colour code).
-  const base = custom ? (variants.find((v) => v.sku.endsWith("-STD")) ?? variants.find((v) => !v.sku.includes("-C-")) ?? variants[0]) : undefined;
+  const base = custom ? (variants.find((v) => v.sku.endsWith("-STD")) ?? variants.find((v) => !v.sku.includes("-C-") && !v.sku.endsWith("-X-OTHER")) ?? variants[0]) : undefined;
   const variant = custom ? base : variants.find((v) => v.id === variantId);
   const n = Number(normalizeDigits(qty));
   const piecesInPlay = variant ? (kind === "SET" ? variant.pieces : variant.pieces.filter((p) => p.id === pieceSkuId)) : [];
-  const badColor = custom && piecesInPlay.some((p) => colors[p.name] && !COLOR_RE.test(normColor(colors[p.name]!)));
-  const adjustable = !!category?.customColor && kind === "SET";
+  const badColor = custom && piecesInPlay.some((p) => !draftValid(colors[p.name] ?? []));
+  const adjustable = !!category?.adjustableSet && kind === "SET";
+  const defaultType = category?.uph ? "UPH" : "PNT";
   const perSet = (p: { name: string; qtyPerSet: number }) => {
     const raw = perPiece[p.name];
     return raw === undefined ? p.qtyPerSet : Number(normalizeDigits(raw));
@@ -429,12 +427,11 @@ function AddItem({
 
   async function add() {
     if (!variant) return;
-    const picked = piecesInPlay.map((p) => ({
-      piece: p,
-      color: custom && colors[p.name] ? normColor(colors[p.name]!) : "",
-      per: adjustable ? perSet(p) : p.qtyPerSet,
-    }));
-    const wanted = [...new Set(picked.map((x) => x.color).filter(Boolean))];
+    const picked = piecesInPlay.map((p) => {
+      const parts = custom ? toParts(colors[p.name] ?? []) : [];
+      return { piece: p, parts, color: colorKey(parts), per: adjustable ? perSet(p) : p.qtyPerSet };
+    });
+    const wanted = [...new Map(picked.filter((x) => x.color).map((x) => [x.color, x.parts])).values()];
     let byColor = new Map<string, CatalogTree["variants"][number]>();
     let newVariants: CatalogTree["variants"] = [];
     if (wanted.length) {
@@ -485,7 +482,7 @@ function AddItem({
             <Select id="finish" value={variantId} disabled={!modelId} onChange={(e) => { setVariantId(e.target.value); setPieceSkuId(""); setColors({}); setPerPiece({}); }}>
               <option value="">اختار</option>
               {variants.map((v) => <option key={v.id} value={v.id}>{v.finishName}</option>)}
-              {category?.customColor && variants.length ? <option value={CUSTOM}>لون خاص (اكتب كود اللون)</option> : null}
+              {category?.customColor && variants.length ? <option value={CUSTOM}>لون خاص (تنجيد / قشرة / دهان)</option> : null}
             </Select>
           </Field>
         </div>
@@ -521,33 +518,31 @@ function AddItem({
             </div>
             {(custom || adjustable) && piecesInPlay.length ? (
               <fieldset className="mb-4 rounded-[10px] border border-sand bg-band p-3">
-                <legend className="px-1 text-[15px] font-medium">{adjustable ? "قطع الطقم" : "كود اللون"}</legend>
+                <legend className="px-1 text-[15px] font-medium">{custom ? "ألوان القطع" : "قطع الطقم"}</legend>
                 <p className="mb-2 text-[15px] text-ink-2">
                   {adjustable ? "غيّر العدد لو العميل عايز غير الطقم العادي (مثلاً فوتيه واحد)، و0 يعني من غير القطعة دي. " : ""}
-                  {custom ? "سيب خانة اللون فاضية لو القطعة استاندر." : ""}
+                  {custom ? "لكل قطعة: ضيف نوع اللون (تنجيد، قشرة، دهان) وكوده. القطعة اللي من غير لون بتبقى استاندر." : ""}
                 </p>
-                {custom && kind === "SET" && piecesInPlay.length > 1 ? (
-                  <Field label="نفس اللون لكل القطع" htmlFor="color-all">
-                    <Input
-                      id="color-all"
-                      dir="ltr"
-                      className="font-mono"
-                      placeholder="مثلاً 512"
-                      onChange={(e) => {
-                        const c = e.target.value;
-                        setColors(Object.fromEntries(piecesInPlay.map((p) => [p.name, c])));
-                      }}
-                    />
-                  </Field>
+                {custom && kind === "SET" && piecesInPlay.length > 1 && (colors[piecesInPlay[0]!.name] ?? []).length ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mb-2"
+                    onClick={() => {
+                      const first = colors[piecesInPlay[0]!.name] ?? [];
+                      setColors(Object.fromEntries(piecesInPlay.map((p) => [p.name, first.map((x) => ({ ...x }))])));
+                    }}
+                  >
+                    نفس ألوان {piecesInPlay[0]!.name} لكل القطع
+                  </Button>
                 ) : null}
-                <ul className="space-y-2">
+                <ul className="space-y-3">
                   {piecesInPlay.map((p) => {
-                    const val = colors[p.name] ?? "";
-                    const bad = !!val && !COLOR_RE.test(normColor(val));
                     const per = perPiece[p.name] ?? String(p.qtyPerSet);
                     return (
-                      <li key={p.id} className="flex items-center gap-2">
-                        <span className="flex-1">{p.name}</span>
+                      <li key={p.id} className={cn(custom && "border-b border-sand pb-3 last:border-0 last:pb-0")}>
+                        <div className="flex items-center gap-2">
+                        <span className="flex-1 font-medium">{p.name}</span>
                         {adjustable ? (
                           <Input
                             id={`per-${p.id}`}
@@ -559,23 +554,24 @@ function AddItem({
                             className="num w-16 text-center"
                           />
                         ) : null}
+                        </div>
                         {custom ? (
-                          <Input
-                            id={`color-${p.id}`}
-                            aria-label={`كود لون ${p.name}`}
-                            value={val}
-                            onChange={(e) => setColors((c) => ({ ...c, [p.name]: e.target.value }))}
-                            dir="ltr"
-                            placeholder="استاندر"
-                            aria-invalid={bad}
-                            className="w-32 font-mono"
-                          />
+                          <div className="mt-2">
+                            <ColorPartsEditor
+                              id={`color-${p.id}`}
+                              label={p.name}
+                              value={colors[p.name] ?? []}
+                              onChange={(v) => setColors((c) => ({ ...c, [p.name]: v }))}
+                              defaultType={defaultType}
+                              emptyLabel="استاندر"
+                            />
+                          </div>
                         ) : null}
                       </li>
                     );
                   })}
                 </ul>
-                {badColor ? <p role="alert" className="mt-2 text-[15px] text-danger">كود اللون حروف إنجليزي وأرقام بس (لحد 15)</p> : null}
+                {badColor ? <p role="alert" className="mt-2 text-[15px] text-danger">اكتب كود كل لون: {COLOR_CODE_MESSAGE}</p> : null}
                 {badSetQty ? <p role="alert" className="mt-2 text-[15px] text-danger">العدد من 0 لـ 50، وقطعة واحدة على الأقل</p> : null}
               </fieldset>
             ) : null}

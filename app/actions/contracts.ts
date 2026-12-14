@@ -7,12 +7,13 @@ import type { ContractRequestInput } from "@/domain/contracts/schema";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
 import { resolveColorVariants } from "@/domain/catalog/colors";
+import type { ColorPart } from "@/domain/catalog/color-spec";
 
 export async function previewContractAction(input: Pick<ContractRequestInput, "lines"> & { requestId: string }) {
   return act((a) => previewContract(prisma, a, input), []);
 }
-/** Contract form: the model in the typed colour codes (انتريهات وركنات), created on first use. */
-export async function resolveColorsAction(input: { requestId: string; modelId: string; colors: string[] }) {
+/** Contract, production and opening-balance forms: the model in the typed colours, created on first use. */
+export async function resolveColorsAction(input: { requestId: string; modelId: string; colors: (string | ColorPart[])[]; purpose?: "contract" | "production" | "stock" }) {
   return act((a) => resolveColorVariants(a, input), []);
 }
 export async function createContractAction(input: ContractRequestInput) {

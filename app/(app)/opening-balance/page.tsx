@@ -1,5 +1,5 @@
 import { requireActor } from "@/lib/auth/session";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { catalogTree } from "@/domain/queries/catalog";
 import { EmptyState, PageHeader } from "@/components/domain/page";
@@ -9,18 +9,22 @@ export const metadata = { title: "رصيد افتتاحي" };
 
 export default async function OpeningBalancePage() {
   const actor = await requireActor();
-  assertCan(actor, "units.add");
+  assertCan(actor, "units.opening");
+  const own = actor.role === "BRANCH_MANAGER";
   const [tree, locations] = await Promise.all([
     catalogTree(),
-    prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] } }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true } }),
+    prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] }, ...(own ? { id: actor.locationId ?? "" } : {}) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true } }),
   ]);
   return (
     <>
-      <PageHeader title="رصيد افتتاحي" subtitle="دخّل القطع الموجودة فعلاً. كل قطعة بتاخد سيريال وملصق QR." />
+      <PageHeader
+        title={own ? "رصيد المعرض" : "رصيد افتتاحي"}
+        subtitle={own ? "سجّل القطع المعروضة في فرعك دلوقتي، ولو لونها مختلف اكتب الكود وصوّرها. كل قطعة بتاخد سيريال، ومدير المخزن بيطبع ملصقاتها." : "دخّل القطع الموجودة فعلاً. كل قطعة بتاخد سيريال وملصق QR."}
+      />
       {tree.variants.length === 0 ? (
         <EmptyState title="الكتالوج فاضي" hint="ضيف الموديلات والألوان ومكونات الطقم من الكتالوج الأول." />
       ) : (
-        <OpeningBalanceForm tree={tree} locations={locations} />
+        <OpeningBalanceForm tree={tree} locations={locations} canPrint={can(actor, "labels.print")} showroom={own} />
       )}
     </>
   );

@@ -186,3 +186,22 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
 64. **A انتريه/ركنة set can differ per customer** (e.g. one فوتيه instead of two): in "طقم كامل"
     the form shows each piece's count. A changed count, like a mixed colour, turns the set into one
     PIECE line per piece; the catalog's set itself stays as defined.
+65. **A colour is made of parts, per piece, in every category** (owner, 2026-12-14): تنجيد,
+    قشرة or دهان, each with its code (a bed: تنجيد 512 + قشرة W12; a dining chair: دهان 7 +
+    تنجيد 40). The parts are normalised and ordered (`domain/catalog/color-spec.ts`), so the same
+    colour is always the same finish: code `C-<10 hex of sha256(key)>`, name "تنجيد 512 · قشرة W12".
+    The first version's single "لون 512" (`C-512`) is still accepted and keeps its finish. The
+    contract form, display/stock production requests and the opening balance all offer it; only
+    انتريهات/ركنات let sales change piece counts in a full set (`adjustableSetDivisions`).
+66. **Pieces that exist in an unknown colour** are recorded in the opening balance as "لون مختلف
+    (من غير كود)" (`X-OTHER`, one finish per model); contracts and production requests need a code.
+67. **Photos of a physical piece** (`UNIT_PHOTO`, linked to `stock_unit`): taken in the opening
+    balance (every unit of the line gets them) or later on the unit page, by the warehouse anywhere
+    or a branch manager for his own branch, at most 3 per unit. Any role that sees stock may open
+    them (a unit carries no customer data). The stock card shows them per location, so sales know
+    what each showroom displays and in which colour.
+68. **A branch manager records his own showroom** (owner, 2026-12-14: pieces already on display at
+    go-live): the opening balance opens for him as "رصيد المعرض", limited to his branch
+    (`units.opening`, checked in `addOpeningBalance`), lines start as "معروضة", with colours and
+    photos. He doesn't print labels: the units join the warehouse's label queue. Later display
+    pieces keep the normal flow (DISPLAY request → receipt → transfer → scan).

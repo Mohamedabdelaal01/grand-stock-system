@@ -56,13 +56,14 @@ describe("model pictures", () => {
   });
 });
 
-describe("custom colours for انتريهات and ركنات", () => {
+describe("custom colours", () => {
   it("creates one variant per model + colour with the standard set, reuses it, and keeps stock per colour", async () => {
     const sales = await makeUser("SALES", "NSR");
     const { model, variant: std, finish: stdFinish } = await makeVariant([["كنبة 3", 1], ["كنبة 2", 1], ["فوتيه", 2]], "انتريهات");
     const color = `${Math.floor(Math.random() * 9000) + 1000}`;
     const [v] = await resolveColorVariants(sales, { modelId: model.id, colors: [` ${color} `] });
-    expect(v).toMatchObject({ color, finishName: `لون ${color}`, sku: `${model.code}-C-${color}` });
+    // A plain code is the first version's single "لون <code>" (kept so its finishes stay the same).
+    expect(v).toMatchObject({ color: `CLR:${color}`, finishName: `لون ${color}`, sku: `${model.code}-C-${color}` });
     expect(v!.id).not.toBe(std.id);
     expect(v!.pieces.map((p) => [p.name, p.qtyPerSet]).sort()).toEqual([["فوتيه", 2], ["كنبة 2", 1], ["كنبة 3", 1]]);
 
@@ -86,23 +87,57 @@ describe("custom colours for انتريهات and ركنات", () => {
     expect(reqs.map((r) => r.pieceSku.variant.finish.nameAr).sort()).toEqual([`لون ${color}`, stdFinish.nameAr].sort());
   });
 
-  it("refuses custom colours outside the UPH division, bad codes, and roles that can't register contracts", async () => {
+  it("builds a colour from parts per piece (تنجيد / قشرة / دهان), in any category, the same whatever the order", async () => {
     const sales = await makeUser("SALES", "NSR");
-    const { model: bedroom } = await makeVariant([["سرير", 1]], "غرف نوم");
-    await expect(resolveColorVariants(sales, { modelId: bedroom.id, colors: ["512"] })).rejects.toThrow(/التشطيبات المسجلة/);
-    const { model: corner } = await makeVariant([["ركنة", 1]], "ركنات");
-    await expect(resolveColorVariants(sales, { modelId: corner.id, colors: ["512 أحمر"] })).rejects.toThrow();
-    const wh = await makeUser("WAREHOUSE_MANAGER");
-    await expect(resolveColorVariants(wh, { modelId: corner.id, colors: ["512"] })).rejects.toThrow();
-    const ok = await resolveColorVariants(sales, { modelId: corner.id, colors: ["a-12", "A-12", "77"] });
-    expect(ok.map((x) => x.color)).toEqual(["A-12", "77"]);
+    const { model: bedroom, variant: std } = await makeVariant([["سرير", 1], ["كومود", 2]], "غرف نوم");
+    const [bed] = await resolveColorVariants(sales, { modelId: bedroom.id, colors: [[{ type: "UPH", code: "512" }, { type: "VEN", code: "w 12" }]] });
+    expect(bed).toMatchObject({ color: "UPH:512|VEN:W-12", finishName: "تنجيد 512 · قشرة W-12" });
+    expect(bed!.sku).toMatch(new RegExp(`^${bedroom.code}-C-[0-9A-F]{10}$`));
+    expect(bed!.id).not.toBe(std.id);
+    expect(bed!.pieces.map((p) => [p.name, p.qtyPerSet]).sort()).toEqual([["سرير", 1], ["كومود", 2]]);
+    // Same parts in another order / with Arabic digits → the same variant.
+    const [again] = await resolveColorVariants(sales, { modelId: bedroom.id, colors: [[{ type: "VEN", code: "W 12" }, { type: "UPH", code: "٥١٢" }]] });
+    expect(again!.id).toBe(bed!.id);
+    // The nightstands in a paint colour only: another variant; two colours in one call.
+    const both = await resolveColorVariants(sales, {
+      modelId: bedroom.id,
+      colors: [[{ type: "PNT", code: "7" }], [{ type: "UPH", code: "512" }, { type: "VEN", code: "W-12" }]],
+    });
+    expect(both.map((x) => x.finishName)).toEqual(["دهان 7", "تنجيد 512 · قشرة W-12"]);
+    expect(both[1]!.id).toBe(bed!.id);
+    expect(await prisma.variant.count({ where: { modelId: bedroom.id } })).toBe(3);
   });
 
-  it("marks custom-colour categories in the catalog tree", async () => {
+  it("refuses bad codes, unknown colours on contracts, and roles outside each purpose", async () => {
+    const sales = await makeUser("SALES", "NSR");
+    const { model: corner } = await makeVariant([["ركنة", 1]], "ركنات");
+    await expect(resolveColorVariants(sales, { modelId: corner.id, colors: ["512 أحمر"] })).rejects.toThrow();
+    await expect(resolveColorVariants(sales, { modelId: corner.id, colors: [[{ type: "UPH", code: "" }]] })).rejects.toThrow();
+    await expect(resolveColorVariants(sales, { modelId: corner.id, colors: [""] })).rejects.toThrow(/كود اللون/);
+    const wh = await makeUser("WAREHOUSE_MANAGER");
+    await expect(resolveColorVariants(wh, { modelId: corner.id, colors: ["512"] })).rejects.toThrow();
+    await expect(resolveColorVariants(sales, { modelId: corner.id, colors: ["512"], purpose: "stock" })).rejects.toThrow();
+    await expect(resolveColorVariants(sales, { modelId: corner.id, colors: ["512"], purpose: "production" })).rejects.toThrow();
+    const ok = await resolveColorVariants(sales, { modelId: corner.id, colors: ["a-12", "A-12", "77"] });
+    expect(ok.map((x) => x.color)).toEqual(["CLR:A-12", "CLR:77"]);
+  });
+
+  it("lets the warehouse record an unknown colour and a branch manager ask the factory for a colour", async () => {
+    const wh = await makeUser("WAREHOUSE_MANAGER");
+    const { model } = await makeVariant([["سرير", 1]], "غرف نوم");
+    const [other] = await resolveColorVariants(wh, { modelId: model.id, colors: [""], purpose: "stock" });
+    expect(other).toMatchObject({ color: "", finishName: "لون مختلف (من غير كود)", sku: `${model.code}-X-OTHER` });
+    const bm = await makeUser("BRANCH_MANAGER", "NSR");
+    const [v] = await resolveColorVariants(bm, { modelId: model.id, colors: [[{ type: "PNT", code: "90" }]], purpose: "production" });
+    expect(v!.finishName).toBe("دهان 90");
+    await expect(resolveColorVariants(bm, { modelId: model.id, colors: [""], purpose: "production" })).rejects.toThrow(/كود اللون/);
+  });
+
+  it("marks custom-colour and reshapeable-set categories in the catalog tree", async () => {
     const tree = await catalogTree();
-    const flag = (n: string) => tree.categories.find((c) => c.name === n)?.customColor;
-    expect(flag("انتريهات")).toBe(true);
-    expect(flag("ركنات")).toBe(true);
-    expect(flag("غرف نوم")).toBe(false);
+    const cat = (n: string) => tree.categories.find((c) => c.name === n);
+    for (const n of ["انتريهات", "ركنات", "غرف نوم"]) expect(cat(n)?.customColor).toBe(true);
+    expect(cat("انتريهات")).toMatchObject({ adjustableSet: true, uph: true });
+    expect(cat("غرف نوم")).toMatchObject({ adjustableSet: false, uph: false });
   });
 });

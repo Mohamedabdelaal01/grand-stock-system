@@ -9,12 +9,16 @@ import { Card, CardBody } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
 import { createProductionAction } from "@/app/actions/production";
+import { resolveColorsAction } from "@/app/actions/contracts";
+import { ColorPartsEditor, draftValid, toParts, type DraftColor } from "@/components/domain/color-parts";
+import { COLOR_CODE_MESSAGE } from "@/domain/catalog/color-spec";
 import { normalizeDigits } from "@/domain/core/validation";
 import { bytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { defaultNeededBy } from "@/domain/contracts/dates";
 
 type Purpose = "CONTRACT" | "DISPLAY" | "STOCK";
+const OTHER = "__color";
 interface ShortContract {
   id: string;
   number: string;
@@ -65,12 +69,26 @@ export function ProductionForm({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // "لون خاص" for display / stock requests: the colour being typed, and variants made here.
+  const [color, setColor] = useState<DraftColor>([]);
+  const [extra, setExtra] = useState<CatalogTree["variants"]>([]);
+  const allVariants = useMemo(() => [...tree.variants, ...extra.filter((e) => !tree.variants.some((v) => v.id === e.id))], [tree, extra]);
+  const colorA = useAction(resolveColorsAction);
 
   const contract = contracts.find((c) => c.id === contractId);
   const contractVariants = contract ? Object.keys(contract.variants) : [];
   const models = useMemo(() => tree.models.filter((m) => m.categoryId === categoryId && tree.variants.some((v) => v.modelId === m.id)), [tree, categoryId]);
-  const variants = tree.variants.filter((v) => v.modelId === modelId);
-  const variant = tree.variants.find((v) => v.id === variantId);
+  const variants = allVariants.filter((v) => v.modelId === modelId);
+  const variant = allVariants.find((v) => v.id === variantId);
+  const category = tree.categories.find((c) => c.id === categoryId);
+  async function applyColor() {
+    const res = await colorA.run({ modelId, colors: [toParts(color)], purpose: "production" });
+    if (!res?.[0]) return;
+    const { color: _c, ...v } = res[0];
+    setExtra((x) => [...x.filter((e) => e.id !== v.id), v]);
+    setVariantId(v.id);
+    setColor([]);
+  }
   const shortages = contract && variantId ? contract.variants[variantId] ?? [] : [];
   // Follow-up 03: the request is routed automatically to the division of the model's category.
   const routedTo = (() => {
@@ -240,12 +258,31 @@ export function ProductionForm({
                 </Select>
               </Field>
               <Field label="التشطيب" htmlFor="finish">
-                <Select id="finish" value={variantId} disabled={!modelId} onChange={(e) => setVariantId(e.target.value)}>
+                <Select id="finish" value={variantId} disabled={!modelId} onChange={(e) => { setVariantId(e.target.value); setColor([]); }}>
                   <option value="">اختار</option>
                   {variants.map((v) => <option key={v.id} value={v.id}>{v.finishName}</option>)}
+                  {category?.customColor && variants.length ? <option value={OTHER}>لون خاص (تنجيد / قشرة / دهان)</option> : null}
                 </Select>
               </Field>
             </div>
+            {variantId === OTHER ? (
+              <div className="mb-4 space-y-3 rounded-[10px] border border-sand bg-band p-3">
+                <p className="text-[15px] font-medium">اللون المطلوب</p>
+                <ColorPartsEditor
+                  id="pcolor"
+                  label="اللون المطلوب"
+                  value={color}
+                  onChange={setColor}
+                  defaultType={category?.uph ? "UPH" : "PNT"}
+                  emptyLabel="ضيف نوع اللون (تنجيد، قشرة، دهان) وكوده."
+                />
+                {!draftValid(color) ? <p role="alert" className="text-[15px] text-danger">اكتب كود كل لون: {COLOR_CODE_MESSAGE}</p> : null}
+                <Button onClick={applyColor} disabled={colorA.pending || !color.length || !draftValid(color)}>
+                  {colorA.pending ? "لحظة..." : "اعرض القطع"}
+                </Button>
+                {colorA.error ? <p role="alert" className="text-[15px] text-danger">{colorA.error}</p> : null}
+              </div>
+            ) : null}
             {variant ? (
               <>
                 <div className="mb-3 flex gap-2">

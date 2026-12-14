@@ -41,13 +41,15 @@ export async function uploadPdf(actor: Actor, file: { name: string; type: string
 
 export const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 export const PHOTO_MAX_PER_ITEM = 3;
-export type PhotoKind = Extract<AttachmentKind, "REJECTION_PHOTO" | "RETURN_PHOTO">;
-export type PhotoEntity = "production_rejection" | "customer_return_item";
-export const PHOTO_KINDS: PhotoKind[] = ["REJECTION_PHOTO", "RETURN_PHOTO"];
+export type PhotoKind = Extract<AttachmentKind, "REJECTION_PHOTO" | "RETURN_PHOTO" | "UNIT_PHOTO">;
+export type PhotoEntity = "production_rejection" | "customer_return_item" | "stock_unit";
+export const PHOTO_KINDS: PhotoKind[] = ["REJECTION_PHOTO", "RETURN_PHOTO", "UNIT_PHOTO"];
 
 const PHOTO_UPLOAD: Record<PhotoKind, Action> = {
   REJECTION_PHOTO: "production.reject",
   RETURN_PHOTO: "return.record",
+  /** A photo of one physical piece (display pieces in another colour), shown to every branch. */
+  UNIT_PHOTO: "units.photos",
 };
 
 /** Detects JPEG / PNG / WebP from the first bytes; anything else is refused. */
@@ -98,6 +100,20 @@ export async function linkPhotos(tx: Tx, actor: Actor, ids: string[], kind: Phot
   await tx.entityAttachment.createMany({ data: unique.map((attachmentId) => ({ attachmentId, entityType, entityId })) });
 }
 
+/**
+ * The same uploaded photos on several entities (e.g. every unit of one opening-balance line).
+ * The photos are checked and marked linked once, then linked to each entity.
+ */
+export async function linkPhotosToEach(tx: Tx, actor: Actor, ids: string[], kind: PhotoKind, entityType: PhotoEntity, entityIds: string[]) {
+  const unique = [...new Set(ids)];
+  if (!unique.length || !entityIds.length) return;
+  await linkPhotos(tx, actor, unique, kind, entityType, entityIds[0]!);
+  const rest = entityIds.slice(1);
+  if (rest.length) {
+    await tx.entityAttachment.createMany({ data: rest.flatMap((entityId) => unique.map((attachmentId) => ({ attachmentId, entityType, entityId }))) });
+  }
+}
+
 /** Photos of several entities of one type: entityId → attachment ids. */
 export async function photosOf(db: Tx | typeof prisma, entityType: PhotoEntity, entityIds: string[]) {
   const out = new Map<string, string[]>();
@@ -144,6 +160,8 @@ export async function authorizeAttachment(actor: Actor, id: string) {
 /** C7 / B3: who may see a rejection or a return item (and so its photos). */
 async function canSeeEntity(actor: Actor, type: PhotoEntity, id: string): Promise<boolean> {
   if (actor.role === "CEO" || actor.role === "ADMIN" || actor.role === "WAREHOUSE_MANAGER") return true;
+  // A unit's photos show what a display piece looks like; every branch may see them (no customer data).
+  if (type === "stock_unit") return true;
   if (type === "production_rejection") {
     const r = await prisma.productionRejection.findUnique({
       where: { id },
