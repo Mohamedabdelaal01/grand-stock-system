@@ -5,6 +5,8 @@ import { EmptyState, PageHeader } from "@/components/domain/page";
 import { ProductionRow } from "@/components/domain/production-row";
 import { DivisionFilter } from "@/components/domain/division-filter";
 import { factoryView } from "@/domain/factory/scope";
+import { waitingRequestIds } from "@/domain/factory/shared";
+import { ToneBadge } from "@/components/domain/status-badge";
 
 export const metadata = { title: "الطلبات" };
 
@@ -19,6 +21,8 @@ export default async function FactoryRequestsPage({ searchParams }: { searchPara
   if (!["FACTORY_MANAGER", "CEO", "ADMIN", "WAREHOUSE_MANAGER"].includes(actor.role)) throw new ForbiddenError();
   const v = await factoryView(actor, (await searchParams).div);
   const rows = await listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined });
+  const waiting = await waitingRequestIds(rows);
+  const chip = (id: string) => (waiting.has(id) ? <ToneBadge tone="held">العقد مستنيك</ToneBadge> : undefined);
   return (
     <>
       <PageHeader title={v.locked && v.divisionName ? `الطلبات — ${v.divisionName}` : "الطلبات"} subtitle="العاجل الأول، وبعده الأقدم" />
@@ -28,7 +32,7 @@ export default async function FactoryRequestsPage({ searchParams }: { searchPara
       ) : (
         <>
           <ul className="space-y-2 lg:hidden">
-            {rows.map((r) => <li key={r.id}><ProductionRow r={r} /></li>)}
+            {rows.map((r) => <li key={r.id}><ProductionRow r={r} chip={chip(r.id)} /></li>)}
           </ul>
           <div className="hidden gap-4 lg:grid lg:grid-cols-3">
             {COLUMNS.map((c) => {
@@ -36,7 +40,7 @@ export default async function FactoryRequestsPage({ searchParams }: { searchPara
               return (
                 <section key={c.status} className="rounded-[10px] bg-band p-3">
                   <h2 className="mb-2 text-base">{c.title} <span className="num text-ink-2">({list.length})</span></h2>
-                  <ul className="space-y-2">{list.map((r) => <li key={r.id}><ProductionRow r={r} /></li>)}</ul>
+                  <ul className="space-y-2">{list.map((r) => <li key={r.id}><ProductionRow r={r} chip={chip(r.id)} /></li>)}</ul>
                 </section>
               );
             })}

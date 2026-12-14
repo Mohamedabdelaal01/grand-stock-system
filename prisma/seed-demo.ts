@@ -236,7 +236,7 @@ export async function seedDemo() {
   for (const b of ["MAD", "HLW"]) {
     const r = await contract(bm[b]!, ["ROMA-WHT"]);
     const pr = await produceFor(b, r.contractId, "ROMA-WHT", "مقاس السرير 180×200");
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
     if (b === "HLW") {
       await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
       const photoIds = await rejectionPhoto();
@@ -255,7 +255,7 @@ export async function seedDemo() {
   for (const b of ["ALX", "NSR"]) {
     const r = await contract(bm[b]!, ["MILANO-WHT"]);
     const pr = await produceFor(b, r.contractId, "MILANO-WHT", "");
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
     await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
   }
   // 2 received from the factory and assigned to the same contract
@@ -263,7 +263,7 @@ export async function seedDemo() {
   for (const b of ["FSL", "MAD"]) {
     const r = await contract(bm[b]!, ["CLASSIC-WALD"]);
     const pr = await produceFor(b, r.contractId, "CLASSIC-WALD", "");
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
     await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
     if (b === "FSL") {
       await receiveProduction(wm, {
@@ -324,7 +324,7 @@ export async function seedDemo() {
     await cancelContract(bm.FSL!, { requestId: rid(), contractId: r.contractId, reason: "العميل غيّر رأيه" });
     const r2 = await contract(bm.AIN!, ["VENICE-OAK", "ROMA-WHT"]);
     const pr = await produceFor("AIN", r2.contractId, "ROMA-WHT", "");
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
     await cancelContract(bm.AIN!, { requestId: rid(), contractId: r2.contractId, reason: "العميل اختار موديل تاني" });
   }
 
@@ -337,15 +337,15 @@ export async function seedDemo() {
     });
   await prodSimple("MAD", "DISPLAY", "ROMA-WALD", 1);
   const d2 = await prodSimple("ALX", "DISPLAY", "BERLIN-GRY", 1);
-  await advanceProduction(fm, { requestId: rid(), productionRequestId: d2.id, to: "IN_PROGRESS" });
+  await advanceProduction(fm, { requestId: rid(), productionRequestId: d2.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
   const d3 = await prodSimple("NSR", "DISPLAY", "SPACE-GRY", 1);
-  await advanceProduction(fm, { requestId: rid(), productionRequestId: d3.id, to: "IN_PROGRESS" });
+  await advanceProduction(fm, { requestId: rid(), productionRequestId: d3.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
   await advanceProduction(fm, { requestId: rid(), productionRequestId: d3.id, to: "READY" });
   const d3lines = await prisma.productionRequestLine.findMany({ where: { requestId: d3.id } });
   await receiveProduction(wm, { requestId: rid(), productionRequestId: d3.id, warehouseId: WH.id, lines: d3lines.map((l) => ({ lineId: l.id, qty: l.qty })) });
   await prodSimple("FSL", "STOCK", "MILANO-BLK", 2);
   const s2 = await prodSimple("HLW", "STOCK", "FLORENCE-WALD", 1);
-  await advanceProduction(fm, { requestId: rid(), productionRequestId: s2.id, to: "IN_PROGRESS" });
+  await advanceProduction(fm, { requestId: rid(), productionRequestId: s2.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
   await advanceProduction(fm, { requestId: rid(), productionRequestId: s2.id, to: "READY" });
 
   // ---- transfers (3 besides the DISPLAY one created by the receipt) ----

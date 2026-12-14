@@ -49,7 +49,8 @@ describe("follow-up 03 A: routing to divisions", () => {
     expect(divisionCodeForCategory("غرف نوم")).toBe("WOOD");
     expect(divisionCodeForCategory("غرف أطفال وشبابي")).toBe("WOOD");
     expect(divisionCodeForCategory("مكملات")).toBe("WOOD");
-    const cats = await prisma.category.findMany({ include: { division: true } });
+    // Rows other tests insert straight into the table (bypassing saveCategory) are not checked here.
+    const cats = await prisma.category.findMany({ where: { NOT: { nameAr: { startsWith: "فئة" } } }, include: { division: true } });
     expect(cats.filter((c) => !c.division).map((c) => c.nameAr)).toEqual([]);
     expect(cats.find((c) => c.nameAr === "ركنات")!.division!.code).toBe("UPH");
     // The kids' category was renamed in place, never duplicated.
@@ -131,7 +132,7 @@ describe("follow-up 03 A: scoping (R14)", () => {
     expect((await authorizeAttachment(wood, bed.pdf.id)).id).toBe(bed.pdf.id);
     expect((await authorizeAttachment(both, bed.pdf.id)).id).toBe(bed.pdf.id);
 
-    await advanceProduction(wood, { requestId: rid(), productionRequestId: bed.pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(wood, { requestId: rid(), productionRequestId: bed.pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
     await advanceProduction(wood, { requestId: rid(), productionRequestId: bed.pr.id, to: "READY" });
     const photo = await uploadPhoto(wh, "REJECTION_PHOTO", { name: "a.jpg", bytes: JPEG });
     const line = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: bed.pr.id } });
@@ -147,10 +148,10 @@ describe("follow-up 03 A: scoping (R14)", () => {
 
   it("a division manager cannot act on the other division's request", async () => {
     const living = await requestFor("انتريهات");
-    await expect(advanceProduction(wood, { requestId: rid(), productionRequestId: living.pr.id, to: "IN_PROGRESS" })).rejects.toMatchObject({ status: 403 });
+    await expect(advanceProduction(wood, { requestId: rid(), productionRequestId: living.pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) })).rejects.toMatchObject({ status: 403 });
     await expect(setFactoryInfo(wood, { requestId: rid(), productionRequestId: living.pr.id, expectedReadyDate: "2030-01-01" })).rejects.toMatchObject({ status: 403 });
     await expect(cancelProduction(wood, { requestId: rid(), productionRequestId: living.pr.id, reason: "مش بتاعنا" })).rejects.toMatchObject({ status: 403 });
-    await advanceProduction(uph, { requestId: rid(), productionRequestId: living.pr.id, to: "IN_PROGRESS" });
+    await advanceProduction(uph, { requestId: rid(), productionRequestId: living.pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
   });
 
   it("a division manager edits only his division's catalog", async () => {

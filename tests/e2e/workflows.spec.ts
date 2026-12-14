@@ -53,7 +53,11 @@ async function factoryMakesReady(page: Page, requestId: string, expectPdf: boole
     expect(res.headers()["content-type"]).toContain("application/pdf");
     expect((await res.body()).subarray(0, 5).toString()).toBe("%PDF-");
   }
-  await confirm(page, "ابدأ التصنيع", "ابدأ");
+  await page.getByRole("button", { name: "ابدأ التصنيع" }).click();
+  const start = page.getByRole("dialog");
+  await start.locator("#start-exp").fill(inDays(7));
+  await start.getByRole("button", { name: "ابدأ", exact: true }).click();
+  await expect(start).toBeHidden();
   await confirm(page, "جاهز للاستلام", "جاهز");
   await expect(page.getByRole("button", { name: "جاهز للاستلام" })).toHaveCount(0);
 }

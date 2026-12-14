@@ -8,6 +8,7 @@ import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
 import { cairoTime, firstName, locationName } from "@/domain/notifications/facts";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
+import { evaluateCoordination } from "@/domain/factory/coordination";
 import { getSettings } from "@/domain/core/settings";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
@@ -682,6 +683,7 @@ export async function updatePromisedDate(actor: Actor, raw: z.input<typeof promi
         link: "/factory/shared",
       });
     }
+    await evaluateCoordination(tx, c.id);
     await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
     return { ok: true, date: input.date };
   });

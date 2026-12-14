@@ -490,6 +490,10 @@ model Contract {
   deliveredAt          DateTime?      @map("delivered_at") @db.Timestamptz(3)
   /// Follow-up 03 B: the delivery date agreed with the customer (null on old contracts).
   promisedDeliveryDate DateTime?      @map("promised_delivery_date") @db.Date
+  /// Follow-up 03 C: coordination notification state (one per rule).
+  waitingNotifiedOn    DateTime?      @map("waiting_notified_on") @db.Date
+  riskNotifiedAt       DateTime?      @map("risk_notified_at") @db.Timestamptz(3)
+  datesGapKey          String?        @map("dates_gap_key")
   createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 

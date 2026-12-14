@@ -38,7 +38,7 @@ async function readyRequest(qty = 2) {
     requestId: rid(), purpose: "CONTRACT", contractId: c.contractId, variantId: v.variant.id, attachmentId: pdf.id,
     lines: [{ pieceSkuId: v.skus["كومود"]!.id, qty, requirementId: r!.requirementId }],
   });
-  await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" });
+  await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
   await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
   const line = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: pr.id } });
   return { v, c, pr, line, wh1: await loc("WH1") };
@@ -127,7 +127,7 @@ describe("B: rejecting defective pieces at production receipt", () => {
 
   it("READY → IN_PROGRESS is refused outside the receipt service", async () => {
     const { pr } = await readyRequest(1);
-    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" })).rejects.toThrow(
+    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) })).rejects.toThrow(
       /مش ممكن طلب التصنيع تتحول من "جاهز للاستلام" لـ "تحت التصنيع"/,
     );
   });

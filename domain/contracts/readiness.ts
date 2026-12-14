@@ -179,8 +179,8 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
   return out;
 }
 
-export async function contractState(db: Db, contractId: string) {
-  return (await contractStates(db, [contractId])).get(contractId) ?? null;
+export async function contractState(db: Db, contractId: string, today = cairoToday()) {
+  return (await contractStates(db, [contractId], today)).get(contractId) ?? null;
 }
 
 const maxDay = (a: string, b: string) => (a > b ? a : b);

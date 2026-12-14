@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import { ProductionBadge, PurposeBadge, UrgentBadge } from "@/components/domain/status-badge";
+import { ProductionBadge, PurposeBadge, ToneBadge, UrgentBadge } from "@/components/domain/status-badge";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -28,11 +28,14 @@ interface Req {
   purpose: "CONTRACT" | "DISPLAY" | "STOCK";
   contractNumber: string | null;
   urgent: boolean;
+  /** C3: the contract waits only on this division. */
+  waiting?: boolean;
   lines: string;
 }
 
 export function DemandRow({ d, requests }: { d: Demand; requests: Req[] }) {
   const [open, setOpen] = useState(false);
+  const waiting = requests.some((r) => r.waiting);
   const newText = [d.sets ? `${d.sets} طقم` : null, ...d.loose.map((l) => `${l.name} ${l.qty}`)].filter(Boolean).join(" + ") || "—";
   return (
     <div className="rounded-[10px] border border-sand bg-surface">
@@ -40,6 +43,7 @@ export function DemandRow({ d, requests }: { d: Demand; requests: Req[] }) {
         <span className="col-span-2 flex items-center gap-2 font-bold lg:col-span-1">
           <ChevronDown aria-hidden className={cn("size-5 shrink-0 transition-transform", open && "rotate-180")} />
           {d.model} — {d.finish}
+          {waiting ? <ToneBadge tone="held">العقد مستنيك</ToneBadge> : null}
         </span>
         <span><span className="text-[14px] text-ink-2 lg:hidden">مطلوب: </span><b>{newText}</b></span>
         <span className="num"><span className="text-[14px] text-ink-2 lg:hidden">تحت التصنيع: </span>{d.inProgress}</span>
@@ -58,6 +62,7 @@ export function DemandRow({ d, requests }: { d: Demand; requests: Req[] }) {
                 </span>
                 <span className="flex flex-wrap gap-1.5">
                   {r.urgent ? <UrgentBadge /> : null}
+                  {r.waiting ? <ToneBadge tone="held">العقد مستنيك</ToneBadge> : null}
                   <PurposeBadge purpose={r.purpose} contractNumber={r.contractNumber} />
                   <ProductionBadge status={r.status} />
                 </span>

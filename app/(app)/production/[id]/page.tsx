@@ -17,6 +17,10 @@ import { advanceProductionAction, cancelProductionAction } from "@/app/actions/p
 import { bytes, formatDateTime, formatDay, isoDay } from "@/lib/format";
 import { FactoryInfoForm } from "./factory-info";
 import { ReceiveForm } from "./receive-form";
+import { StartProduction } from "./start-production";
+import { cairoToday } from "@/domain/contracts/dates";
+import { contractState } from "@/domain/contracts/readiness";
+import { ContractRest } from "@/components/domain/contract-rest";
 
 export const metadata = { title: "طلب تصنيع" };
 
@@ -47,6 +51,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
   const isOwnBM = actor.role === "BRANCH_MANAGER" && actor.locationId === r.branchId;
   const isWH = actor.role === "WAREHOUSE_MANAGER";
   const warehouses = isWH && r.status === "READY" ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
+  const rest = r.contract && r.status !== "CANCELLED" ? await contractState(prisma, r.contract.id) : null;
   const backHref = isFactory ? "/factory/requests" : isWH ? "/warehouse" : "/production";
 
   return (
@@ -69,7 +74,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         }
         action={
           isFactory && r.status === "NEW" ? (
-            <ConfirmAction label="ابدأ التصنيع" variant="primary" title="تبدأ تصنيع الطلب ده؟" confirmLabel="ابدأ" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "IN_PROGRESS" }} success="المصنع بدأ — الفرع جاله إشعار" />
+            <StartProduction id={r.id} expected={isoDay(r.expectedReadyDate)} today={cairoToday()} />
           ) : isFactory && r.status === "IN_PROGRESS" ? (
             <ConfirmAction label="جاهز للاستلام" variant="primary" title="الطلب خلص وجاهز للمخزن؟" confirmLabel="جاهز" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "READY" }} success="المخزن جاله إشعار بالاستلام" />
           ) : undefined
@@ -100,6 +105,12 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
           {r.cancelReason ? <p className="sm:col-span-2 text-danger">سبب الإلغاء: {r.cancelReason}</p> : null}
         </CardBody>
       </Card>
+
+      {rest ? (
+        <Section title="باقي العقد">
+          <ContractRest state={rest} requestId={r.id} linkDivisionId={isFactory ? actor.factoryDivisionId ?? null : undefined} />
+        </Section>
+      ) : null}
 
       <Section title="القطع">
         <Table>

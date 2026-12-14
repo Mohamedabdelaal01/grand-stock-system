@@ -14,6 +14,8 @@ import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready"
 import { qtySchema, reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { assertDivisionAccess, divisionForVariant } from "@/domain/factory/divisions";
+import { evaluateCoordination } from "@/domain/factory/coordination";
+import { cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { afterRelease, closeOffersForRequest } from "./offers";
@@ -170,7 +172,10 @@ export async function createProductionRequest(actor: Actor, raw: ProductionReque
       },
     });
     await emit(tx, { type: "production", ids: [pr.id], branchId });
-    if (contract) await emit(tx, { type: "contract", ids: [contract.id], branchId });
+    if (contract) {
+      await evaluateCoordination(tx, contract.id);
+      await emit(tx, { type: "contract", ids: [contract.id], branchId });
+    }
     return { id: pr.id, code: pr.code, division: division.nameAr };
   });
 }
@@ -197,23 +202,43 @@ async function notifyRequester(
   await notifyUsers(tx, ids, { type: "production.update", titleAr, bodyAr, link: `/production/${pr.id}`, ...whatsapp });
 }
 
-/** R6: FACTORY_MANAGER moves NEW → IN_PROGRESS → READY. */
+/**
+ * R6: FACTORY_MANAGER moves NEW → IN_PROGRESS → READY. Follow-up 03 C4: starting needs the
+ * expected ready date (entered here or already set), so the other division can plan around it.
+ */
 export async function advanceProduction(
   actor: Actor,
-  input: { requestId: string; productionRequestId: string; to: "IN_PROGRESS" | "READY" },
+  input: { requestId: string; productionRequestId: string; to: "IN_PROGRESS" | "READY"; expectedReadyDate?: string | null },
 ) {
   assertCan(actor, "production.advance", "تحديث حالة التصنيع لمدير المصنع بس");
+  const expected = input.expectedReadyDate ? z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "التاريخ غلط" }).parse(input.expectedReadyDate) : null;
   return idempotent(input.requestId, actor.id, `production.${input.to}`, async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
     assertDivisionAccess(actor, pr.divisionId);
     productionMachine.assert(pr.status, input.to);
     const now = new Date();
+    let expectedReadyDate = pr.expectedReadyDate;
+    if (input.to === "IN_PROGRESS") {
+      if (expected) {
+        if (expected < cairoToday()) throw new DomainError("الميعاد المتوقع لازم يكون النهارده أو بعد كده", "EXPECTED_DATE_PAST");
+        expectedReadyDate = dayDate(expected);
+      }
+      if (!expectedReadyDate) throw new DomainError("اكتب الميعاد المتوقع يجهز فيه قبل ما تبدأ", "EXPECTED_DATE_REQUIRED");
+    }
     await tx.productionRequest.update({
       where: { id: pr.id },
-      data: input.to === "IN_PROGRESS" ? { status: "IN_PROGRESS", startedAt: now } : { status: "READY", readyAt: now },
+      data: input.to === "IN_PROGRESS" ? { status: "IN_PROGRESS", startedAt: now, expectedReadyDate } : { status: "READY", readyAt: now },
     });
     if (input.to === "IN_PROGRESS") await closeOffersForRequest(tx, pr.id);
-    await audit(tx, actor, `production.${input.to.toLowerCase()}`, "production_request", pr.id, { status: pr.status }, { status: input.to });
+    await audit(
+      tx,
+      actor,
+      `production.${input.to.toLowerCase()}`,
+      "production_request",
+      pr.id,
+      { status: pr.status, ...(input.to === "IN_PROGRESS" ? { expectedReadyDate: pr.expectedReadyDate ? isoOf(pr.expectedReadyDate) : null } : {}) },
+      { status: input.to, ...(input.to === "IN_PROGRESS" ? { expectedReadyDate: isoOf(expectedReadyDate!) } : {}) },
+    );
     const label = `${pr.variant.model.nameAr} ${pr.variant.finish.nameAr}${pr.contract ? ` — عقد ${pr.contract.contractNumber}` : ""}`;
     await notifyRequester(
       tx,
@@ -233,7 +258,10 @@ export async function advanceProduction(
       });
     }
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
-    if (pr.contractId) await emit(tx, { type: "contract", ids: [pr.contractId], branchId: pr.branchId });
+    if (pr.contractId) {
+      await evaluateCoordination(tx, pr.contractId, input.to === "READY" ? { readyDivisionId: pr.divisionId } : {});
+      await emit(tx, { type: "contract", ids: [pr.contractId], branchId: pr.branchId });
+    }
     return { status: input.to };
   });
 }
@@ -271,6 +299,7 @@ export async function setFactoryInfo(actor: Actor, raw: z.input<typeof factoryIn
         ? { event: "production.expected_date_set", wa: { params: [pr.code, cairoDay(new Date(`${input.expectedReadyDate}T12:00:00Z`))], path: `/production/${pr.id}` } }
         : undefined,
     );
+    if (pr.contractId) await evaluateCoordination(tx, pr.contractId);
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
     return { ok: true };
   });
@@ -310,7 +339,10 @@ export async function cancelProduction(
       });
     }
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
-    if (pr.contractId) await emit(tx, { type: "contract", ids: [pr.contractId], branchId: pr.branchId });
+    if (pr.contractId) {
+      await evaluateCoordination(tx, pr.contractId);
+      await emit(tx, { type: "contract", ids: [pr.contractId], branchId: pr.branchId });
+    }
     return { ok: true };
   });
 }
@@ -552,6 +584,7 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
         wa: { params: [created.length, pr.code], path: `/production/${pr.id}` },
       });
       await notifyIfReadyForDelivery(tx, pr.contract.id);
+      await evaluateCoordination(tx, pr.contract.id, complete ? { readyDivisionId: pr.divisionId } : {});
       await emit(tx, { type: "contract", ids: [pr.contract.id], branchId: pr.contract.branchId });
     } else if (pr.purpose === "DISPLAY") {
       const t = await tx.transfer.create({
