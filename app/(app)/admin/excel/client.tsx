@@ -33,7 +33,7 @@ export function ImportCatalog() {
           if (!r.ok) { toast.error(r.error); setErrors([r.error]); return; }
           if (!r.data.ok) { setErrors(r.data.errors); return; }
           const s = r.data.summary!;
-          const msg = `اتسجل: ${s.models} موديل جديد، ${s.finishes} تشطيب، ${s.variants} منتج، ${s.pieces} قطعة طقم`;
+          const msg = `اتسجل: ${s.models} موديل جديد، ${s.finishes} تشطيب، ${s.variants} منتج، ${s.pieces} قطعة طقم${s.images ? `، ${s.images} صورة اتحدّثت` : ""}`;
           toast.success("الكتالوج اتحدّث");
           setDone(msg);
           ref.current?.reset();

@@ -18,6 +18,7 @@ const CATALOG_COLS = [
   { header: "اسم التشطيب", key: "finishName" },
   { header: "القطعة", key: "piece", width: 20 },
   { header: "العدد في الطقم", key: "qty" },
+  { header: "رابط الصورة (اختياري)", key: "imageUrl", width: 40 },
 ];
 
 /** Catalog as one row per (model, finish, piece). The same layout is accepted by import. */
@@ -35,6 +36,7 @@ export async function exportCatalog(actor: Actor): Promise<Buffer> {
       rows: skus.map((s) => ({
         modelCode: s.variant.model.code, modelName: s.variant.model.nameAr, category: s.variant.model.category.nameAr,
         finishCode: s.variant.finish.code, finishName: s.variant.finish.nameAr, piece: s.pieceType.nameAr, qty: s.qtyPerSet,
+        imageUrl: s.variant.model.imageUrl ?? "",
       })),
     },
   ]);
@@ -106,10 +108,10 @@ export interface ImportResult {
  */
 export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportResult> {
   assertCan(actor, "catalog.edit");
-  const rows = await readRows(file, 7);
+  const rows = await readRows(file, 8);
   const errors: string[] = [];
   const parsed = rows.map((r, i) => {
-    const [modelCode, modelName, category, finishCode, finishName, piece, qtyS] = r.map((x) => x.trim());
+    const [modelCode, modelName, category, finishCode, finishName, piece, qtyS, imageUrl] = r.map((x) => x.trim());
     const line = i + 2;
     const qty = Number(qtyS || "1");
     if (!/^[A-Z0-9-]{1,20}$/i.test(modelCode ?? "")) errors.push(`سطر ${line}: كود الموديل لازم حروف إنجليزي وأرقام`);
@@ -119,7 +121,11 @@ export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportR
     if (!finishName) errors.push(`سطر ${line}: اسم التشطيب فاضي`);
     if (!piece) errors.push(`سطر ${line}: القطعة فاضية`);
     if (!Number.isInteger(qty) || qty < 1 || qty > 50) errors.push(`سطر ${line}: العدد في الطقم لازم من 1 لـ 50`);
-    return { modelCode: (modelCode ?? "").toUpperCase(), modelName: modelName ?? "", category: category ?? "", finishCode: (finishCode ?? "").toUpperCase(), finishName: finishName ?? "", piece: piece ?? "", qty };
+    if (imageUrl && (!/^https:\/\/\S+$/.test(imageUrl) || imageUrl.length > 500)) errors.push(`سطر ${line}: رابط الصورة لازم يبدأ بـ https://`);
+    return {
+      modelCode: (modelCode ?? "").toUpperCase(), modelName: modelName ?? "", category: category ?? "", finishCode: (finishCode ?? "").toUpperCase(),
+      finishName: finishName ?? "", piece: piece ?? "", qty, imageUrl: imageUrl || null,
+    };
   });
   if (!parsed.length) errors.push("الملف مفيهوش سطور");
   const seen = new Set<string>();
@@ -130,7 +136,7 @@ export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportR
   });
   if (errors.length) return { ok: false, errors: errors.slice(0, 50) };
 
-  const summary = { categories: 0, finishes: 0, models: 0, pieceTypes: 0, variants: 0, pieces: 0 };
+  const summary = { categories: 0, finishes: 0, models: 0, pieceTypes: 0, variants: 0, pieces: 0, images: 0 };
   await withTx(
     async (tx) => {
       const catId = new Map<string, string>();
@@ -154,7 +160,14 @@ export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportR
         }
         if (!modId.has(p.modelCode)) {
           let m = await tx.productModel.findUnique({ where: { code: p.modelCode } });
-          if (!m) { m = await tx.productModel.create({ data: { code: p.modelCode, nameAr: p.modelName, categoryId: catId.get(p.category)! } }); summary.models++; }
+          if (!m) {
+            m = await tx.productModel.create({ data: { code: p.modelCode, nameAr: p.modelName, categoryId: catId.get(p.category)!, imageUrl: p.imageUrl } });
+            summary.models++;
+          } else if (p.imageUrl && m.imageUrl !== p.imageUrl) {
+            // The only field an import changes on an existing model: its picture (re-import after adding images).
+            await tx.productModel.update({ where: { id: m.id }, data: { imageUrl: p.imageUrl } });
+            summary.images++;
+          }
           modId.set(p.modelCode, m.id);
         }
         if (!ptId.has(p.piece)) {

@@ -168,3 +168,17 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     without the exception); the demo has two division managers (`factory.uph`, `factory.wood`)
     and the old `factory` account is the general manager.
 
+
+## Website catalog: pictures and custom colours
+
+61. **A custom colour is a finish** (`C-<code>`, named "لون <code>"), created the first time a
+    salesperson adds a انتريه/ركنة in that colour (`resolveColorVariants`). Its variant copies the
+    standard (`STD`) variant's set. Stock, holds, shortages, production requests and freed-stock
+    offers then stay per colour with no special cases. Only categories of the divisions in
+    `customColorDivisions` (UPH) allow it; everything else uses the registered finishes.
+62. **Different colours inside one set become one line per piece** in the contract (each piece in
+    its own colour variant); a set in a single colour stays one SET line. An empty colour box
+    means the standard finish.
+63. **Model pictures are https links** (`product_models.image_url`, usually the website's
+    Shopify CDN image), not files in our storage: set from the catalog form or the Excel import's
+    optional 8th column. Re-importing only fills or changes the picture of an existing model.

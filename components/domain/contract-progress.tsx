@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { PieceProgress, Segment } from "@/domain/queries/contracts";
 import { SEGMENT_AR } from "@/domain/queries/contracts";
 import { ToneBadge, type Tone } from "./status-badge";
+import { ModelImage } from "./model-image";
 import { countdown, formatDay } from "@/lib/format";
 
 const TONE: Record<Segment["kind"], Tone> = {
@@ -34,20 +35,23 @@ export function ContractProgress({ pieces, compact = false }: { pieces: PiecePro
   return (
     <ul className="space-y-2">
       {pieces.map((p) => (
-        <li key={p.requirementId} className={compact ? "" : "rounded-[10px] border border-sand bg-surface px-3 py-2"}>
-          <p className="font-medium">
-            {p.pieceName} <span className="text-ink-2">— {p.modelName} {p.finishName}</span> <span className="num">× {p.qtyRequired}</span>
-          </p>
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {p.segments.map((s, i) =>
-              s.kind === "production" && s.productionId && !compact ? (
-                <Link key={i} href={`/production/${s.productionId}`} className="rounded-full">
-                  <SegmentBadge s={s} />
-                </Link>
-              ) : (
-                <SegmentBadge key={i} s={s} />
-              ),
-            )}
+        <li key={p.requirementId} className={compact ? "" : "flex gap-3 rounded-[10px] border border-sand bg-surface px-3 py-2"}>
+          {!compact ? <ModelImage url={p.modelImage} name={p.modelName} /> : null}
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">
+              {p.pieceName} <span className="text-ink-2">— {p.modelName} {p.finishName}</span> <span className="num">× {p.qtyRequired}</span>
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {p.segments.map((s, i) =>
+                s.kind === "production" && s.productionId && !compact ? (
+                  <Link key={i} href={`/production/${s.productionId}`} className="rounded-full">
+                    <SegmentBadge s={s} />
+                  </Link>
+                ) : (
+                  <SegmentBadge key={i} s={s} />
+                ),
+              )}
+            </div>
           </div>
         </li>
       ))}

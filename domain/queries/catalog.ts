@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/db";
+import { allowsCustomColor } from "@/domain/catalog/colors";
 
 export interface CatalogTree {
   /** divisionName: the factory division that makes the category (follow-up 03). */
-  categories: { id: string; name: string; divisionName: string | null }[];
-  models: { id: string; code: string; name: string; categoryId: string }[];
+  /** customColor: the contract form lets the salesperson type a colour code per piece (UPH). */
+  categories: { id: string; name: string; divisionName: string | null; customColor: boolean }[];
+  models: { id: string; code: string; name: string; categoryId: string; imageUrl: string | null }[];
   variants: { id: string; modelId: string; finishName: string; sku: string; pieces: { id: string; name: string; qtyPerSet: number }[] }[];
 }
 
@@ -18,8 +20,8 @@ export async function catalogTree(): Promise<CatalogTree> {
     }),
   ]);
   return {
-    categories: categories.map((c) => ({ id: c.id, name: c.nameAr, divisionName: c.division?.nameAr ?? null })),
-    models: models.map((m) => ({ id: m.id, code: m.code, name: m.nameAr, categoryId: m.categoryId })),
+    categories: categories.map((c) => ({ id: c.id, name: c.nameAr, divisionName: c.division?.nameAr ?? null, customColor: allowsCustomColor(c) })),
+    models: models.map((m) => ({ id: m.id, code: m.code, name: m.nameAr, categoryId: m.categoryId, imageUrl: m.imageUrl })),
     variants: variants
       .filter((v) => v.pieces.length)
       .map((v) => ({

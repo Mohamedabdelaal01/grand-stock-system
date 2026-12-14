@@ -24,6 +24,7 @@ export interface PieceProgress {
   pieceSkuId: string;
   pieceName: string;
   modelName: string;
+  modelImage: string | null;
   finishName: string;
   variantId: string;
   qtyRequired: number;
@@ -105,6 +106,7 @@ export async function contractProgress(contractIds: string[]): Promise<Map<strin
       pieceSkuId: r.pieceSkuId,
       pieceName: r.pieceSku.pieceType.nameAr,
       modelName: r.pieceSku.variant.model.nameAr,
+      modelImage: r.pieceSku.variant.model.imageUrl,
       finishName: r.pieceSku.variant.finish.nameAr,
       variantId: r.pieceSku.variantId,
       qtyRequired: r.qtyRequired,

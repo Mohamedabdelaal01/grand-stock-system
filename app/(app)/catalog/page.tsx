@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { EmptyState, PageHeader, Section, Code } from "@/components/domain/page";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { cn } from "@/lib/utils";
+import { ModelImage } from "@/components/domain/model-image";
 import { EditCategory, EditFinish, EditModel, EditPieceType, VariantEditor } from "./client";
 
 export const metadata = { title: "الكتالوج" };
@@ -66,10 +67,13 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                   {list.map((m) => (
                     <li key={m.id} className="rounded-[10px] border border-sand bg-surface p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-bold">{m.nameAr} <Code className="text-ink-2">{m.code}</Code> {!m.isActive ? inactive : null}</p>
+                        <div className="flex items-center gap-3">
+                          <ModelImage url={m.imageUrl} name={m.nameAr} size="md" />
+                          <p className="font-bold">{m.nameAr} <Code className="text-ink-2">{m.code}</Code> {!m.isActive ? inactive : null}</p>
+                        </div>
                         {edit ? (
                           <span className="flex gap-2">
-                            <EditModel categories={cats} model={{ id: m.id, code: m.code, nameAr: m.nameAr, categoryId: m.categoryId, description: m.description, isActive: m.isActive }} />
+                            <EditModel categories={cats} model={{ id: m.id, code: m.code, nameAr: m.nameAr, categoryId: m.categoryId, description: m.description, imageUrl: m.imageUrl, isActive: m.isActive }} />
                             <VariantEditor modelId={m.id} modelName={m.nameAr} finishes={fins.filter((f) => !m.variants.some((v) => v.finishId === f.id))} pieceTypes={pts} />
                           </span>
                         ) : null}
