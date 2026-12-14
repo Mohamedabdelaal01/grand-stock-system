@@ -205,3 +205,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     (`units.opening`, checked in `addOpeningBalance`), lines start as "معروضة", with colours and
     photos. He doesn't print labels: the units join the warehouse's label queue. Later display
     pieces keep the normal flow (DISPLAY request → receipt → transfer → scan).
+69. **The demo can mirror production** (owner, 2026-12-14: "نسخة طبق الأصل"): `SEED_DEMO=accounts`
+    seeds the same branches, the website catalog (`prisma/data/website-catalog.xlsx`, the file the
+    owner imports in production) and the test accounts, with no sample products, stock or
+    contracts. `SEED_DEMO=true` keeps the full sample data for screenshots and e2e.
