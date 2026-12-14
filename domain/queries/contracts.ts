@@ -162,6 +162,16 @@ export async function listContracts(
   }));
 }
 
+/** Follow-up 03 E: open contracts in scope whose expected complete date is after the customer's date. */
+export async function lateContractIds(actor: Actor) {
+  const open = await prisma.contract.findMany({
+    where: { AND: [scopeContracts(actor), { status: "OPEN", promisedDeliveryDate: { not: null } }] },
+    select: { id: true },
+  });
+  const states = await contractStates(prisma, open.map((c) => c.id));
+  return [...states.values()].filter((s) => s.late).map((s) => s.contractId);
+}
+
 export async function getContract(actor: Actor, id: string) {
   const c = await prisma.contract.findFirst({
     where: { AND: [{ id }, scopeContracts(actor)] },

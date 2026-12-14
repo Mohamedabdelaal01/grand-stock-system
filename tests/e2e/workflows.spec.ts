@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { confirm, go, login, PDF, scan, sql, uniq, inDays } from "./helpers";
+import { confirm, deliverWhole, factoryMakesReady, go, login, PDF, scan, sql, uniq, inDays, warehouseReceives } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -43,47 +43,6 @@ async function finishContract(page: Page, submitLabel: string) {
   return page.url().match(/contracts\/([0-9a-f-]{36})/)![1]!;
 }
 
-/** Factory opens the attached PDF (if any) and moves the request to READY. */
-async function factoryMakesReady(page: Page, requestId: string, expectPdf: boolean) {
-  await page.goto(`/production/${requestId}`);
-  if (expectPdf) {
-    const href = await page.getByRole("link", { name: "افتح", exact: true }).getAttribute("href");
-    const res = await page.request.get(href!);
-    expect(res.status()).toBe(200);
-    expect(res.headers()["content-type"]).toContain("application/pdf");
-    expect((await res.body()).subarray(0, 5).toString()).toBe("%PDF-");
-  }
-  await page.getByRole("button", { name: "ابدأ التصنيع" }).click();
-  const start = page.getByRole("dialog");
-  await start.locator("#start-exp").fill(inDays(7));
-  await start.getByRole("button", { name: "ابدأ", exact: true }).click();
-  await expect(start).toBeHidden();
-  await confirm(page, "جاهز للاستلام", "جاهز");
-  await expect(page.getByRole("button", { name: "جاهز للاستلام" })).toHaveCount(0);
-}
-
-/** Warehouse opens the ready request from its home screen and receives everything left. */
-async function warehouseReceives(page: Page, requestCode: string) {
-  await go(page, "/warehouse", "#ready");
-  await page.locator("#ready a").filter({ hasText: requestCode }).first().click();
-  await expect(page).toHaveURL(/\/production\//);
-  const inputs = page.locator('input[id^="r-"]');
-  await expect(inputs.first()).toBeVisible();
-  const n = await inputs.count();
-  expect(n).toBeGreaterThan(0);
-  for (let i = 0; i < n; i++) {
-    const input = inputs.nth(i);
-    const id = await input.getAttribute("id");
-    const label = await page.locator(`label[for="${id}"]`).innerText();
-    const left = Number(label.match(/باقي\s*(\d+)/)![1]);
-    await input.fill(String(left));
-  }
-  await page.getByRole("button", { name: /^استلم \d+ قطعة$/ }).click();
-  // the receipt stays printable after the page refreshes to RECEIVED
-  await expect(page.getByRole("heading", { name: /^القطع اللي اتستلمت/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: "اطبع الملصقات" }).first()).toBeVisible();
-}
-
 test("(a) sales registers a contract → warehouse sees the hold live → branch manager approves → warehouse delivers by serial", async ({ browser }) => {
   const [v] = await warehouseVariants(2);
   expect(v, "demo data has a variant with 2 free sets in the warehouse").toBeTruthy();
@@ -115,15 +74,11 @@ test("(a) sales registers a contract → warehouse sees the hold live → branch
   await confirm(bm, "وافق", "وافق", item);
   await expect(bm.locator("li").filter({ hasText: cn }).getByRole("button", { name: "وافق" })).toHaveCount(0);
 
-  // Warehouse delivers by typing serials (camera fallback).
+  // Warehouse delivers the whole contract by typing serials (camera fallback).
   await wh.goto("/deliver");
   await wh.getByRole("link").filter({ hasText: cn }).first().click();
   await expect(wh).toHaveURL(new RegExp(`/deliver/${contractId}`));
-  const mine = wh.locator("section").filter({ has: wh.locator("h2", { hasText: "قطع تسلّمها انت" }) });
-  const serials = await mine.locator("li bdi").allInnerTexts();
-  expect(serials.length).toBeGreaterThan(0);
-  for (const s of serials) await scan(wh, s.trim());
-  await expect(wh.getByText("العقد ده اتقفل")).toBeVisible({ timeout: 20_000 });
+  await deliverWhole(wh, contractId);
 
   await sales.goto(`/contracts/${contractId}`);
   await expect(sales.getByText("اتسلّم").first()).toBeVisible();

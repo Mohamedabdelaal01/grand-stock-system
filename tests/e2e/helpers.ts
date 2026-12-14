@@ -79,3 +79,63 @@ export const PDF = { name: "مواصفات.pdf", mimeType: "application/pdf", bu
 export function inDays(n: number) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(Date.now() + n * 86400000));
 }
+
+/**
+ * Follow-up 03 D3: open the delivery of a ready contract, scan every unit it lists, then press
+ * "سلّم" once. Returns the delivered serials.
+ */
+export async function deliverWhole(page: Page, contractId: string) {
+  await go(page, `/deliver/${contractId}`, "#manual-scan");
+  const serials = (await page.locator('[data-testid="deliver-units"] li bdi').allInnerTexts()).map((s) => s.trim());
+  expect(serials.length).toBeGreaterThan(0);
+  const deliver = page.getByRole("button", { name: /^سلّم/ });
+  await expect(deliver).toBeDisabled();
+  for (const [i, s] of serials.entries()) {
+    await scan(page, s);
+    await expect(page.getByTestId("scan-count")).toHaveText(`اتمسح ${i + 1} من ${serials.length}`);
+  }
+  await deliver.click();
+  await expect(page.getByText("العقد ده اتقفل")).toBeVisible({ timeout: 20_000 });
+  return serials;
+}
+
+/** Factory opens the attached PDF (if any) and moves the request to READY. */
+export async function factoryMakesReady(page: Page, requestId: string, expectPdf: boolean) {
+  await page.goto(`/production/${requestId}`);
+  if (expectPdf) {
+    const href = await page.getByRole("link", { name: "افتح", exact: true }).getAttribute("href");
+    const res = await page.request.get(href!);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toContain("application/pdf");
+    expect((await res.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  }
+  await page.getByRole("button", { name: "ابدأ التصنيع" }).click();
+  const start = page.getByRole("dialog");
+  await start.locator("#start-exp").fill(inDays(7));
+  await start.getByRole("button", { name: "ابدأ", exact: true }).click();
+  await expect(start).toBeHidden();
+  await confirm(page, "جاهز للاستلام", "جاهز");
+  await expect(page.getByRole("button", { name: "جاهز للاستلام" })).toHaveCount(0);
+}
+
+/** Warehouse opens the ready request from its home screen and receives everything left. */
+export async function warehouseReceives(page: Page, requestCode: string) {
+  await go(page, "/warehouse", "#ready");
+  await page.locator("#ready a").filter({ hasText: requestCode }).first().click();
+  await expect(page).toHaveURL(/\/production\//);
+  const inputs = page.locator('input[id^="r-"]');
+  await expect(inputs.first()).toBeVisible();
+  const n = await inputs.count();
+  expect(n).toBeGreaterThan(0);
+  for (let i = 0; i < n; i++) {
+    const input = inputs.nth(i);
+    const id = await input.getAttribute("id");
+    const label = await page.locator(`label[for="${id}"]`).innerText();
+    const left = Number(label.match(/باقي\s*(\d+)/)![1]);
+    await input.fill(String(left));
+  }
+  await page.getByRole("button", { name: /^استلم \d+ قطعة$/ }).click();
+  // the receipt stays printable after the page refreshes to RECEIVED
+  await expect(page.getByRole("heading", { name: /^القطع اللي اتستلمت/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "اطبع الملصقات" }).first()).toBeVisible();
+}

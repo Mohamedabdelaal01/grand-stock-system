@@ -6,7 +6,9 @@ import { qualitySummary } from "@/domain/queries/quality";
 import { returnsSummary } from "@/domain/queries/returns";
 import { getBackupStatus } from "@/domain/backup/status";
 import { whatsappCeoCard } from "@/domain/queries/whatsapp";
-import { PageHeader, Section, Stat } from "@/components/domain/page";
+import { factoryByDivision, recentPartialApprovals } from "@/domain/queries/factory-dashboard";
+import { dayLabel } from "@/domain/contracts/dates";
+import { Code, PageHeader, Section, Stat } from "@/components/domain/page";
 import { BackupCard } from "@/components/domain/backup-card";
 import { Table, THead, TH, TR, TD } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -25,7 +27,10 @@ function N({ v, href }: { v: number; href: string }) {
 export default async function DashboardPage() {
   const actor = await requireActor();
   if (actor.role !== "CEO" && actor.role !== "ADMIN") redirect("/");
-  const [d, backup, quality, returns, wa] = await Promise.all([ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor), whatsappCeoCard()]);
+  const [d, backup, quality, returns, wa, factory, partials] = await Promise.all([
+    ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(),
+  ]);
+  const now = new Date();
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
   return (
     <>
@@ -63,6 +68,73 @@ export default async function DashboardPage() {
               </Table>
             </div>
           </Section>
+
+          <Section title="المصنع" action={<Link href="/factory/shared" className="text-[15px] underline underline-offset-4">العقود المشتركة</Link>}>
+            <div className="overflow-x-auto rounded-[10px] border border-sand bg-surface" data-testid="factory-divisions">
+              <Table>
+                <THead>
+                  <TR>
+                    <TH>القسم</TH>
+                    <TH className="text-center">مفتوح</TH>
+                    <TH className="text-center">بدأ</TH>
+                    <TH className="text-center">جاهز ومستني استلام</TH>
+                    <TH className="text-center">متوسط الأيام لحد ما يجهز</TH>
+                    <TH className="text-center">متأخر عن &quot;مطلوب قبل&quot;</TH>
+                    <TH className="text-center">عقود مستنياه هو بس</TH>
+                    <TH className="text-center">اترفض في الاستلام</TH>
+                  </TR>
+                </THead>
+                <tbody>
+                  {factory.divisions.map((x) => (
+                    <TR key={x.id}>
+                      <TD className="font-medium"><Link href={`/factory?div=${x.code}`} className="underline-offset-4 hover:underline">{x.name}</Link></TD>
+                      <TD className="text-center num">{formatNumber(x.open)}</TD>
+                      <TD className="text-center num">{formatNumber(x.started)}</TD>
+                      <TD className="text-center num">{formatNumber(x.readyNotReceived)}</TD>
+                      <TD className="text-center num">{x.avgReadyDays === null ? "—" : formatNumber(Math.round(x.avgReadyDays * 10) / 10)}</TD>
+                      <TD className={x.lateVsNeeded ? "text-center num text-danger" : "text-center num"}>{formatNumber(x.lateVsNeeded)}</TD>
+                      <TD className="text-center"><N v={x.waitingOnly} href={`/factory/shared?div=${x.code}`} /></TD>
+                      <TD className="text-center num">{formatNumber(x.rejected)}</TD>
+                    </TR>
+                  ))}
+                </tbody>
+              </Table>
+            </div>
+            <p className="mt-1 text-[14px] text-ink-2">المتوسط والمرفوض عن آخر 30 يوم.</p>
+          </Section>
+
+          <Section title={`عقود متأخرة عن ميعاد العميل (${factory.lateContracts.length})`}>
+            {factory.lateContracts.length ? (
+              <ul className="space-y-2" data-testid="late-contracts">
+                {factory.lateContracts.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`/contracts/${c.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2 hover:border-ink-2">
+                      <span className="font-medium">عقد <Code>{c.contractNumber}</Code> — {c.branch}</span>
+                      <span className="text-[15px]">
+                        ميعاد العميل {dayLabel(c.promised)} · متوقع {c.expected ? dayLabel(c.expected) : "—"}
+                        {c.lateDivisions.length ? <span className="text-danger"> · متأخر عند {c.lateDivisions.join(" و")}</span> : null}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-ink-2">كل العقود ماشية على ميعاد العميل.</p>
+            )}
+          </Section>
+
+          {partials.length ? (
+            <Section title="موافقات تسليم جزئي (آخر 7 أيام)">
+              <ul className="space-y-2">
+                {partials.map((a) => (
+                  <li key={a.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]">
+                    <Link href={`/contracts/${a.contract.id}`} className="font-medium underline-offset-4 hover:underline">عقد <Code>{a.contract.contractNumber}</Code> — {a.contract.branch.nameAr}</Link>
+                    <p>{a.approver.nameAr}: {a.reason} — {a.unitIds.length} قطعة — {a.usedAt ? "اتسلّمت" : a.expiresAt > now ? "لسه شغالة" : "انتهت"}</p>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
 
           <Section title="العقود المفتوحة حسب الفرع والسيلز">
             <ul className="grid gap-2 md:grid-cols-2">

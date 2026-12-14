@@ -75,14 +75,18 @@ async function samplePdf(title: string): Promise<Buffer> {
 /** A tiny real PNG so demo rejections and returns have a photo to open. */
 const DEMO_PHOTO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
-async function makeUser(nameAr: string, username: string, role: Actor["role"], locationId: string | null): Promise<Actor> {
+async function makeUser(nameAr: string, username: string, role: Actor["role"], locationId: string | null, divisionCode?: string): Promise<Actor> {
   const existing = await prisma.user.findUnique({ where: { username } });
+  const division = divisionCode ? await prisma.factoryDivision.findUniqueOrThrow({ where: { code: divisionCode } }) : null;
   const u =
     existing ??
     (await prisma.user.create({
-      data: { nameAr, username, phone: phone(), role, locationId, passwordHash: await hashPassword(DEMO_PASSWORD), mustChangePassword: false },
+      data: {
+        nameAr, username, phone: phone(), role, locationId, passwordHash: await hashPassword(DEMO_PASSWORD), mustChangePassword: false,
+        ...(division ? { factoryDivisionId: division.id, factoryDivisionSetAt: new Date() } : {}),
+      },
     }));
-  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr };
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId };
 }
 
 export async function seedDemo() {
@@ -100,7 +104,10 @@ export async function seedDemo() {
   await makeUser("مدير الشركة", "ceo", "CEO", null);
   const wm = await makeUser("مدير المخزن", "warehouse", "WAREHOUSE_MANAGER", WH.id);
   const counter = await makeUser("عدّاد الجرد", "counter", "COUNTER", WH.id);
-  const fm = await makeUser("مدير المصنع", "factory", "FACTORY_MANAGER", null);
+  // Follow-up 03: one manager per factory division, plus a general manager who sees both.
+  const fm = await makeUser("مدير المصنع العام", "factory", "FACTORY_MANAGER", null);
+  const uph = await makeUser("مدير قسم الانتريهات والركنات", "factory.uph", "FACTORY_MANAGER", null, "UPH");
+  const wood = await makeUser("مدير قسم غرف النوم والسفرة والشبابي", "factory.wood", "FACTORY_MANAGER", null, "WOOD");
   const bm: Record<string, Actor> = {};
   const sales: Record<string, Actor> = {};
   for (const b of branches) {
@@ -326,6 +333,58 @@ export async function seedDemo() {
     const pr = await produceFor("AIN", r2.contractId, "ROMA-WHT", "");
     await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
     await cancelContract(bm.AIN!, { requestId: rid(), contractId: r2.contractId, reason: "العميل اختار موديل تاني" });
+  }
+
+  // ---- follow-up 03: contracts shared between the two factory divisions ----
+  // Each needs an upholstery part (UPH) and a wood part (WOOD) that are not in stock.
+  const produceVariant = async (branch: string, contractId: string, code: string) => {
+    const skus = new Set(Object.values(variant[code]!.skus));
+    const lines = (await shortLines(contractId)).filter((l) => skus.has(l.pieceSkuId));
+    return createProductionRequest(bm[branch]!, {
+      requestId: rid(), purpose: "CONTRACT", contractId, variantId: variant[code]!.id, attachmentId: await pdf(branch, `contract-${code}`),
+      lines, neededBy: addDays(cairoToday(), 10),
+    });
+  };
+  const startIn = (a: Actor, id: string, days: number) => advanceProduction(a, { requestId: rid(), productionRequestId: id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), days) });
+  const receiveAll = async (id: string) => {
+    const lines = await prisma.productionRequestLine.findMany({ where: { requestId: id } });
+    await receiveProduction(wm, { requestId: rid(), productionRequestId: id, warehouseId: WH.id, lines: lines.map((l) => ({ lineId: l.id, qty: l.qty - l.qtyReceived })) });
+  };
+  {
+    // 1) both parts in progress, on time ("ماشيين مع بعض")
+    const r = await contract(sales.NSR!, ["CLASSIC-WALD", "MILANO-WHT"], { promisedInDays: 30 });
+    await startIn(uph, (await produceVariant("NSR", r.contractId, "CLASSIC-WALD")).id, 10);
+    await startIn(wood, (await produceVariant("NSR", r.contractId, "MILANO-WHT")).id, 12);
+  }
+  {
+    // 2) the corner sofa is already reserved from stock, wood still working ("العقد مستنيك");
+    //    delivery is blocked until the bedroom arrives — open it from the warehouse to see why.
+    const r = await contract(sales.MAD!, ["BERLIN-BLK", "ROMA-WHT"], { promisedInDays: 21 });
+    if (r.reservationId) await approve("MAD", r.reservationId);
+    const woodPr = await produceVariant("MAD", r.contractId, "ROMA-WHT");
+    await startIn(wood, woodPr.id, 9);
+  }
+  {
+    // 3) a dates gap between the divisions ("فرق في المواعيد")
+    const r = await contract(sales.FSL!, ["CLASSIC-WALD", "SPACE-GRY"], { promisedInDays: 35 });
+    await startIn(uph, (await produceVariant("FSL", r.contractId, "CLASSIC-WALD")).id, 7);
+    await startIn(wood, (await produceVariant("FSL", r.contractId, "SPACE-GRY")).id, 20);
+  }
+  {
+    // 4) late against the customer's date: the dining room is expected after the promise
+    const r = await contract(sales.AIN!, ["BERLIN-GRY", "MILANO-WHT"], { promisedInDays: 7 });
+    await startIn(uph, (await produceVariant("AIN", r.contractId, "BERLIN-GRY")).id, 5);
+    await startIn(wood, (await produceVariant("AIN", r.contractId, "MILANO-WHT")).id, 15);
+  }
+  {
+    // 5) both divisions done and received: the whole contract is ready for delivery
+    const r = await contract(sales.HLW!, ["CLASSIC-WALD", "SPACE-GRY"], { promisedInDays: 10 });
+    for (const [a, code] of [[uph, "CLASSIC-WALD"], [wood, "SPACE-GRY"]] as const) {
+      const pr = await produceVariant("HLW", r.contractId, code);
+      await startIn(a, pr.id, 2);
+      await advanceProduction(a, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+      await receiveAll(pr.id);
+    }
   }
 
   // ---- DISPLAY (3) and STOCK (2) production requests ----

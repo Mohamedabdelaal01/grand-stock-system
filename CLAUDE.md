@@ -57,7 +57,7 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 6. W7 Warehouse receives READY → new units with QR; CONTRACT purpose → reserved on the same
    contract; DISPLAY → draft transfer to the branch; STOCK → free stock.
 7. W8 A unit that becomes FREE is offered to contracts short of that piece.
-8. W9 Delivery by contract, scanning every unit; contract closes when all delivered.
+8. W9 Delivery of the whole contract at once (follow-up 03 D): scan every unit, then سلّم.
 
 ## Rules (R1–R17, short)
 - R1 Hold/reserve in ONE tx with row locks; a unit is on at most one active allocation.
@@ -66,7 +66,7 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - R4 Production requests: BRANCH_MANAGER for their own branch only; quantity ≤ shortage.
 - R5 PDF only (magic bytes), size limit, random key, sha256; download by permission.
 - R6 Production state machine; cancel: BM while NEW, factory while NEW/IN_PROGRESS, reason.
-- R7 Receipt assigns to the same contract.  R8 Freed-stock offers.  R9 Scan-to-deliver.
+- R7 Receipt assigns to the same contract.  R8 Freed-stock offers.  R9 Scan-to-deliver, whole contract only.
 - R10 Cancellations release units.  R11 Transfers: DRAFT → DISPATCHED (IN_TRANSIT) → RECEIVED.
 - R12 Counts: blind; variance ≤ COUNT_APPROVAL_THRESHOLD → warehouse manager, else CEO.
 - R13 Statuses change only through state machines.  R14 Server-side scoping everywhere.
@@ -106,6 +106,28 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   records statuses and the وقف / شغّل words. Opt-in is the user's own act; ADMIN can't do it.
 - `pnpm wa:templates:sync` refuses until APP_URL is the production domain and domain:check
   passes. No override flag. Never log the access token (`redact()`).
+
+## Follow-up 03 rules (factory divisions, whole-contract delivery)
+- Two divisions in `factory_divisions` (UPH انتريهات/ركنات, WOOD غرف نوم/سفرة/أطفال وشبابي +
+  anything unmapped, `config/company.ts`). A request's `division_id` comes from its model's
+  category at creation and never changes. A FACTORY_MANAGER with `factory_division_id` sees only
+  that division (requests, PDFs, photos, rejections, defects, demand, catalog edits; 403
+  otherwise); without one he sees both. Notify factory managers with
+  `factoryManagers(tx, divisionIds)` (division managers + division-less ones), never by role.
+- Contracts carry `promised_delivery_date` (required on new ones when PROMISED_DATE_REQUIRED);
+  only the contract branch's manager moves it, with a reason (`updatePromisedDate`).
+- `domain/contracts/readiness.ts` (`contractState(s)`) is the one answer for "where is this
+  contract": ready = everything owed reserved, nothing IN_TRANSIT, one location; `waits` by
+  part; expected complete; late vs promised; shared. Reuse it, don't recompute.
+- Starting a request (→ IN_PROGRESS) needs an expected ready date. Coordination rules live in
+  `domain/factory/coordination.ts` (`evaluateCoordination` after anything that moves a request or
+  the promised date; `coordinationSweep` in housekeeping) and fire once per rule via the
+  contract columns `waiting_notified_on`, `risk_notified_at`, `dates_gap_key`.
+- Delivery is whole-contract only: `deliveryPlan` → `checkDeliveryScan` (read-only) →
+  `deliverContract` with every unit id. The only exception is a `partial_delivery_approvals`
+  row (flag PARTIAL_DELIVERY_EXCEPTION, BM of the branch, reason, 48 h, used once).
+  `contract.ready_for_delivery` fires once per readiness (`ready_notified_at`); an early part
+  sends `contract.part_arrived` instead.
 
 ## Durability (D1–D10)
 No hard deletes (triggers) · append-only ledgers · migration linter + PRE_DEPLOY backup ·

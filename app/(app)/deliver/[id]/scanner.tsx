@@ -46,7 +46,7 @@ export function DeliverScanner({ contractId, units, partial }: { contractId: str
       <p className="text-lg font-bold" role="status" data-testid="scan-count">
         اتمسح {scanned.length} من {units.length}
       </p>
-      <ul className="space-y-1">
+      <ul className="space-y-1" data-testid="deliver-units">
         {units.map((u) => {
           const ok = scanned.includes(u.unitId);
           return (

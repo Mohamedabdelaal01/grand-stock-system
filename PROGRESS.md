@@ -153,3 +153,23 @@
 - Demo seed: deliveries in every status, 2 opted-out users, 1 invalid number, templates
   APPROVED / PENDING / REJECTED, one user left unasked.
 - Tests: 31 unit + 34 integration (WhatsApp) + demo assertions + 2 E2E.
+
+## Follow-up 03
+
+- A: `factory_divisions` (UPH, WOOD) with backfill of categories and production requests,
+  `users.factory_division_id`, division routing on create, division scoping of requests, PDFs,
+  photos, rejections, defects, demand, catalog and exports; ADMIN banner, users and catalog screens.
+- B: `contracts.promised_delivery_date` (required, BM-only edit with reason and notifications),
+  "مطلوب قبل" default, expected complete date and late badge (`domain/contracts/readiness.ts`).
+- C: "باقي العقد" panel, "عقود مشتركة" tab with chips, "العقد مستنيك" on demand/requests,
+  expected date required to start, waiting_on_division / promise_at_risk / dates_gap
+  notifications (once per rule) + housekeeping sweep + CEO daily line; 4 new `_v1` templates.
+- D: whole-contract delivery (readiness, scan-all gate in the service, ready list, refusal with
+  the missing parts), `partial_delivery_approvals` exception (flag, 48 h, once), ready
+  notification once per readiness, part-arrived info, warehouse "عقود مستنية اكتمال", unit note.
+- E: CEO factory-by-division section + late contracts + partial approvals, contract list dates,
+  late badge and filter, demo seed (two division managers, five shared-contract scenarios),
+  README/CLAUDE/DECISIONS.
+- Tests: divisions (10), promised date (5), coordination (5), whole delivery (6), updated
+  delivery/returns/backup tests; E2E mobile flow across both divisions.
+

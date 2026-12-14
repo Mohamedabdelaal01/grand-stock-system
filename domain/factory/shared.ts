@@ -40,8 +40,8 @@ export function datesGap(s: ContractState): number {
 
 export function sharedChip(s: ContractState, divisionId: string | null, gapDays: number): SharedChip {
   if (divisionId ? waitingOn(s, divisionId) : waitingDivision(s)) return "waiting";
-  if (datesGap(s) > gapDays) return "gap";
   if (s.late) return "late";
+  if (datesGap(s) > gapDays) return "gap";
   return "together";
 }
 
