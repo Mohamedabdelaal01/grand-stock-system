@@ -24,6 +24,9 @@ import { createTransfer, dispatchTransfer, receiveTransferScan } from "@/domain/
 import { approveCount, createCountSession, scanCount, submitCount } from "@/domain/counts/service";
 import { saveFinish, saveModel, createVariant } from "@/domain/catalog/service";
 import { seedWhatsappDemo } from "./seed-demo-whatsapp";
+import { importCatalog } from "@/domain/catalog/excel";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 export const DEMO_PASSWORD = "Demo@2026";
 const rid = () => randomUUID();
@@ -89,21 +92,12 @@ async function makeUser(nameAr: string, username: string, role: Actor["role"], l
   return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId };
 }
 
-export async function seedDemo() {
-  if (await prisma.user.findUnique({ where: { username: "ceo" } })) {
-    console.log("seed-demo: already loaded — skipped");
-    return;
-  }
-  await seedBase();
-  const loc = Object.fromEntries((await prisma.location.findMany()).map((l) => [l.code, l]));
-  const WH = loc[company.warehouses[0]!.code]!;
-  const branches = company.branches.map((b) => loc[b.code]!);
-
-  // ---- users: one per role per location ----
+/** One test account per role and location (password Demo@2026); existing ones are reused. */
+async function demoUsers(warehouseId: string, branches: { id: string; code: string; nameAr: string }[]) {
   const admin = await makeUser("أدمن تجريبي", "demo.admin", "ADMIN", null);
   await makeUser("مدير الشركة", "ceo", "CEO", null);
-  const wm = await makeUser("مدير المخزن", "warehouse", "WAREHOUSE_MANAGER", WH.id);
-  const counter = await makeUser("عدّاد الجرد", "counter", "COUNTER", WH.id);
+  const wm = await makeUser("مدير المخزن", "warehouse", "WAREHOUSE_MANAGER", warehouseId);
+  const counter = await makeUser("عدّاد الجرد", "counter", "COUNTER", warehouseId);
   // Follow-up 03: one manager per factory division, plus a general manager who sees both.
   const fm = await makeUser("مدير المصنع العام", "factory", "FACTORY_MANAGER", null);
   const uph = await makeUser("مدير قسم الانتريهات والركنات", "factory.uph", "FACTORY_MANAGER", null, "UPH");
@@ -115,6 +109,36 @@ export async function seedDemo() {
     bm[b.code] = await makeUser(`مدير فرع ${b.nameAr}`, `bm.${c}`, "BRANCH_MANAGER", b.id);
     sales[b.code] = await makeUser(`سيلز ${b.nameAr}`, `sales.${c}`, "SALES", b.id);
   }
+  return { admin, wm, counter, fm, uph, wood, bm, sales };
+}
+
+/**
+ * SEED_DEMO=accounts: a demo that mirrors production. Same branches (config/company.ts) and the
+ * website catalog (prisma/data/website-catalog.xlsx, the same file the owner imports), no sample
+ * products, stock or contracts; only test accounts for every role. Idempotent (the import adds
+ * nothing the second time).
+ */
+export async function seedDemoAccounts() {
+  await seedBase();
+  const loc = Object.fromEntries((await prisma.location.findMany()).map((l) => [l.code, l]));
+  const { admin } = await demoUsers(loc[company.warehouses[0]!.code]!.id, company.branches.map((b) => loc[b.code]!));
+  const file = await readFile(path.join(process.cwd(), "prisma/data/website-catalog.xlsx"));
+  const res = await importCatalog(admin, file);
+  if (!res.ok) throw new Error(`seed-demo: website catalog import failed: ${res.errors.slice(0, 5).join(" | ")}`);
+  console.log("seed-demo: accounts + website catalog ok", JSON.stringify(res.summary ?? {}));
+}
+
+export async function seedDemo() {
+  if (await prisma.user.findUnique({ where: { username: "ceo" } })) {
+    console.log("seed-demo: already loaded — skipped");
+    return;
+  }
+  await seedBase();
+  const loc = Object.fromEntries((await prisma.location.findMany()).map((l) => [l.code, l]));
+  const WH = loc[company.warehouses[0]!.code]!;
+  const branches = company.branches.map((b) => loc[b.code]!);
+
+  const { admin, wm, counter, fm, uph, wood, bm, sales } = await demoUsers(WH.id, branches);
 
   // ---- catalog ----
   const finishId: Record<string, string> = {};

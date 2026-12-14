@@ -200,7 +200,7 @@
 | `TZ` | `Africa/Cairo` |
 | `NODE_ENV` | `production` |
 | `ADMIN_NAME` / `ADMIN_PHONE` / `ADMIN_PASSWORD` | بيانات أول أدمن (بتُستخدم مرة واحدة) |
-| `SEED_DEMO` | `false` (إوعى تحطها `true` في التشغيل الحقيقي) |
+| `SEED_DEMO` | `false` (إوعى تحطها `true` أو `accounts` في التشغيل الحقيقي) |
 | `STORAGE_DRIVER` | `s3` |
 | `S3_ENDPOINT` | `${{Bucket.ENDPOINT}}` |
 | `S3_REGION` | `${{Bucket.REGION}}` |
@@ -411,5 +411,8 @@ pnpm build && pnpm test:e2e                   # Playwright على مقاس مو�
 بيانات التجربة (`SEED_DEMO=true`): كل المستخدمين بالباسورد `Demo@2026`:
 `demo.admin`، `ceo`، `warehouse`، `counter`، `factory` (مدير مصنع عام)، `factory.uph` و `factory.wood` (مدير كل قسم)، ولكل فرع `bm.<كود>` و `sales.<كود>`
 (`fsl`، `nsr`، `mad`، `hlw`، `ain`، `alx`).
+
+`SEED_DEMO=accounts`: ديمو زي التشغيل الحقيقي. نفس الفروع، ومنتجات الموقع من `prisma/data/website-catalog.xlsx`،
+ونفس حسابات التجربة دي، من غير منتجات أو مخزون أو عقود تجريبية.
 
 باقي التفاصيل التقنية في [CLAUDE.md](CLAUDE.md) و [DECISIONS.md](DECISIONS.md).

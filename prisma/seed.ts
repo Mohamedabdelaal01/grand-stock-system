@@ -66,6 +66,9 @@ async function main() {
   if (process.env.SEED_DEMO === "true") {
     const { seedDemo } = await import("./seed-demo");
     await seedDemo();
+  } else if (process.env.SEED_DEMO === "accounts") {
+    const { seedDemoAccounts } = await import("./seed-demo");
+    await seedDemoAccounts();
   }
 }
 
