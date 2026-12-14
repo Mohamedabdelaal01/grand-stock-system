@@ -18,6 +18,10 @@ import { freeCounts } from "@/domain/reservations/allocate";
 import { getSettings } from "@/domain/core/settings";
 import { prisma } from "@/lib/db";
 import { FillFromStock } from "./fill-from-stock";
+import { PromisedDateEdit } from "./promised-date";
+import { ContractTimeline } from "@/components/domain/contract-timeline";
+import { contractState } from "@/domain/contracts/readiness";
+import { cairoToday } from "@/domain/contracts/dates";
 import { countdown, formatDateTime } from "@/lib/format";
 
 export const metadata = { title: "العقد" };
@@ -45,11 +49,12 @@ export default async function ContractPage({ params, searchParams }: { params: P
   );
   const canDeliver = open && readyHere && (actor.role === "WAREHOUSE_MANAGER" || isBM);
   const shortPieces = c.pieces.filter((p) => p.qtyShort > 0);
-  const [returns, canReturn, free, settings] = await Promise.all([
+  const [returns, canReturn, free, settings, state] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
     open && isBM ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId)) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
     getSettings(prisma),
+    contractState(prisma, c.id),
   ]);
 
   return (
@@ -100,6 +105,15 @@ export default async function ContractPage({ params, searchParams }: { params: P
           {c.cancelReason ? <p className="sm:col-span-3 text-danger">سبب الإلغاء: {c.cancelReason}</p> : null}
         </CardBody>
       </Card>
+
+      {open && state ? (
+        <div className="mb-5">
+          <ContractTimeline
+            s={state}
+            action={isBM ? <PromisedDateEdit contractId={c.id} current={state.promised} today={cairoToday()} /> : undefined}
+          />
+        </div>
+      ) : null}
 
       <Section title="القطع">
         <ContractProgress pieces={c.pieces} />

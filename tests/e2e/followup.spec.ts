@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { go, login, scan, sql, uniq } from "./helpers";
+import { go, login, scan, sql, uniq, inDays } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -28,6 +28,7 @@ async function contractWithPiece(page: Page, p: PieceRow, qty: number) {
   await page.locator("#cn").fill(uniq("L"));
   await page.locator("#cname").fill("عميل تجربة");
   await page.locator("#cphone").fill("01012345678");
+  await page.locator("#cpromised").fill(inDays(21));
   await page.getByRole("button", { name: "التالي: القطع" }).click();
   await page.locator("#cat").selectOption(p.category_id);
   await page.locator("#model").selectOption(p.model_id);

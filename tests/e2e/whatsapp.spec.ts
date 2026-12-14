@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { confirm, go, login, sql, uniq } from "./helpers";
+import { confirm, go, login, sql, uniq, inDays } from "./helpers";
 
 /**
  * Follow-up 02, Section 10 E2E: a sales contract queues a WhatsApp delivery for the branch
@@ -40,6 +40,7 @@ async function registerContract(page: Page, cn: string, v: VariantRow) {
   await page.locator("#cn").fill(cn);
   await page.locator("#cname").fill("عميل واتساب");
   await page.locator("#cphone").fill("01012345678");
+  await page.locator("#cpromised").fill(inDays(21));
   await page.getByRole("button", { name: "التالي: القطع" }).click();
   await page.locator("#cat").selectOption(v.category_id);
   await page.locator("#model").selectOption(v.model_id);

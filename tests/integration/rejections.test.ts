@@ -6,7 +6,7 @@ import { advanceProduction, createProductionRequest, receiveProduction } from "@
 import { authorizeAttachment, sniffImage, uploadPhoto } from "@/domain/production/attachments";
 import { listRejections, qualitySummary } from "@/domain/queries/quality";
 import { getProduction } from "@/domain/queries/production";
-import { loc, makePdf, makeUser, makeVariant, reqStatus, rid } from "../helpers/fixtures";
+import { loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, otherManager: Actor, otherSales: Actor, factory: Actor, wh: Actor, ceo: Actor;
 
@@ -28,7 +28,7 @@ beforeAll(async () => {
 /** A contract short of 2 كومود with a READY production request for them. */
 async function readyRequest(qty = 2) {
   const v = await makeVariant([["كومود", qty]]);
-  const c = await createContractRequest(sales, {
+  const c = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
     requestId: rid(), contractNumber: `Q-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, customerName: "عميل", customerPhone: "01012345678",
     lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
   });

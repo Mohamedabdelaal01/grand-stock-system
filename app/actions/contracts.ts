@@ -2,7 +2,7 @@
 
 import { act } from "@/lib/action";
 import { prisma } from "@/lib/db";
-import { cancelContract, cancelReservation, createContractRequest, decideReservation, previewContract } from "@/domain/contracts/service";
+import { cancelContract, cancelReservation, createContractRequest, decideReservation, previewContract, updatePromisedDate } from "@/domain/contracts/service";
 import type { ContractRequestInput } from "@/domain/contracts/schema";
 import { deliverScan } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
@@ -30,4 +30,7 @@ export async function acceptOfferAction(input: { requestId: string; offerId: str
 }
 export async function dismissOfferAction(input: { requestId: string; offerId: string }) {
   return act((a) => dismissFreedOffer(a, input));
+}
+export async function updatePromisedDateAction(input: { requestId: string; contractId: string; date: string; reason: string }) {
+  return act((a) => updatePromisedDate(a, input));
 }

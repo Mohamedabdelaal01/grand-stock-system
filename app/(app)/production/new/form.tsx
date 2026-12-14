@@ -12,12 +12,14 @@ import { createProductionAction } from "@/app/actions/production";
 import { normalizeDigits } from "@/domain/core/validation";
 import { bytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { defaultNeededBy } from "@/domain/contracts/dates";
 
 type Purpose = "CONTRACT" | "DISPLAY" | "STOCK";
 interface ShortContract {
   id: string;
   number: string;
   customer: string;
+  promised: string | null;
   variants: Record<string, { requirementId: string; pieceSkuId: string; pieceName: string; short: number }[]>;
 }
 
@@ -27,12 +29,17 @@ export function ProductionForm({
   warehouses,
   initial,
   pdfMaxMb,
+  bufferDays,
+  today,
 }: {
   tree: CatalogTree;
   contracts: ShortContract[];
   warehouses: { id: string; name: string }[];
   initial: { contractId?: string; variantId?: string; purpose?: string };
   pdfMaxMb: number;
+  /** Follow-up 03 B: "مطلوب قبل" defaults to the promised date minus this. */
+  bufferDays: number;
+  today: string;
 }) {
   const router = useRouter();
   const initContract = contracts.find((c) => c.id === initial.contractId);
@@ -52,7 +59,7 @@ export function ProductionForm({
   });
   const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
   const [notes, setNotes] = useState("");
-  const [neededBy, setNeededBy] = useState("");
+  const [neededBy, setNeededBy] = useState(() => defaultNeededBy(initContract?.promised ?? null, bufferDays, today) ?? "");
   const [urgent, setUrgent] = useState(false);
   const [file, setFile] = useState<{ id: string; name: string; size: number } | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -79,6 +86,7 @@ export function ProductionForm({
   function pickContract(id: string) {
     setContractId(id);
     const c = contracts.find((x) => x.id === id);
+    setNeededBy(defaultNeededBy(c?.promised ?? null, bufferDays, today) ?? "");
     const firstVariant = c ? Object.keys(c.variants)[0] : undefined;
     selectVariant(firstVariant ?? "", c);
   }
@@ -309,7 +317,11 @@ export function ProductionForm({
             <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
           </Field>
           <div className="grid gap-x-3 sm:grid-cols-2">
-            <Field label="محتاجه يوم" htmlFor="needed">
+            <Field
+              label="مطلوب قبل"
+              htmlFor="needed"
+              hint={purpose === "CONTRACT" && contract?.promised ? `ميعاد العميل ${contract.promised} ناقص ${bufferDays} أيام للمخزن` : undefined}
+            >
               <Input id="needed" type="date" value={neededBy} onChange={(e) => setNeededBy(e.target.value)} dir="ltr" />
             </Field>
             <label className="mb-4 flex min-h-12 items-center gap-3 self-end">

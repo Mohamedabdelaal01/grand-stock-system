@@ -11,7 +11,7 @@ import { listRejections } from "@/domain/queries/quality";
 import { saveCategory, saveModel } from "@/domain/catalog/service";
 import { saveUser } from "@/domain/admin/service";
 import { divisionCodeForCategory } from "@/domain/factory/divisions";
-import { division, loc, makePdf, makeUser, makeVariant, reqStatus, rid } from "../helpers/fixtures";
+import { division, loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, uph: Actor, wood: Actor, both: Actor, wh: Actor, admin: Actor;
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60, 1)]);
@@ -29,7 +29,7 @@ beforeAll(async () => {
 /** A contract short of one piece of the given category, with a CONTRACT production request for it. */
 async function requestFor(category: string, piece = category === "انتريهات" ? "كنبة 3" : "سرير") {
   const v = await makeVariant([[piece, 1]], category);
-  const c = await createContractRequest(sales, {
+  const c = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
     requestId: rid(), contractNumber: `DV-${Date.now()}-${Math.floor(Math.random() * 1e5)}`, customerName: "عميل الأقسام", customerPhone: "01012345678",
     lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
   });

@@ -8,9 +8,9 @@ import { rejectionsForRequest } from "./quality";
 /** Open contracts of a branch with their current shortages, grouped by variant (prefill for W4). */
 export async function branchShortages(branchId: string) {
   const rows = await prisma.$queryRaw<
-    { contract_id: string; contract_number: string; customer_name: string; requirement_id: string; piece_sku_id: string; variant_id: string; piece_name: string; qty_short: number }[]
+    { contract_id: string; contract_number: string; customer_name: string; promised: string | null; requirement_id: string; piece_sku_id: string; variant_id: string; piece_name: string; qty_short: number }[]
   >`
-    SELECT c.id AS contract_id, c.contract_number, c.customer_name, v.requirement_id, v.piece_sku_id,
+    SELECT c.id AS contract_id, c.contract_number, c.customer_name, to_char(c.promised_delivery_date, 'YYYY-MM-DD') AS promised, v.requirement_id, v.piece_sku_id,
            ps.variant_id, pt.name_ar AS piece_name, v.qty_short
     FROM v_requirement_status v
     JOIN contracts c ON c.id = v.contract_id
@@ -18,9 +18,9 @@ export async function branchShortages(branchId: string) {
     JOIN piece_types pt ON pt.id = ps.piece_type_id
     WHERE c.branch_id = ${branchId}::uuid AND c.status = 'OPEN' AND v.qty_short > 0
     ORDER BY c.created_at, pt.name_ar`;
-  const map = new Map<string, { id: string; number: string; customer: string; variants: Record<string, { requirementId: string; pieceSkuId: string; pieceName: string; short: number }[]> }>();
+  const map = new Map<string, { id: string; number: string; customer: string; promised: string | null; variants: Record<string, { requirementId: string; pieceSkuId: string; pieceName: string; short: number }[]> }>();
   for (const r of rows) {
-    const c = map.get(r.contract_id) ?? { id: r.contract_id, number: r.contract_number, customer: r.customer_name, variants: {} };
+    const c = map.get(r.contract_id) ?? { id: r.contract_id, number: r.contract_number, customer: r.customer_name, promised: r.promised, variants: {} };
     (c.variants[r.variant_id] ??= []).push({ requirementId: r.requirement_id, pieceSkuId: r.piece_sku_id, pieceName: r.piece_name, short: r.qty_short });
     map.set(r.contract_id, c);
   }

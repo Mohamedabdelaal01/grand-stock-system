@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { confirm, go, login, PDF, scan, sql, uniq } from "./helpers";
+import { confirm, go, login, PDF, scan, sql, uniq, inDays } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -32,6 +32,7 @@ async function startContract(page: Page, cn: string) {
   await page.locator("#cn").fill(cn);
   await page.locator("#cname").fill("عميل تجربة");
   await page.locator("#cphone").fill("01012345678");
+  await page.locator("#cpromised").fill(inDays(21));
   await page.getByRole("button", { name: "التالي: القطع" }).click();
 }
 

@@ -6,7 +6,7 @@ import { deliverScan } from "@/domain/contracts/delivery";
 import { createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
 import { changeCondition } from "@/domain/stock/service";
-import { addUnits, loc, makeUser, makeVariant, reqStatus, rid, unitStates } from "../helpers/fixtures";
+import { addUnits, loc, makeUser, makeVariant, reqStatus, rid, unitStates, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, otherManager: Actor, wh: Actor, counter: Actor, ceo: Actor;
 const phone = "01212345678";
@@ -23,7 +23,7 @@ beforeAll(async () => {
 async function approvedContract(qty = 2) {
   const v = await makeVariant([["كرسي", 1]]);
   const ids = await addUnits(v.skus["كرسي"]!.id, "WH1", qty);
-  const res = await createContractRequest(sales, {
+  const res = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
     requestId: rid(), contractNumber: `DL-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, customerName: "عميل", customerPhone: phone,
     lines: [{ variantId: v.variant.id, kind: "PIECE", pieceSkuId: v.skus["كرسي"]!.id, qty }],
   });
@@ -57,7 +57,7 @@ describe("R9 delivery", () => {
   it("a branch manager delivers only units in his own branch", async () => {
     const v = await makeVariant([["ترابيزة وسط", 1]]);
     const ids = await addUnits(v.skus["ترابيزة وسط"]!.id, "ALX", 1, "ON_DISPLAY");
-    const res = await createContractRequest(manager, {
+    const res = await createContractRequest(manager, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `BD-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1, fromDisplay: true }],
     });
@@ -117,7 +117,7 @@ describe("R12 counts", () => {
     const units = await unitStates(ids);
     const wh1 = await loc("WH1");
     // Reserve one unit for a contract to check that LOST releases it.
-    const res = await createContractRequest(manager, {
+    const res = await createContractRequest(manager, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `CN-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });

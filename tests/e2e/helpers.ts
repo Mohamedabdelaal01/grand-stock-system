@@ -74,3 +74,8 @@ export const uniq = (p: string) => `${p}-${Date.now().toString(36).toUpperCase()
 
 /** A minimal valid PDF file. */
 export const PDF = { name: "مواصفات.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n") };
+
+/** A Cairo day `n` days from today (YYYY-MM-DD) for date inputs. */
+export function inDays(n: number) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(Date.now() + n * 86400000));
+}

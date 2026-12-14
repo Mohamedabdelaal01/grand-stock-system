@@ -13,6 +13,7 @@ import type { Actor } from "@/domain/core/actor";
 import { seedBase } from "./seed";
 import { addOpeningBalance, changeCondition } from "@/domain/stock/service";
 import { createContractRequest, decideReservation, cancelContract } from "@/domain/contracts/service";
+import { addDays, cairoToday } from "@/domain/contracts/dates";
 import { requirementStatus } from "@/domain/contracts/requirements";
 import { deliverScan } from "@/domain/contracts/delivery";
 import { uploadPdf, uploadPhoto } from "@/domain/production/attachments";
@@ -177,7 +178,7 @@ export async function seedDemo() {
 
   // ---- contracts (25) ----
   let n = 0;
-  const contract = async (actor: Actor, codes: string[], opts: { pieces?: [string, string, number][] } = {}) => {
+  const contract = async (actor: Actor, codes: string[], opts: { pieces?: [string, string, number][]; promisedInDays?: number } = {}) => {
     const i = n++;
     const lines = [
       ...codes.map((c) => ({ variantId: variant[c]!.id, kind: "SET" as const, qty: 1 })),
@@ -188,6 +189,7 @@ export async function seedDemo() {
       contractNumber: String(24100 + i * 7),
       customerName: CUSTOMERS[i % CUSTOMERS.length]!,
       customerPhone: customerPhone(i),
+      promisedDeliveryDate: addDays(cairoToday(), opts.promisedInDays ?? 14 + (i % 4) * 7),
       lines,
     });
   };

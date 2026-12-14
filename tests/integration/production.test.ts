@@ -10,7 +10,7 @@ import {
   setFactoryInfo,
 } from "@/domain/production/service";
 import { acceptFreedOffer } from "@/domain/production/offers";
-import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid } from "../helpers/fixtures";
+import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, manager2: Actor, otherBranchManager: Actor, factory: Actor, wh: Actor;
 const phone = "01112345678";
@@ -27,7 +27,7 @@ beforeAll(async () => {
 async function shortContract(by: Actor = sales, pieces: [string, number][] = [["سرير", 1], ["كومود", 2]], inStock: Record<string, number> = { "سرير": 1 }) {
   const v = await makeVariant(pieces);
   for (const [name, n] of Object.entries(inStock)) await addUnits(v.skus[name]!.id, "WH1", n);
-  const res = await createContractRequest(by, {
+  const res = await createContractRequest(by, { promisedDeliveryDate: inDays(30),
     requestId: rid(), contractNumber: `S-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, customerName: "عميل", customerPhone: phone,
     lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
   });
@@ -183,12 +183,12 @@ describe("R8 freed-stock offer", () => {
     const v = await makeVariant([["كومود", 1]]);
     const [unitId] = await addUnits(v.skus["كومود"]!.id, "WH1", 1);
     // Contract A (branch MAD) takes the only unit.
-    const a = await createContractRequest(sales, {
+    const a = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `FA-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
     // Contract B (branch MAD) is short → production request NEW.
-    const b = await createContractRequest(sales, {
+    const b = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `FB-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
@@ -218,12 +218,12 @@ describe("R8 freed-stock offer", () => {
     const v = await makeVariant([["تسريحة", 1]]);
     const [unitId] = await addUnits(v.skus["تسريحة"]!.id, "WH1", 1);
     const salesH = await makeUser("SALES", "HLW");
-    const holder = await createContractRequest(sales, {
+    const holder = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `RH-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
     const mk = async (s: Actor, m: Actor, tag: string) => {
-      const c = await createContractRequest(s, {
+      const c = await createContractRequest(s, { promisedDeliveryDate: inDays(30),
         requestId: rid(), contractNumber: `${tag}-${Date.now()}`, customerName: "عميل", customerPhone: phone,
         lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
       });
@@ -254,11 +254,11 @@ describe("R8 freed-stock offer", () => {
   it("no offer once the request is IN_PROGRESS", async () => {
     const v = await makeVariant([["شوفونيرة", 1]]);
     const [unitId] = await addUnits(v.skus["شوفونيرة"]!.id, "WH1", 1);
-    const holder = await createContractRequest(sales, {
+    const holder = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `IP-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
-    const c = await createContractRequest(sales, {
+    const c = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `IQ-${Date.now()}`, customerName: "عميل", customerPhone: phone,
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });

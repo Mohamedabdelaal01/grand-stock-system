@@ -477,19 +477,21 @@ model StockMovement {
 // ───────────────────────── Contracts and reservations ─────────────────────────
 
 model Contract {
-  id              String         @id @default(uuid()) @db.Uuid
-  branchId        String         @map("branch_id") @db.Uuid
-  salesUserId     String         @map("sales_user_id") @db.Uuid
-  contractNumber  String         @map("contract_number")
-  customerName    String         @map("customer_name")
-  customerPhone   String         @map("customer_phone")
-  status          ContractStatus @default(OPEN)
-  cancelReason    String?        @map("cancel_reason")
-  notes           String?
-  clientRequestId String         @unique @map("client_request_id") @db.Uuid
-  deliveredAt     DateTime?      @map("delivered_at") @db.Timestamptz(3)
-  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                   String         @id @default(uuid()) @db.Uuid
+  branchId             String         @map("branch_id") @db.Uuid
+  salesUserId          String         @map("sales_user_id") @db.Uuid
+  contractNumber       String         @map("contract_number")
+  customerName         String         @map("customer_name")
+  customerPhone        String         @map("customer_phone")
+  status               ContractStatus @default(OPEN)
+  cancelReason         String?        @map("cancel_reason")
+  notes                String?
+  clientRequestId      String         @unique @map("client_request_id") @db.Uuid
+  deliveredAt          DateTime?      @map("delivered_at") @db.Timestamptz(3)
+  /// Follow-up 03 B: the delivery date agreed with the customer (null on old contracts).
+  promisedDeliveryDate DateTime?      @map("promised_delivery_date") @db.Date
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   branch       Location              @relation("ContractBranch", fields: [branchId], references: [id])
   lines        ContractLine[]

@@ -8,7 +8,7 @@ import { exportCatalog, importCatalog, importOpeningBalance, openingTemplate } f
 import { buildReport, fullExport, reportsFor } from "@/domain/export/excel";
 import { ceoDashboard, agingReservations } from "@/domain/queries/dashboard";
 import { listAudit } from "@/domain/queries/audit";
-import { addUnits, loc, makeUser, makeVariant, rid } from "../helpers/fixtures";
+import { addUnits, loc, makeUser, makeVariant, rid, inDays } from "../helpers/fixtures";
 
 async function xlsx(rows: (string | number | null)[][]) {
   const wb = new ExcelJS.Workbook();
@@ -31,7 +31,7 @@ describe("housekeeping job", () => {
     const bm = await makeUser("BRANCH_MANAGER", "NSR");
     const { variant, skus } = await makeVariant([["سرير", 1]]);
     await addUnits(skus["سرير"]!.id, "WH1", 1);
-    const res = await createContractRequest(sales, {
+    const res = await createContractRequest(sales, { promisedDeliveryDate: inDays(30),
       requestId: rid(), contractNumber: `HK-${Date.now()}`, customerName: "كريم", customerPhone: "01012345678",
       lines: [{ variantId: variant.id, kind: "SET", qty: 1 }],
     });

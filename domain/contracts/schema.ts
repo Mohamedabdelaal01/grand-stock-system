@@ -14,6 +14,12 @@ export const contractLineSchema = z
     path: ["pieceSkuId"],
   });
 
+/** A Cairo calendar day typed in a date input (YYYY-MM-DD); empty means "not given". */
+export const daySchema = z
+  .string()
+  .transform((s) => normalizeDigits(s).trim())
+  .pipe(z.union([z.literal("").transform(() => null), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "التاريخ غلط" })]));
+
 export const contractRequestSchema = z.object({
   requestId: requestIdSchema,
   contractNumber: z
@@ -23,6 +29,8 @@ export const contractRequestSchema = z.object({
   customerName: z.string().trim().min(2, { message: "اكتب اسم العميل" }).max(120),
   customerPhone: phoneSchema,
   notes: z.string().trim().max(1000).optional().nullable(),
+  /** Follow-up 03 B: "ميعاد التسليم المتفق عليه مع العميل" (YYYY-MM-DD, Cairo day). */
+  promisedDeliveryDate: daySchema.nullish(),
   lines: z.array(contractLineSchema).min(1, { message: "ضيف قطعة واحدة على الأقل" }).max(40),
   /**
    * What the review step showed as "موجود" for each piece of each line (lineRef = "<lineIndex>:<pieceSkuId>").
