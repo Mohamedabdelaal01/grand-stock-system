@@ -7,6 +7,7 @@ import { EmptyState, PageHeader, Code } from "@/components/domain/page";
 import { UnitStatusBadge } from "@/components/domain/status-badge";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { LiveSearchForm } from "@/components/domain/live-search-form";
 import { STATUS_AR } from "@/domain/stock/state";
 import { UnitFinder } from "./finder";
 
@@ -28,7 +29,7 @@ export default async function UnitsPage({ searchParams }: { searchParams: Promis
           <UnitFinder />
         </div>
         <div>
-          <form className="mb-4 grid gap-2 sm:grid-cols-[1fr_auto_auto_auto]" role="search">
+          <LiveSearchForm className="mb-4 grid gap-2 sm:grid-cols-[1fr_auto_auto_auto]">
             <label htmlFor="uq" className="sr-only">بحث</label>
             <Input id="uq" name="q" defaultValue={sp.q ?? ""} placeholder="سيريال أو موديل" />
             <label htmlFor="uloc" className="sr-only">المكان</label>
@@ -43,7 +44,7 @@ export default async function UnitsPage({ searchParams }: { searchParams: Promis
             </Select>
             {aged ? <input type="hidden" name="aged" value="1" /> : null}
             <Button type="submit">دوّر</Button>
-          </form>
+          </LiveSearchForm>
           {!searching ? (
             <EmptyState title="دوّر على قطعة" hint="اكتب السيريال (مثلاً 1234) أو اسم الموديل، أو اختار مكان وحالة." />
           ) : units.length === 0 ? (

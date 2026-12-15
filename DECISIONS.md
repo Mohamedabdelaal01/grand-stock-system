@@ -244,3 +244,8 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     In the contract form each pick becomes its own block (finish, full set or pieces, colours) and
     "ضيف الـN للعقد" adds them all; "قطع" is a checklist with a count per piece, so several pieces
     go in at once. A model with a single or استاندر finish starts on it.
+77. **Search as you type; mouse picks work** (owner, 2026-12-15): the search forms on /stock,
+    /contracts, /units and /audit (`LiveSearchForm`) update the list after a short pause while
+    typing, at once on a filter change, and show everything again when the box is emptied; Enter
+    and the button still work. In `ModelSearch` an option keeps focus on mouse down, so a slow
+    click picks it instead of the list closing on blur first.

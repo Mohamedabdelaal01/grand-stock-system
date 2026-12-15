@@ -6,6 +6,7 @@ import { listAudit, actionLabel } from "@/domain/queries/audit";
 import { EmptyState, PageHeader, Code } from "@/components/domain/page";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { LiveSearchForm } from "@/components/domain/live-search-form";
 import { formatDateTime } from "@/lib/format";
 
 export const metadata = { title: "سجل العمليات" };
@@ -42,7 +43,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="سجل العمليات" subtitle="كل حاجة اتعملت في السيستم، مين عملها وإمتى. السجل ده مبيتمسحش." />
-      <form className="mb-4 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]" role="search">
+      <LiveSearchForm className="mb-4 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
         <label htmlFor="au" className="sr-only">المستخدم</label>
         <Select id="au" name="user" defaultValue={sp.user ?? ""}>
           <option value="">كل المستخدمين</option>
@@ -56,7 +57,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <label htmlFor="aq" className="sr-only">رقم</label>
         <Input id="aq" name="q" defaultValue={sp.q ?? ""} placeholder="id أو اسم العملية" dir="ltr" className="text-start" />
         <Button type="submit">فلتر</Button>
-      </form>
+      </LiveSearchForm>
       {rows.length === 0 ? (
         <EmptyState title="مفيش عمليات بالفلتر ده" />
       ) : (

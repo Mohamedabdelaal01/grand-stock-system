@@ -7,6 +7,7 @@ import { stockCards } from "@/domain/queries/stock";
 import { EmptyState, PageHeader } from "@/components/domain/page";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { LiveSearchForm } from "@/components/domain/live-search-form";
 import { StockCardView } from "./stock-card";
 
 export const metadata = { title: "المخزون" };
@@ -33,7 +34,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="المخزون" subtitle="الأطقم الكاملة المتاحة في كل مكان — دوس على الكارت عشان تشوف القطع" />
-      <form className="mb-4 flex flex-wrap gap-2" role="search">
+      <LiveSearchForm className="mb-4 flex flex-wrap gap-2">
         <Input name="q" defaultValue={sp.q ?? ""} placeholder="دوّر بالموديل أو الكود أو الفئة" className="min-w-0 flex-1 basis-56" aria-label="بحث" />
         <Select name="cat" defaultValue={sp.cat ?? ""} aria-label="الفئة" className="w-auto basis-40">
           <option value="">كل الفئات</option>
@@ -45,7 +46,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
         </Select>
         {onlyFree ? <input type="hidden" name="avail" value="free" /> : null}
         <Button type="submit">بحث</Button>
-      </form>
+      </LiveSearchForm>
       <nav className="mb-4 flex flex-wrap items-center gap-2 text-[15px]" aria-label="اللي يظهر" data-testid="stock-avail">
         <Link href={link()} aria-current={!onlyFree ? "page" : undefined} className={cn("rounded-full border px-4 py-1.5", !onlyFree ? "border-ink bg-band font-medium" : "border-sand")}>
           الكل

@@ -159,6 +159,8 @@ export function ModelSearch({
                 data-model-id={m.id}
                 aria-selected={i === active}
                 onMouseEnter={() => setActive(i)}
+                // Keep focus in the box while the mouse is down, so a slow click still picks.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(m)}
                 className={cn("flex cursor-pointer items-center gap-3 px-3 py-2", i === active && "bg-band")}
               >
