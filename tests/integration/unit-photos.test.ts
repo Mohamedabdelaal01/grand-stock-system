@@ -77,3 +77,23 @@ describe("showroom opening balance by the branch manager", () => {
     await expect(addOpeningBalance(sales, { requestId: rid(), locationId: nsr.id, rows: [{ pieceSkuId: skus["سرير"]!.id, qty: 1, status: "ON_DISPLAY" }] })).rejects.toThrow();
   });
 });
+
+describe("stock card counts a full display set in a showroom", () => {
+  it("shows it as a display set, apart from sets in stock", async () => {
+    const { variant, skus } = await makeVariant([["سرير", 1], ["كومود", 2]], "غرف نوم");
+    const nsr = await loc("NSR");
+    const wh = await makeUser("WAREHOUSE_MANAGER", "WH1");
+    await addOpeningBalance(wh, {
+      requestId: rid(),
+      locationId: nsr.id,
+      rows: [
+        { pieceSkuId: skus["سرير"]!.id, qty: 1, status: "ON_DISPLAY" },
+        { pieceSkuId: skus["كومود"]!.id, qty: 2, status: "ON_DISPLAY" },
+      ],
+    });
+    const { cards } = await stockCards({ q: variant.sku });
+    const card = cards.find((c) => c.variantId === variant.id)!;
+    expect(card.setsByLocation[nsr.id]).toBe(0);
+    expect(card.displaySetsByLocation[nsr.id]).toBe(1);
+  });
+});

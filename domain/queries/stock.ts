@@ -29,6 +29,8 @@ export interface StockCard {
   categoryName: string;
   pieces: StockPiece[];
   setsByLocation: Record<string, number>;
+  /** Extra complete sets per location once free display pieces count too (a showroom's display set). */
+  displaySetsByLocation: Record<string, number>;
   totalFree: number;
 }
 
@@ -101,8 +103,13 @@ export async function stockCards(opts: { q?: string; categoryId?: string } = {})
       return { pieceSkuId: p.id, pieceName: p.pieceType.nameAr, qtyPerSet: p.qtyPerSet, byLocation };
     });
     const setsByLocation: Record<string, number> = {};
+    const displaySetsByLocation: Record<string, number> = {};
     for (const l of locations) {
       setsByLocation[l.id] = completeSets(pieces.map((p) => ({ qtyPerSet: p.qtyPerSet, free: p.byLocation[l.id]?.free ?? 0 })));
+      const withDisplay = completeSets(
+        pieces.map((p) => ({ qtyPerSet: p.qtyPerSet, free: (p.byLocation[l.id]?.free ?? 0) + (p.byLocation[l.id]?.onDisplayFree ?? 0) })),
+      );
+      displaySetsByLocation[l.id] = withDisplay - setsByLocation[l.id]!;
     }
     const totalFree = pieces.reduce((s, p) => s + Object.values(p.byLocation).reduce((a, b) => a + b.free + b.onDisplayFree, 0), 0);
     return {
@@ -116,6 +123,7 @@ export async function stockCards(opts: { q?: string; categoryId?: string } = {})
       categoryName: v.model.category.nameAr,
       pieces,
       setsByLocation,
+      displaySetsByLocation,
       totalFree,
     };
   });

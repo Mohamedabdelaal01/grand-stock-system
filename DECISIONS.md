@@ -235,3 +235,6 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
 74. **Stock page filter "الكل / المتاح بس"** (owner, 2026-12-15): two pills under the search on
     /stock. "المتاح بس" keeps models with at least one free piece (in stock or on display free);
     the choice stays in the URL with the search and category. Default stays "الكل".
+75. **A full set on display counts on the stock card** (owner, 2026-12-15): a showroom whose free
+    display pieces make a complete set shows "N طقم معروض" next to the sets in stock
+    (`displaySetsByLocation`), instead of "مفيش طقم كامل متاح".
