@@ -11,6 +11,7 @@ import { formatDateTime } from "@/lib/format";
 import { UnitConditionActions, UnitVoidAction } from "./condition";
 import { prisma } from "@/lib/db";
 import { contractState } from "@/domain/contracts/readiness";
+import { TRAIL_LABEL, unitContract } from "@/domain/queries/unit-trail";
 import { photosOf, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
 import { UnitPhotos } from "./photos";
 
@@ -27,12 +28,13 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
     if (isDomainError(e)) notFound();
     throw e;
   }
-  const alloc = u.allocations[0];
-  const showContract = alloc && (actor.role !== "BRANCH_MANAGER" || alloc.reservation.contract.branchId === actor.locationId) && actor.role !== "FACTORY_MANAGER";
+  // The contract the unit is on now, or the last one (delivered, returned or let go).
+  const link = await unitContract(u.id);
+  const showContract = !!link && (actor.role !== "BRANCH_MANAGER" || link.branchId === actor.locationId) && actor.role !== "FACTORY_MANAGER";
   // D2: a reserved unit of an incomplete contract waits for the rest of the contract.
   const waiting =
-    showContract && alloc.reservation.status === "APPROVED" && alloc.reservation.contract.status === "OPEN"
-      ? await contractState(prisma, alloc.reservation.contractId)
+    showContract && link.state === "ACTIVE" && link.reservationStatus === "APPROVED" && link.contractStatus === "OPEN"
+      ? await contractState(prisma, link.contractId)
       : null;
   const photoIds = (await photosOf(prisma, "stock_unit", [u.id])).get(u.id) ?? [];
   // A branch manager cancels only his showroom's opening balance (the server checks again).
@@ -62,10 +64,17 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
             {showContract ? (
               <>
                 <dt className="text-ink-2">العقد</dt>
-                <dd>
-                  <Link href={`/contracts/${alloc.reservation.contractId}`} className="underline underline-offset-4">
-                    <Code>{alloc.reservation.contract.contractNumber}</Code> — {alloc.reservation.contract.customerName}
+                <dd data-testid="unit-contract">
+                  <Link href={`/contracts/${link.contractId}`} className="underline underline-offset-4">
+                    <Code>{link.contractNumber}</Code> — {link.customerName}
                   </Link>
+                  {link.state !== "ACTIVE" ? (
+                    <p className="mt-1 text-[15px] text-ink-2">
+                      {TRAIL_LABEL[link.state]}
+                      {link.at ? ` ${formatDateTime(link.at)}` : ""}
+                      {link.note ? ` — ${link.note}` : ""}
+                    </p>
+                  ) : null}
                   {waiting && !waiting.ready ? (
                     <div className="mt-1 text-[15px] text-held" data-testid="unit-waiting">
                       <p className="font-medium">متسكّن — مستني باقي العقد</p>

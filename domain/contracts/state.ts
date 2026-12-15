@@ -17,3 +17,16 @@ export function assertReopenForReplacement(from: ContractStatus) {
     throw new DomainError(`العقد "${contractMachine.labels[from]}" — مينفعش يرجع مفتوح`, "INVALID_TRANSITION");
   }
 }
+
+/** allocations.release_reason when a unit leaves with the customer (read by the unit trail). */
+export const DELIVERED_RELEASE_REASON = "اتسلّمت للعميل";
+
+/**
+ * Owner 2026-12-15: a contract whose every piece came back with no replacement ends cancelled
+ * ("اتلغى بعد التسليم"). Not part of `contractMachine`; only the return decision calls this.
+ */
+export function assertCancelAfterReturns(from: ContractStatus) {
+  if (from !== "DELIVERED" && from !== "OPEN") {
+    throw new DomainError(`العقد "${contractMachine.labels[from]}" — مينفعش يتلغي`, "INVALID_TRANSITION");
+  }
+}

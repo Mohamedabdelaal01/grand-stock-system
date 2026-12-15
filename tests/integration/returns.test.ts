@@ -186,7 +186,8 @@ describe("C: customer returns", () => {
     await decideReturn(bm, { requestId: rid(), returnId: r1.returnId, decision: "NO_REPLACEMENT", note: "استرجع فلوسه" });
     const [z] = await reqStatus(one.c.contractId);
     expect(z).toMatchObject({ qtyRequired: 0, qtyDelivered: 0, qtyShort: 0 });
-    expect((await prisma.contract.findUniqueOrThrow({ where: { id: one.c.contractId } })).status).toBe("DELIVERED");
+    // Owner 2026-12-15: everything came back with no replacement → cancelled after delivery.
+    expect((await prisma.contract.findUniqueOrThrow({ where: { id: one.c.contractId } })).status).toBe("CANCELLED");
   });
 
   it("permissions: cross-branch decide/record → 403; sales and counter can't record; photos follow the return", async () => {

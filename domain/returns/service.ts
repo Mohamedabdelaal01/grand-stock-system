@@ -16,7 +16,7 @@ import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { applyCustomerReturn, lockUnit, moveUnit } from "@/domain/stock/movements";
 import { parseScan } from "@/domain/contracts/delivery";
 import { lockRequirements } from "@/domain/contracts/requirements";
-import { assertReopenForReplacement, contractMachine } from "@/domain/contracts/state";
+import { assertCancelAfterReturns, assertReopenForReplacement, contractMachine } from "@/domain/contracts/state";
 import { pickFreeUnits, type ReleasedUnit } from "@/domain/reservations/allocate";
 import { afterRelease } from "@/domain/production/offers";
 import { linkPhotos, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
@@ -249,7 +249,12 @@ export async function decideReturn(actor: Actor, raw: z.input<typeof decideRetur
       }
     } else {
       const reqs = await tx.contractRequirement.findMany({ where: { contractId: contract.id } });
-      if (contract.status === "OPEN" && reqs.every((r) => r.qtyDelivered >= r.qtyRequired)) {
+      if (reqs.every((r) => r.qtyRequired === 0)) {
+        // Everything came back with no replacement: the contract ends cancelled after delivery.
+        assertCancelAfterReturns(contract.status);
+        await tx.contract.update({ where: { id: contract.id }, data: { status: "CANCELLED", cancelReason: contract.cancelReason ?? "العميل رجّع كل القطع" } });
+        contractStatus = "CANCELLED";
+      } else if (contract.status === "OPEN" && reqs.every((r) => r.qtyDelivered >= r.qtyRequired)) {
         contractMachine.assert("OPEN", "DELIVERED");
         await tx.contract.update({ where: { id: contract.id }, data: { status: "DELIVERED", deliveredAt: new Date() } });
         contractStatus = "DELIVERED";
