@@ -10,7 +10,9 @@ import { cn } from "@/lib/utils";
 
 export function StockCardView({ card, locations }: { card: StockCard; locations: { id: string; name: string; type: string }[] }) {
   const [open, setOpen] = useState(false);
-  const withSets = locations.filter((l) => (card.setsByLocation[l.id] ?? 0) > 0);
+  const sets = (id: string) => card.setsByLocation[id] ?? 0;
+  const shown = (id: string) => card.displaySetsByLocation[id] ?? 0;
+  const withSets = locations.filter((l) => sets(l.id) + shown(l.id) > 0);
   const photoLocs = locations.filter((l) => card.photosByLocation[l.id]?.length);
   return (
     <article className="rounded-[10px] border border-sand bg-surface">
@@ -31,7 +33,10 @@ export function StockCardView({ card, locations }: { card: StockCard; locations:
               withSets.map((l, i) => (
                 <span key={l.id}>
                   {i ? "، " : ""}
-                  {l.name}: <b className="num">{card.setsByLocation[l.id]}</b> طقم
+                  {l.name}:{" "}
+                  {sets(l.id) ? <><b className="num">{sets(l.id)}</b> طقم</> : null}
+                  {sets(l.id) && shown(l.id) ? " + " : null}
+                  {shown(l.id) ? <><b className="num">{shown(l.id)}</b> طقم معروض</> : null}
                 </span>
               ))
             ) : (
