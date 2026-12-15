@@ -390,11 +390,13 @@ model ProductModel {
 }
 
 model Variant {
-  id       String  @id @default(uuid()) @db.Uuid
-  modelId  String  @map("model_id") @db.Uuid
-  finishId String  @map("finish_id") @db.Uuid
-  sku      String  @unique
-  isActive Boolean @default(true) @map("is_active")
+  id                String    @id @default(uuid()) @db.Uuid
+  modelId           String    @map("model_id") @db.Uuid
+  finishId          String    @map("finish_id") @db.Uuid
+  sku               String    @unique
+  isActive          Boolean   @default(true) @map("is_active")
+  lowStockCheckedAt DateTime? @map("low_stock_checked_at") @db.Timestamptz(3)
+  lowStockSince     DateTime? @map("low_stock_since") @db.Timestamptz(3)
 
   model         ProductModel        @relation(fields: [modelId], references: [id])
   finish        Finish              @relation(fields: [finishId], references: [id])
@@ -822,6 +824,12 @@ model Transfer {
   dispatchedAt        DateTime?      @map("dispatched_at") @db.Timestamptz(3)
   receivedAt          DateTime?      @map("received_at") @db.Timestamptz(3)
   receivedBy          String?        @map("received_by") @db.Uuid
+  needsAcceptance     Boolean        @default(false) @map("needs_acceptance")
+  acceptedAt          DateTime?      @map("accepted_at") @db.Timestamptz(3)
+  acceptedBy          String?        @map("accepted_by") @db.Uuid
+  rejectedAt          DateTime?      @map("rejected_at") @db.Timestamptz(3)
+  rejectedBy          String?        @map("rejected_by") @db.Uuid
+  rejectReason        String?        @map("reject_reason")
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 

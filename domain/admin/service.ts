@@ -142,6 +142,7 @@ export const settingsSchema = z.object({
   productionBufferDays: z.coerce.number().int().min(0).max(60),
   coordinationGapDays: z.coerce.number().int().min(0).max(60),
   partialDeliveryException: z.boolean(),
+  lowStockSets: z.coerce.number().int().min(0).max(100),
 });
 
 export async function saveSettings(actor: Actor, raw: z.input<typeof settingsSchema>) {

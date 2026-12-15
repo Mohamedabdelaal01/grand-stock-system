@@ -13,7 +13,7 @@ export const metadata = { title: "التحويلات" };
 
 const TABS = [
   { v: "", label: "الكل" },
-  { v: "DRAFT", label: "لسه ما اتبعتش" },
+  { v: "DRAFT", label: "مستني موافقة أو لسه ما اتبعتش" },
   { v: "DISPATCHED", label: "في الطريق" },
   { v: "RECEIVED", label: "اتستلم" },
 ];
@@ -25,7 +25,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   const rows = await listTransfers(actor, { status: status || undefined });
   return (
     <>
-      <PageHeader title="التحويلات" action={can(actor, "transfer.manage") ? <Button asChild variant="primary"><Link href="/transfers/new">تحويل جديد</Link></Button> : undefined} />
+      <PageHeader title="التحويلات" action={can(actor, "transfer.manage") ? <Button asChild variant="primary"><Link href="/transfers/new">نقل جديد</Link></Button> : undefined} />
       <nav aria-label="فلترة" className="mb-4 flex gap-2 overflow-x-auto">
         {TABS.map((t) => (
           <Link key={t.v} href={t.v ? `/transfers?status=${t.v}` : "/transfers"} aria-current={(status ?? "") === t.v ? "page" : undefined}
@@ -43,7 +43,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
               <Link href={`/transfers/${t.id}`} className="block rounded-[10px] border border-sand bg-surface px-4 py-3 hover:border-ink-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold"><Code>{t.code}</Code> {t.fromLocation.nameAr} ← {t.toLocation.nameAr}</span>
-                  <TransferBadge status={t.status} />
+                  <TransferBadge status={t.status} t={t} />
                 </div>
                 <p className="text-[15px] text-ink-2">
                   {REASON_AR[t.reason]} — {formatNumber(t._count.items)} قطعة — {formatDate(t.createdAt)}

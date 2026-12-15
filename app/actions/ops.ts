@@ -1,11 +1,19 @@
 "use server";
 
 import { act } from "@/lib/action";
-import { createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan, cancelTransfer } from "@/domain/transfers/service";
+import { acceptTransfer, cancelTransfer, createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferAll, receiveTransferScan, rejectTransfer } from "@/domain/transfers/service";
 import { approveCount, createCountSession, reopenOrCancelCount, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
 import { addOpeningBalance, addUnitPhotos, changeCondition, markLabelsPrinted, voidUnit, type ConditionAction } from "@/domain/stock/service";
 
-type TransferInput = { requestId: string; fromLocationId: string; toLocationId: string; reason: "DISPLAY" | "DELIVERY" | "REBALANCE" | "RETURN"; note?: string | null; scans?: string[] };
+type TransferInput = {
+  requestId: string;
+  fromLocationId: string;
+  toLocationId: string;
+  reason?: "DISPLAY" | "DELIVERY" | "REBALANCE" | "RETURN" | null;
+  note?: string | null;
+  scans?: string[];
+  pieces?: { pieceSkuId: string; qty: number }[];
+};
 export async function createTransferAction(input: TransferInput) {
   return act((a) => createTransfer(a, input));
 }
@@ -23,6 +31,15 @@ export async function finishTransferAction(input: { requestId: string; transferI
 }
 export async function cancelTransferAction(input: { requestId: string; transferId: string }) {
   return act((a) => cancelTransfer(a, input));
+}
+export async function acceptTransferAction(input: { requestId: string; transferId: string }) {
+  return act((a) => acceptTransfer(a, input));
+}
+export async function rejectTransferAction(input: { requestId: string; transferId: string; reason: string }) {
+  return act((a) => rejectTransfer(a, input));
+}
+export async function receiveTransferAllAction(input: { requestId: string; transferId: string }) {
+  return act((a) => receiveTransferAll(a, input));
 }
 
 export async function createCountAction(input: { requestId: string; locationId: string; categoryId?: string | null; assignedTo?: string | null; isBlind?: boolean }) {

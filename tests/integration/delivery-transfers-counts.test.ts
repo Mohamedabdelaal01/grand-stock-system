@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { createContractRequest, decideReservation } from "@/domain/contracts/service";
 import { checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
-import { createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan } from "@/domain/transfers/service";
+import { acceptTransfer, createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
 import { changeCondition } from "@/domain/stock/service";
 import { addUnits, loc, makeUser, makeVariant, reqStatus, rid, unitStates, inDays } from "../helpers/fixtures";
@@ -102,6 +102,10 @@ describe("R11 transfers", () => {
     const [dispId] = await addUnits(v.skus["فوتيه"]!.id, "WH1", 1);
     const du = (await unitStates([dispId!]))[0]!;
     const t2 = await createTransfer(wh, { requestId: rid(), fromLocationId: wh1.id, toLocationId: alx.id, reason: "DISPLAY", scans: [du.serial] });
+    // Owner 2026-12-15: free pieces going to a showroom wait for its manager's acceptance.
+    expect(t2.needsAcceptance).toBe(true);
+    await expect(dispatchTransfer(wh, { requestId: rid(), transferId: t2.id })).rejects.toThrow(/يوافق/);
+    await acceptTransfer(manager, { requestId: rid(), transferId: t2.id });
     await dispatchTransfer(wh, { requestId: rid(), transferId: t2.id });
     const r2 = await receiveTransferScan(manager, { requestId: rid(), transferId: t2.id, scan: du.serial });
     expect(r2.finished).toBe(true);

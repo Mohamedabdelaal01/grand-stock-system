@@ -249,3 +249,18 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     typing, at once on a filter change, and show everything again when the box is emptied; Enter
     and the button still work. In `ModelSearch` an option keeps focus on mouse down, so a slow
     click picks it instead of the list closing on blur first.
+78. **Moving pieces between showrooms and the warehouse needs the receiver's yes** (owner,
+    2026-12-15): the warehouse manager (from any place) or a branch manager (from his own
+    showroom) picks pieces by model, with "+ طقم كامل", and the free units are chosen at the
+    sending place. Unless the sender is also the receiver, the receiving side (the destination's
+    branch manager, or the warehouse manager) is notified and accepts or rejects with a reason
+    (rejected = cancelled, nothing moves). After acceptance the sender dispatches; the receiver
+    scans or presses "استلمت كل القطع". A showroom gets the pieces on display, the warehouse in
+    stock. Transfers carrying reserved units for delivery (DELIVERY) and the draft a DISPLAY
+    receipt creates keep the old flow (no acceptance). Picked transfers can't be edited: cancel
+    and make a new one.
+79. **Low stock in the main warehouse warns the factory** (owner, 2026-12-15): housekeeping
+    (every 15 min) counts free full sets per standard-finish model in WH1. Under `lowStockSets`
+    (default 2, 0 = off, in /admin/settings) the model's division managers get one notification;
+    it fires again only after the count recovered and dropped again. The first look at a model
+    only records it, so models already low on day one don't all fire.

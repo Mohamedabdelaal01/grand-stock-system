@@ -20,7 +20,7 @@ import { contractState } from "@/domain/contracts/readiness";
 import { uploadPdf, uploadPhoto } from "@/domain/production/attachments";
 import { decideReturn, fillShortageFromStock, recordReturn } from "@/domain/returns/service";
 import { advanceProduction, createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
-import { createTransfer, dispatchTransfer, receiveTransferScan } from "@/domain/transfers/service";
+import { acceptTransfer, createTransfer, dispatchTransfer, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, submitCount } from "@/domain/counts/service";
 import { saveFinish, saveModel, createVariant } from "@/domain/catalog/service";
 import { seedWhatsappDemo } from "./seed-demo-whatsapp";
@@ -436,6 +436,7 @@ export async function seedDemo() {
     (await prisma.stockUnit.findMany({ where: { locationId, status: "IN_STOCK", commitment: "FREE", pieceSku: { variant: { model: { code: model } } } }, take, orderBy: { serial: "asc" } })).map((u) => u.serial);
   await createTransfer(wm, { requestId: rid(), fromLocationId: WH.id, toLocationId: loc.HLW!.id, reason: "REBALANCE", note: "نقل ركنات للفرع", scans: await freeIn(WH.id, "BERLIN", 2) });
   const t2 = await createTransfer(wm, { requestId: rid(), fromLocationId: WH.id, toLocationId: loc.FSL!.id, reason: "DISPLAY", scans: await freeIn(WH.id, "STAR", 2) });
+  await acceptTransfer(bm.FSL!, { requestId: rid(), transferId: t2.id });
   await dispatchTransfer(wm, { requestId: rid(), transferId: t2.id });
   const t3serials = await freeIn(loc.ALX!.id, "STAR", 2);
   const t3 = await createTransfer(wm, { requestId: rid(), fromLocationId: loc.ALX!.id, toLocationId: WH.id, reason: "RETURN", scans: t3serials });

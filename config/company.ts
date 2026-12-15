@@ -43,6 +43,8 @@ export const settings = {
   coordinationGapDays: 3,
   /** true = the branch manager may approve one partial delivery (with a reason, 48 h). */
   partialDeliveryException: false,
+  /** Warn the model's factory division when the main warehouse's free full sets drop under this (0 = off). */
+  lowStockSets: 2,
 } as const;
 
 export type Settings = typeof settings;
