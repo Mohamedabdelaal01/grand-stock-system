@@ -394,7 +394,7 @@ function AddItem({
   const [fromDisplay, setFromDisplay] = useState(false);
   /** "لون خاص": the colour parts per piece name (none = استاندر). */
   const [colors, setColors] = useState<Record<string, DraftColor>>({});
-  /** انتريهات/ركنات, طقم كامل: how many of each piece in this customer's set (e.g. one فوتيه instead of two). */
+  /** Reshapeable sets (انتريهات/ركنات, غرف نوم), طقم كامل: how many of each piece in this customer's set (e.g. one فوتيه instead of two). */
   const [perPiece, setPerPiece] = useState<Record<string, string>>({});
   const resolveA = useAction(resolveColorsAction);
   const category = tree.categories.find((c) => c.id === categoryId);
@@ -520,7 +520,7 @@ function AddItem({
               <fieldset className="mb-4 rounded-[10px] border border-sand bg-band p-3">
                 <legend className="px-1 text-[15px] font-medium">{custom ? "ألوان القطع" : "قطع الطقم"}</legend>
                 <p className="mb-2 text-[15px] text-ink-2">
-                  {adjustable ? "غيّر العدد لو العميل عايز غير الطقم العادي (مثلاً فوتيه واحد)، و0 يعني من غير القطعة دي. " : ""}
+                  {adjustable ? "غيّر العدد لو العميل عايز غير الطقم العادي (مثلاً فوتيه واحد، أو من غير بوف)، و0 يعني من غير القطعة دي. " : ""}
                   {custom ? "لكل قطعة: ضيف نوع اللون (تنجيد، قشرة، دهان) وكوده. القطعة اللي من غير لون بتبقى استاندر." : ""}
                 </p>
                 {custom && kind === "SET" && piecesInPlay.length > 1 && (colors[piecesInPlay[0]!.name] ?? []).length ? (

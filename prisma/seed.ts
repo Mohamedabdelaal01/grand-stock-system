@@ -11,7 +11,7 @@ import { seedDivisions } from "../domain/factory/divisions";
 export const CATEGORIES = ["غرف نوم", "غرف سفرة", "انتريهات", "ركنات", "غرف أطفال وشبابي", "مكملات"];
 export const PIECE_TYPES = [
   "سرير", "دولاب", "تسريحة", "كومود", "شوفونيرة", "نيش", "بوفيه", "ترابيزة سفرة", "كرسي",
-  "كنبة 3", "كنبة 2", "فوتيه", "ركنة", "ترابيزة وسط", "سرير أطفال", "مكتب", "دولاب أطفال",
+  "كنبة 3", "كنبة 2", "فوتيه", "ركنة", "ترابيزة وسط", "سرير أطفال", "مكتب", "دولاب أطفال", "بوف",
 ];
 
 async function upsertLocation(code: string, nameAr: string, type: "WAREHOUSE" | "BRANCH" | "FACTORY" | "TRANSIT", sort: number) {

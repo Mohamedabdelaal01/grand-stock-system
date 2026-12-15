@@ -144,6 +144,7 @@ describe("custom colours", () => {
     const cat = (n: string) => tree.categories.find((c) => c.name === n);
     for (const n of ["انتريهات", "ركنات", "غرف نوم"]) expect(cat(n)?.customColor).toBe(true);
     expect(cat("انتريهات")).toMatchObject({ adjustableSet: true, uph: true });
-    expect(cat("غرف نوم")).toMatchObject({ adjustableSet: false, uph: false });
+    expect(cat("غرف نوم")).toMatchObject({ adjustableSet: true, uph: false });
+    expect(cat("غرف سفرة")).toMatchObject({ adjustableSet: false, uph: false });
   });
 });

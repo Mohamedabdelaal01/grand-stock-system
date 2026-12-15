@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { allowsCustomColor } from "@/domain/catalog/colors";
 import { divisionCodeForCategory } from "@/domain/factory/divisions";
-import { adjustableSetDivisions } from "@/config/company";
+import { adjustableSetCategories, adjustableSetDivisions } from "@/config/company";
 
 export interface CatalogTree {
   /** divisionName: the factory division that makes the category (follow-up 03). */
@@ -32,7 +32,7 @@ export async function catalogTree(): Promise<CatalogTree> {
         name: c.nameAr,
         divisionName: c.division?.nameAr ?? null,
         customColor: allowsCustomColor(c),
-        adjustableSet: (adjustableSetDivisions as readonly string[]).includes(division),
+        adjustableSet: (adjustableSetDivisions as readonly string[]).includes(division) || (adjustableSetCategories as readonly string[]).includes(c.nameAr),
         uph: division === "UPH",
       };
     }),

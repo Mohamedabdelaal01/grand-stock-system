@@ -213,3 +213,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     نيش × 2 in the standard set (website workbook + `prisma/data/website-catalog.xlsx`). Re-importing
     the workbook updates the count of an existing set piece and reports it (`summary.counts`); a
     single model can also be changed from the catalog page (piece counts per finish).
+71. **بوف in every bedroom set, optional** (owner, 2026-12-15): the website workbook gives each غرفة
+    نوم a بوف × 1, and bedroom sets become reshapeable in the contract form like انتريهات/ركنات
+    (`adjustableSetCategories`): sales sets بوف (or كومود) to 0, 1 or 2 per contract; a changed
+    count becomes one line per piece. The piece type بوف is also in the base seed.
