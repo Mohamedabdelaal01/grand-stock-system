@@ -225,3 +225,10 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     balance and are still there (anything else may be real stock: count or transfer it instead).
     CEO and ADMIN get a notification; an unprinted label leaves the print queue. VOID units are out
     of every stock view, count, report and export like DELIVERED/LOST, and stay searchable on /units.
+73. **The owner's real opening stock, loaded once** (owner, 2026-12-15: "دول كل اللي عندي في
+    المخزون وامسح اي حاجة تانية"): `prisma/data/stock-load-2026-12-15.json` (35 full sets in WH1)
+    is applied by the seed when `STOCK_LOAD_FILE` points at it (`domain/stock/load.ts`). It first
+    re-imports the website catalog (so bedroom sets carry their بوف), then cancels every unit still
+    stock anywhere (ENTRY_VOID, holds released first, IN_TRANSIT left alone and counted), then
+    creates the full sets. The file's marker is an idempotency key: the load runs once per database,
+    so the variable can stay set without repeating it.
