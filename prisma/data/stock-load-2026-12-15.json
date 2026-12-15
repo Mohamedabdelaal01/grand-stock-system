@@ -1,0 +1,68 @@
+{
+  "marker": "68438fcb-2d64-4173-9245-18d07e7ebede",
+  "locationCode": "WH1",
+  "reason": "تصفير المخزون وتسجيل الرصيد الفعلي بطلب المالك (2026-12-15)",
+  "voidOthers": true,
+  "sets": [
+    {
+      "model": "BEDROOM-AYA",
+      "sets": 5
+    },
+    {
+      "model": "YOUTH-BASMA",
+      "sets": 5
+    },
+    {
+      "model": "BEDROOM-FIORI",
+      "sets": 3
+    },
+    {
+      "model": "BEDROOM-HEART",
+      "sets": 2
+    },
+    {
+      "model": "DINING-LATTE",
+      "sets": 3
+    },
+    {
+      "model": "BEDROOM-MONA-LISA",
+      "sets": 2
+    },
+    {
+      "model": "BEDROOM-NEW-CARAMEL",
+      "sets": 1
+    },
+    {
+      "model": "BEDROOM-DREAM",
+      "sets": 1
+    },
+    {
+      "model": "YOUTH-MARIO",
+      "sets": 2
+    },
+    {
+      "model": "DINING-OLIVE",
+      "sets": 2
+    },
+    {
+      "model": "BEDROOM-PURE-WHITE",
+      "sets": 2
+    },
+    {
+      "model": "BEDROOM-QUEEN",
+      "sets": 3
+    },
+    {
+      "model": "YOUTH-BEBO",
+      "sets": 1
+    },
+    {
+      "model": "YOUTH-ASTRO",
+      "sets": 2
+    },
+    {
+      "model": "DINING-CELIA",
+      "sets": 1
+    }
+  ]
+}

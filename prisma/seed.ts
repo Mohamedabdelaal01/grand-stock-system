@@ -70,6 +70,19 @@ async function main() {
     const { seedDemoAccounts } = await import("./seed-demo");
     await seedDemoAccounts();
   }
+  // One-time stock load ordered by the owner (DECISIONS 73). Runs once per file marker.
+  if (process.env.STOCK_LOAD_FILE) {
+    const { readFileSync } = await import("node:fs");
+    const { importCatalog } = await import("../domain/catalog/excel");
+    const { applyStockLoad } = await import("../domain/stock/load");
+    const { SYSTEM_ACTOR } = await import("../domain/core/actor");
+    // The website catalog first (adds بوف to every bedroom set); re-importing it adds nothing.
+    const cat = await importCatalog(SYSTEM_ACTOR, readFileSync("prisma/data/website-catalog.xlsx"));
+    if (!cat.ok) throw new Error(`catalog import failed: ${cat.errors.join(" | ")}`);
+    console.log("seed: catalog", JSON.stringify(cat.summary));
+    const r = await applyStockLoad(JSON.parse(readFileSync(process.env.STOCK_LOAD_FILE, "utf8")));
+    console.log("seed: stock load", JSON.stringify(r));
+  }
 }
 
 if (process.argv[1]?.endsWith("seed.ts")) {
