@@ -41,3 +41,43 @@ test("contract model search picks with a slow mouse click, not only Enter", asyn
   await page.mouse.up();
   await expect(page.getByTestId("draft")).toHaveCount(1);
 });
+
+test("branch manager moves a piece to another showroom: receiver accepts, sender sends, receiver gets everything", async ({ browser }) => {
+  const [p] = await sql<{ piece_sku_id: string; model_id: string; code: string; branch: string; loc_code: string }>(
+    `SELECT u.piece_sku_id, m.id model_id, m.code, l.id branch, l.code loc_code
+       FROM stock_units u JOIN locations l ON l.id = u.location_id
+       JOIN piece_skus ps ON ps.id = u.piece_sku_id JOIN variants v ON v.id = ps.variant_id JOIN product_models m ON m.id = v.model_id
+      WHERE l.type = 'BRANCH' AND l.code <> 'FSL' AND u.status IN ('IN_STOCK','ON_DISPLAY') AND u.commitment = 'FREE'
+        AND NOT EXISTS (SELECT 1 FROM transfer_items ti JOIN transfers t ON t.id = ti.transfer_id WHERE ti.unit_id = u.id AND NOT ti.removed AND t.status IN ('DRAFT','DISPATCHED'))
+      ORDER BY l.code, m.code LIMIT 1`,
+  );
+  expect(p, "demo data has a free piece in a showroom").toBeTruthy();
+  const sender = await login(browser, `bm.${p!.loc_code.toLowerCase()}`);
+  await sender.goto("/transfers/new");
+  const [fsl] = await sql<{ id: string }>("SELECT id FROM locations WHERE code = 'FSL'");
+  await sender.locator("#tt").selectOption(fsl!.id);
+  await sender.locator("#transfer-model").fill(p!.code);
+  await sender.locator(`[role="option"][data-model-id="${p!.model_id}"]`).click();
+  await sender.locator(`input[data-piece-sku="${p!.piece_sku_id}"]`).fill("1");
+  await sender.getByRole("button", { name: /^ابعت لـ .* يوافق \(1 قطعة\)$/ }).click();
+  await expect(sender).toHaveURL(/\/transfers\/[0-9a-f-]{36}$/);
+  await expect(sender.getByText("مستني الموافقة")).toBeVisible();
+  const url = sender.url();
+
+  const receiver = await login(browser, "bm.fsl");
+  await receiver.goto(url);
+  await expect(receiver.getByTestId("transfer-incoming")).toBeVisible();
+  await receiver.getByRole("button", { name: "وافق", exact: true }).click();
+  await receiver.getByRole("dialog").getByRole("button", { name: "وافق", exact: true }).click();
+  await expect(receiver.getByText("اتوافق — لسه ما اتبعتش")).toBeVisible();
+
+  await sender.reload();
+  await sender.getByRole("button", { name: /^ابعت التحويل/ }).click();
+  await sender.getByRole("dialog").getByRole("button", { name: "ابعت", exact: true }).click();
+  await expect(sender.getByRole("status").filter({ hasText: "التحويل في الطريق" })).toBeVisible();
+
+  await receiver.reload();
+  await receiver.getByRole("button", { name: /^استلمت كل القطع/ }).click();
+  await receiver.getByRole("dialog").getByRole("button", { name: "استلمت", exact: true }).click();
+  await expect(receiver.getByText(/^القطع: اتستلم 1 من 1/)).toBeVisible();
+});

@@ -84,7 +84,7 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "shortage.fillFromStock": R("BRANCH_MANAGER"),
   "labels.print": R("WAREHOUSE_MANAGER", "ADMIN"),
   "delivery.deliver": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER"),
-  "transfer.manage": R("WAREHOUSE_MANAGER"),
+  "transfer.manage": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER"),
   "transfer.receive": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER"),
   "transfer.view": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "CEO"),
   "count.scan": R("WAREHOUSE_MANAGER", "COUNTER"),

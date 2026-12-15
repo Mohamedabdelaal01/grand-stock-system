@@ -35,13 +35,15 @@ export async function getTransfer(actor: Actor, id: string) {
   });
   if (!t) throw new NotFoundError("التحويل مش موجود أو مش من صلاحيتك");
   const users = await prisma.user.findMany({
-    where: { id: { in: [t.createdBy, t.receivedBy].filter((x): x is string => !!x) } },
+    where: { id: { in: [t.createdBy, t.receivedBy, t.acceptedBy, t.rejectedBy].filter((x): x is string => !!x) } },
     select: { id: true, nameAr: true },
   });
   return {
     ...t,
     createdByName: users.find((u) => u.id === t.createdBy)?.nameAr ?? "",
     receivedByName: users.find((u) => u.id === t.receivedBy)?.nameAr ?? "",
+    acceptedByName: users.find((u) => u.id === t.acceptedBy)?.nameAr ?? "",
+    rejectedByName: users.find((u) => u.id === t.rejectedBy)?.nameAr ?? "",
     rows: t.items
       .map((i) => ({ id: i.unit.id, serial: i.unit.serial, name: pieceName(i.unit), received: i.received, missing: i.missing, status: i.unit.status, commitment: i.unit.commitment }))
       .sort((a, b) => a.serial.localeCompare(b.serial)),

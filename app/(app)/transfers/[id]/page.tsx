@@ -8,7 +8,8 @@ import { PageHeader, Section, Code } from "@/components/domain/page";
 import { ToneBadge, TransferBadge } from "@/components/domain/status-badge";
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
-import { cancelTransferAction, dispatchTransferAction, finishTransferAction } from "@/app/actions/ops";
+import { acceptTransferAction, cancelTransferAction, dispatchTransferAction, finishTransferAction, receiveTransferAllAction, rejectTransferAction } from "@/app/actions/ops";
+import { isReceiverOf, isSenderOf } from "@/domain/transfers/service";
 import { formatDateTime } from "@/lib/format";
 import { REASON_AR } from "../reasons";
 import { DraftScanner, ReceiveScanner, RemoveItem } from "./client";
@@ -26,8 +27,10 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
     if (isDomainError(e)) notFound();
     throw e;
   }
-  const manage = can(actor, "transfer.manage");
-  const isReceiver = t.toLocation.type === "BRANCH" ? actor.role === "BRANCH_MANAGER" && actor.locationId === t.toLocationId : actor.role === "WAREHOUSE_MANAGER";
+  const manage = can(actor, "transfer.manage") && isSenderOf(actor, t.fromLocation);
+  const isReceiver = can(actor, "transfer.receive") && isReceiverOf(actor, t.toLocation);
+  const waiting = t.status === "DRAFT" && t.needsAcceptance && !t.acceptedAt;
+  const editable = t.status === "DRAFT" && manage && !t.needsAcceptance;
   const received = t.rows.filter((r) => r.received).length;
   const missing = t.rows.filter((r) => r.missing).length;
   return (
@@ -35,16 +38,37 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
       <PageHeader
         back={{ href: "/transfers", label: "التحويلات" }}
         title={<>تحويل <Code>{t.code}</Code></>}
-        subtitle={<span className="flex flex-wrap items-center gap-2">{t.fromLocation.nameAr} ← {t.toLocation.nameAr} — {REASON_AR[t.reason]} <TransferBadge status={t.status} /></span>}
+        subtitle={<span className="flex flex-wrap items-center gap-2">{t.fromLocation.nameAr} ← {t.toLocation.nameAr} — {REASON_AR[t.reason]} <TransferBadge status={t.status} t={t} /></span>}
       />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-4">
-          {t.status === "DRAFT" && manage ? (
+          {waiting && isReceiver ? (
+            <div className="space-y-3 rounded-[10px] border border-sand bg-surface p-4" data-testid="transfer-incoming">
+              <p className="font-medium">{t.fromLocation.nameAr} عايز يبعتلك {t.rows.length} قطعة — وافق أو ارفض.</p>
+              <div className="flex flex-wrap gap-2">
+                <ConfirmAction label="وافق" variant="primary" title="توافق على النقل؟"
+                  description={`${t.fromLocation.nameAr} هيتبلّغ يبعت القطع، وانت تستلمها لما توصل.`}
+                  confirmLabel="وافق" action={acceptTransferAction} payload={{ transferId: t.id }} success="وافقت — هيتبلّغوا يبعتوا" />
+                <ConfirmAction label="ارفض" variant="ghost" title="ترفض النقل؟" description="القطع هتفضل مكانها واللي بعتها هيتبلّغ بالسبب."
+                  confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required"
+                  action={rejectTransferAction} payload={{ transferId: t.id }} success="النقل اترفض" />
+              </div>
+            </div>
+          ) : null}
+          {waiting && manage && !isReceiver ? (
             <>
-              <DraftScanner transferId={t.id} />
+              <p className="rounded-[10px] bg-held-tint px-4 py-3 text-held" role="status">مستني {t.toLocation.nameAr} يوافق — هيوصلك إشعار لما يرد.</p>
+              <ConfirmAction label="إلغاء النقل" variant="ghost" title="تلغي النقل؟" description="القطع هتفضل مكانها." confirmLabel="إلغاء النقل" confirmVariant="dangerSolid"
+                action={cancelTransferAction} payload={{ transferId: t.id }} success="النقل اتلغى" />
+            </>
+          ) : null}
+          {t.status === "DRAFT" && manage && !waiting ? (
+            <>
+              {editable ? <DraftScanner transferId={t.id} /> : null}
+              {t.needsAcceptance ? <p className="rounded-[10px] bg-success-tint px-4 py-3 text-success" role="status">{t.toLocation.nameAr} وافق — ابعت القطع ودوس &quot;ابعت&quot;.</p> : null}
               <div className="flex flex-wrap gap-2">
                 <ConfirmAction label={`ابعت التحويل (${t.rows.length} قطعة)`} variant="primary" title="تبعت التحويل؟"
-                  description={`${t.rows.length} قطعة هتبقى (في الطريق) لحد ما ${t.toLocation.nameAr} يستلمها بالمسح.`}
+                  description={`${t.rows.length} قطعة هتبقى (في الطريق) لحد ما ${t.toLocation.nameAr} يستلمها.`}
                   confirmLabel="ابعت" action={dispatchTransferAction} payload={{ transferId: t.id }} success="التحويل اتبعت" />
                 <ConfirmAction label="إلغاء التحويل" variant="ghost" title="تلغي التحويل؟" description="القطع هتفضل مكانها." confirmLabel="إلغاء التحويل" confirmVariant="dangerSolid"
                   action={cancelTransferAction} payload={{ transferId: t.id }} success="التحويل اتلغى" />
@@ -53,6 +77,12 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
           ) : null}
           {t.status === "DISPATCHED" && isReceiver ? (
             <>
+              {received < t.rows.length ? (
+                <ConfirmAction label={`استلمت كل القطع (${t.rows.length - received})`} variant="primary" title="استلمت كل القطع؟"
+                  description={`${t.rows.length - received} قطعة هتتسجل في ${t.toLocation.nameAr}${t.reason === "DISPLAY" ? " كمعروضة" : ""}. لو حاجة ما وصلتش امسح اللي وصل بس وبعدين اقفل الاستلام.`}
+                  confirmLabel="استلمت" action={receiveTransferAllAction} payload={{ transferId: t.id }} success="القطع اتستلمت" />
+              ) : null}
+              <p className="text-[15px] text-ink-2">أو امسح كل قطعة لوحدها:</p>
               <ReceiveScanner transferId={t.id} />
               <ConfirmAction label="قفل الاستلام" title="تقفل الاستلام؟"
                 description={received < t.rows.length ? `${t.rows.length - received} قطعة ما اتمسحتش — هتتسجل إنها ما وصلتش ومدير المخزن هيتبلّغ.` : "كل القطع اتستلمت."}
@@ -61,20 +91,22 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
             </>
           ) : null}
           {t.status === "DISPATCHED" && !isReceiver ? (
-            <p className="rounded-[10px] bg-transit-tint px-4 py-3 text-transit" role="status">التحويل في الطريق — {t.toLocation.nameAr} هيستلمه بالمسح.</p>
+            <p className="rounded-[10px] bg-transit-tint px-4 py-3 text-transit" role="status">التحويل في الطريق — {t.toLocation.nameAr} هيستلمه.</p>
           ) : null}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-[10px] border border-sand bg-surface p-4 text-[15px]">
             <dt className="text-ink-2">عمله</dt><dd>{t.createdByName} — {formatDateTime(t.createdAt)}</dd>
             {t.dispatchedAt ? (<><dt className="text-ink-2">اتبعت</dt><dd>{formatDateTime(t.dispatchedAt)}</dd></>) : null}
             {t.receivedAt ? (<><dt className="text-ink-2">اتستلم</dt><dd>{t.receivedByName} — {formatDateTime(t.receivedAt)}</dd></>) : null}
             {t.productionRequest ? (<><dt className="text-ink-2">طلب تصنيع</dt><dd><Link className="underline underline-offset-4" href={`/production/${t.productionRequest.id}`}><Code>{t.productionRequest.code}</Code></Link></dd></>) : null}
+            {t.acceptedAt ? (<><dt className="text-ink-2">اتوافق</dt><dd>{t.acceptedByName} — {formatDateTime(t.acceptedAt)}</dd></>) : null}
+            {t.rejectedAt ? (<><dt className="text-ink-2">اترفض</dt><dd>{t.rejectedByName} — {formatDateTime(t.rejectedAt)}: {t.rejectReason}</dd></>) : null}
             {t.note ? (<><dt className="text-ink-2">ملاحظة</dt><dd>{t.note}</dd></>) : null}
           </dl>
         </div>
         <Section title={t.status === "DRAFT" ? `القطع (${t.rows.length})` : `القطع: اتستلم ${received} من ${t.rows.length}${missing ? ` — ${missing} ما وصلتش` : ""}`}
           action={can(actor, "labels.print") && t.rows.length ? <Button asChild size="sm"><a href={`/labels?units=${t.rows.map((r) => r.id).join(",")}`} target="_blank" rel="noopener">اطبع ملصقاتها</a></Button> : undefined}>
           {t.rows.length === 0 ? (
-            <p className="text-ink-2">لسه مفيش قطع — امسح القطع اللي خارجة.</p>
+            <p className="text-ink-2">{editable ? "لسه مفيش قطع — امسح القطع اللي خارجة." : "مفيش قطع."}</p>
           ) : (
             <ul className="space-y-1">
               {t.rows.map((r) => (
@@ -82,7 +114,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
                   <Link href={`/units/${r.id}`} className="hover:underline"><Code>{r.serial}</Code> {r.name}</Link>
                   <span className="flex items-center gap-2">
                     {r.received ? <ToneBadge tone="free">اتستلمت</ToneBadge> : r.missing ? <ToneBadge tone="damaged">ما وصلتش</ToneBadge> : t.status === "DISPATCHED" ? <ToneBadge tone="transit">في الطريق</ToneBadge> : null}
-                    {t.status === "DRAFT" && manage ? <RemoveItem transferId={t.id} unitId={r.id} /> : null}
+                    {editable ? <RemoveItem transferId={t.id} unitId={r.id} /> : null}
                   </span>
                 </li>
               ))}

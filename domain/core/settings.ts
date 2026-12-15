@@ -16,6 +16,7 @@ export const SETTING_KEYS = [
   "productionBufferDays",
   "coordinationGapDays",
   "partialDeliveryException",
+  "lowStockSets",
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
