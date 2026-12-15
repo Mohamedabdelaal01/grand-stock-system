@@ -3,7 +3,7 @@
 import { act } from "@/lib/action";
 import { createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan, cancelTransfer } from "@/domain/transfers/service";
 import { approveCount, createCountSession, reopenOrCancelCount, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
-import { addOpeningBalance, addUnitPhotos, changeCondition, markLabelsPrinted, type ConditionAction } from "@/domain/stock/service";
+import { addOpeningBalance, addUnitPhotos, changeCondition, markLabelsPrinted, voidUnit, type ConditionAction } from "@/domain/stock/service";
 
 type TransferInput = { requestId: string; fromLocationId: string; toLocationId: string; reason: "DISPLAY" | "DELIVERY" | "REBALANCE" | "RETURN"; note?: string | null; scans?: string[] };
 export async function createTransferAction(input: TransferInput) {
@@ -71,4 +71,7 @@ export async function lookupUnitAction(input: { requestId: string; scan: string 
     }
     return { id: u.id };
   }, []);
+}
+export async function voidUnitAction(input: { requestId: string; unitId: string; reason: string }) {
+  return act((a) => voidUnit(a, input));
 }

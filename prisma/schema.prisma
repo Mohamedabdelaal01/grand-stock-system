@@ -38,6 +38,7 @@ enum UnitStatus {
   DAMAGED
   DELIVERED
   LOST
+  VOID
 }
 
 enum Commitment {
@@ -63,6 +64,7 @@ enum MovementType {
   COUNT_ADJUST_FOUND
   COUNT_RELOCATE
   CUSTOMER_RETURN
+  ENTRY_VOID
 }
 
 enum ContractStatus {

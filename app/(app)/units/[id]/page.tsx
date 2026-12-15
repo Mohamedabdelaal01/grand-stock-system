@@ -8,7 +8,7 @@ import { PageHeader, Section, Code } from "@/components/domain/page";
 import { UnitStatusBadge } from "@/components/domain/status-badge";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
-import { UnitConditionActions } from "./condition";
+import { UnitConditionActions, UnitVoidAction } from "./condition";
 import { prisma } from "@/lib/db";
 import { contractState } from "@/domain/contracts/readiness";
 import { photosOf, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
@@ -35,6 +35,12 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
       ? await contractState(prisma, alloc.reservation.contractId)
       : null;
   const photoIds = (await photosOf(prisma, "stock_unit", [u.id])).get(u.id) ?? [];
+  // A branch manager cancels only his showroom's opening balance (the server checks again).
+  const firstMove = u.movements.at(-1);
+  const canVoid =
+    can(actor, "units.void") &&
+    ["IN_STOCK", "ON_DISPLAY", "DAMAGED"].includes(u.status) &&
+    (actor.role !== "BRANCH_MANAGER" || (u.locationId === actor.locationId && firstMove?.type === "OPENING_BALANCE" && firstMove.toLocationId === actor.locationId));
   const canAddPhotos = can(actor, "units.photos") && (actor.role !== "BRANCH_MANAGER" || actor.locationId === u.locationId);
   return (
     <>
@@ -82,6 +88,7 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
           </dl>
           <UnitPhotos unitId={u.id} photoIds={photoIds} canAdd={canAddPhotos} max={PHOTO_MAX_PER_ITEM} />
           {can(actor, "units.condition") ? <UnitConditionActions unitId={u.id} status={u.status} commitment={u.commitment} /> : null}
+          {canVoid ? <UnitVoidAction unitId={u.id} serial={u.serial} committed={u.commitment !== "FREE"} /> : null}
         </div>
         <Section title="تاريخ القطعة">
           <ol className="relative space-y-3 border-s-2 border-sand ps-4">

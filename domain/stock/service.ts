@@ -5,7 +5,7 @@ import { codes } from "@/domain/core/codes";
 import { DomainError, ForbiddenError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, notifyUsers } from "@/domain/core/notify";
+import { branchManagers, ceoAndAdmins, notifyUsers } from "@/domain/core/notify";
 import { qtySchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan } from "@/lib/permissions";
 import { createUnit, lockUnit, moveUnit } from "./movements";
@@ -145,5 +145,51 @@ export async function addUnitPhotos(actor: Actor, input: { requestId: string; un
     await audit(tx, actor, "unit.photos", "stock_unit", unit.id, null, { photoIds });
     await emit(tx, { type: "stock" });
     return { ok: true };
+  });
+}
+
+export const VOID_MESSAGES = {
+  notFree: "القطعة دي ممسوكة أو متسكّنة على عقد — فكّها من العقد الأول وبعدين الغيها",
+  bmBranch: "تقدر تلغي قطع فرعك بس",
+  bmOpening: "مدير الفرع يلغي بس القطع اللي اتسجلت رصيد معرض في فرعه — كلّم مدير المخزن",
+} as const;
+
+const voidSchema = z.object({
+  requestId: requestIdSchema,
+  unitId: uuidSchema,
+  reason: z.string().trim().min(3, { message: "اكتب سبب الإلغاء" }).max(500),
+});
+
+/**
+ * A unit registered by mistake (wrong piece, entered twice) is cancelled: ENTRY_VOID → status VOID.
+ * Nothing is deleted; the unit and its history stay, it just stops being stock. Only FREE units
+ * in IN_STOCK / ON_DISPLAY / DAMAGED. WAREHOUSE_MANAGER and ADMIN anywhere; a BRANCH_MANAGER only
+ * units at his branch that entered as an opening balance there. CEO and ADMIN are told.
+ */
+export async function voidUnit(actor: Actor, raw: z.input<typeof voidSchema>) {
+  assertCan(actor, "units.void", "مش مسموحلك تلغي قطع");
+  const input = voidSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "unit.void", async (tx) => {
+    const unit = await lockUnit(tx, input.unitId);
+    if (actor.role === "BRANCH_MANAGER") {
+      if (unit.locationId !== actor.locationId) throw new ForbiddenError(VOID_MESSAGES.bmBranch);
+      const first = await tx.stockMovement.findFirst({ where: { unitId: unit.id }, orderBy: { id: "asc" } });
+      if (first?.type !== "OPENING_BALANCE" || first.toLocationId !== actor.locationId) throw new ForbiddenError(VOID_MESSAGES.bmOpening);
+    }
+    if (unit.commitment !== "FREE") throw new DomainError(VOID_MESSAGES.notFree, "UNIT_COMMITTED");
+    const before = { status: unit.status, commitment: unit.commitment };
+    const after = await moveUnit(tx, actor, unit, "ENTRY_VOID", { note: input.reason, refType: "unit", refId: unit.id });
+    // An unprinted label of a cancelled unit leaves the print queue.
+    await tx.labelQueue.updateMany({ where: { unitId: unit.id, printedAt: null }, data: { printedAt: new Date() } });
+    await audit(tx, actor, "unit.void", "stock_unit", unit.id, before, { status: after.status, reason: input.reason });
+    const sku = await tx.pieceSku.findUnique({ where: { id: unit.pieceSkuId }, select: { sku: true } });
+    await notifyUsers(tx, (await ceoAndAdmins(tx)).filter((id) => id !== actor.id), {
+      type: "unit.void",
+      titleAr: `قطعة اتلغت (اتسجلت غلط): ${unit.serial}`,
+      bodyAr: `${sku?.sku ?? ""} — ${actor.nameAr}: ${input.reason}`,
+      link: `/units/${unit.id}`,
+    });
+    await emit(tx, { type: "stock" });
+    return { status: after.status };
   });
 }

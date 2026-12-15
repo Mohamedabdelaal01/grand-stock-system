@@ -41,6 +41,8 @@ export const UNIT_RULES: Record<Exclude<MovementType, "OPENING_BALANCE" | "PRODU
   COUNT_ADJUST_LOST: { from: { status: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"], commitment: ["FREE"] }, toStatus: "LOST", toCommitment: "keep", moves: "never" },
   COUNT_ADJUST_FOUND: { from: { status: ["LOST"], commitment: ["FREE"] }, toStatus: "IN_STOCK", toCommitment: "FREE", moves: "optional" },
   COUNT_RELOCATE: { from: { status: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"], commitment: ANY_C }, toStatus: "keep", toCommitment: "keep", moves: "required" },
+  /** Registered by mistake (wrong piece, entered twice): the unit is cancelled, never deleted. One way. */
+  ENTRY_VOID: { from: { status: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"], commitment: ["FREE"] }, toStatus: "VOID", toCommitment: "keep", moves: "never" },
 };
 
 export type TransitionType = keyof typeof UNIT_RULES;
@@ -52,6 +54,7 @@ export const STATUS_AR: Record<UnitStatus, string> = {
   DAMAGED: "تالف",
   DELIVERED: "اتسلّم",
   LOST: "مفقود",
+  VOID: "اتلغت (اتسجلت غلط)",
 };
 
 export const COMMITMENT_AR: Record<Commitment, string> = {
@@ -74,7 +77,11 @@ const BLOCK_MSG: Partial<Record<TransitionType, string>> = {
   COUNT_ADJUST_LOST: "القطعة دي مش ينفع تتسجل مفقودة",
   COUNT_ADJUST_FOUND: "القطعة دي مش مفقودة",
   COUNT_RELOCATE: "القطعة دي مش ينفع يتغير مكانها",
+  ENTRY_VOID: "القطعة دي مش ينفع تتلغي",
 };
+
+/** Statuses of units that are no longer stock anywhere (left out of counts and stock views). */
+export const GONE_STATUSES = ["DELIVERED", "LOST", "VOID"] as const satisfies readonly UnitStatus[];
 
 export function canTransition(type: TransitionType, from: UnitState): boolean {
   const r = UNIT_RULES[type];

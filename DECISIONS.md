@@ -217,3 +217,11 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     نوم a بوف × 1, and bedroom sets become reshapeable in the contract form like انتريهات/ركنات
     (`adjustableSetCategories`): sales sets بوف (or كومود) to 0, 1 or 2 per contract; a changed
     count becomes one line per piece. The piece type بوف is also in the base seed.
+72. **Cancelling a unit registered by mistake** (owner, 2026-12-15): the unit page gets
+    "الغي القطعة (اتسجلت غلط)" with a required reason. It is the `ENTRY_VOID` movement into the
+    new status `VOID` (one way, nothing deleted, history kept). Only FREE units in the warehouse, a
+    showroom or damaged; a held/reserved unit is released from its contract first. Warehouse manager
+    and ADMIN anywhere; a branch manager only for units that entered as his own showroom's opening
+    balance and are still there (anything else may be real stock: count or transfer it instead).
+    CEO and ADMIN get a notification; an unprinted label leaves the print queue. VOID units are out
+    of every stock view, count, report and export like DELIVERED/LOST, and stay searchable on /units.

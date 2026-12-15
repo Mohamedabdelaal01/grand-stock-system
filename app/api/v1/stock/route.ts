@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { apiAllowed, pageParams } from "@/lib/api-auth";
+import { GONE_STATUSES } from "@/domain/stock/state";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
   const location = sp.get("location") ?? undefined;
   const groups = await prisma.stockUnit.groupBy({
     by: ["pieceSkuId", "locationId", "status", "commitment"],
-    where: { status: { notIn: ["DELIVERED", "LOST"] }, ...(location ? { location: { code: location } } : {}) },
+    where: { status: { notIn: [...GONE_STATUSES] }, ...(location ? { location: { code: location } } : {}) },
     _count: { _all: true },
   });
   const [skus, locs] = await Promise.all([

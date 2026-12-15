@@ -282,7 +282,7 @@ export async function buildReport(actor: Actor, kind: ReportKind): Promise<Buffe
   const loc = (id: string | null) => locations.find((l) => l.id === id)?.nameAr ?? "";
   let sheet: SheetSpec;
   if (kind === "stock") {
-    const where: Prisma.StockUnitWhereInput = { status: { not: "DELIVERED" } };
+    const where: Prisma.StockUnitWhereInput = { status: { notIn: ["DELIVERED", "VOID"] } };
     if (actor.role === "BRANCH_MANAGER") where.locationId = actor.locationId ?? "-";
     if (actor.role === "WAREHOUSE_MANAGER") where.location = { type: { in: ["WAREHOUSE", "TRANSIT"] } };
     const units = await prisma.stockUnit.findMany({
