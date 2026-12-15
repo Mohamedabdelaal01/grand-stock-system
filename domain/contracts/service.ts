@@ -20,6 +20,7 @@ import { cairoToday, dayDate, dayLabel, isoOf } from "./dates";
 import { reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { z } from "zod";
 import { expandLine } from "./requirements";
+import { DELIVERED_RELEASE_REASON, contractMachine } from "./state";
 
 export interface PreviewPiece {
   key: string;
@@ -595,6 +596,9 @@ export async function cancelReservation(
 /**
  * R10: cancel a whole contract. Units are released (R8 offers run), NEW production requests
  * are cancelled, IN_PROGRESS/READY ones become STOCK requests and the factory is told.
+ * Owner 2026-12-15: when part of it was already delivered, the rest is cancelled the same way and
+ * the contract closes on what the customer has (requirements shrink to what was delivered);
+ * pieces the customer gives back go through a return.
  */
 export async function cancelContract(actor: Actor, input: { requestId: string; contractId: string; reason: string }) {
   assertCan(actor, "contract.cancel", "إلغاء العقد لمدير الفرع بس");
@@ -606,10 +610,8 @@ export async function cancelContract(actor: Actor, input: { requestId: string; c
     assertOwnBranch(actor, c.branchId, "العقد ده مش في فرعك");
     if (c.status !== "OPEN") throw new DomainError("العقد ده مقفول خلاص");
     const delivered = await tx.contractRequirement.aggregate({ where: { contractId: c.id }, _sum: { qtyDelivered: true } });
-    if ((delivered._sum.qtyDelivered ?? 0) > 0) {
-      throw new DomainError("فيه قطع اتسلّمت من العقد ده — مينفعش يتلغي كله، الغي الحجوزات الباقية بس");
-    }
-      const released: ReleasedUnit[] = [];
+    const partly = (delivered._sum.qtyDelivered ?? 0) > 0;
+    const released: ReleasedUnit[] = [];
     const reservations = await tx.reservation.findMany({
       where: { contractId: c.id, status: { in: ["PENDING", "APPROVED"] } },
       include: { allocations: { where: { isActive: true } } },
@@ -620,17 +622,31 @@ export async function cancelContract(actor: Actor, input: { requestId: string; c
         const freed = await releaseAllocation(tx, actor, a, `إلغاء العقد: ${input.reason}`);
         if (freed) released.push(freed);
       }
-      await tx.reservation.update({
-        where: { id: r.id },
-        data: { status: "CANCELLED", reason: input.reason, decidedBy: actor.id, decidedAt: new Date() },
-      });
+      // A reservation whose units went to the customer keeps its status (its delivery history).
+      const deliveredHere = partly && (await tx.allocation.count({ where: { reservationId: r.id, releaseReason: DELIVERED_RELEASE_REASON } })) > 0;
+      if (!deliveredHere) {
+        await tx.reservation.update({
+          where: { id: r.id },
+          data: { status: "CANCELLED", reason: input.reason, decidedBy: actor.id, decidedAt: new Date() },
+        });
+      }
     }
     const prodChanges = await onContractCancelled(tx, actor, c, input.reason);
-    await tx.contract.update({ where: { id: c.id }, data: { status: "CANCELLED", cancelReason: input.reason } });
-    await audit(tx, actor, "contract.cancel", "contract", c.id, { status: "OPEN" }, { status: "CANCELLED", reason: input.reason, ...prodChanges });
+    if (partly) {
+      const reqs = await tx.contractRequirement.findMany({ where: { contractId: c.id } });
+      for (const r of reqs) {
+        if (r.qtyRequired !== r.qtyDelivered) await tx.contractRequirement.update({ where: { id: r.id }, data: { qtyRequired: r.qtyDelivered } });
+      }
+      contractMachine.assert("OPEN", "DELIVERED");
+      await tx.contract.update({ where: { id: c.id }, data: { status: "DELIVERED", deliveredAt: new Date(), cancelReason: input.reason } });
+    } else {
+      await tx.contract.update({ where: { id: c.id }, data: { status: "CANCELLED", cancelReason: input.reason } });
+    }
+    const after = partly ? "DELIVERED" : "CANCELLED";
+    await audit(tx, actor, partly ? "contract.cancel_rest" : "contract.cancel", "contract", c.id, { status: "OPEN" }, { status: after, reason: input.reason, ...prodChanges });
     await notifyUsers(tx, [c.salesUserId, ...(released.length ? await warehouseManagers(tx) : [])], {
       type: "contract.cancelled",
-      titleAr: `عقد ${c.contractNumber} اتلغى`,
+      titleAr: partly ? `عقد ${c.contractNumber}: الباقي اتلغى` : `عقد ${c.contractNumber} اتلغى`,
       bodyAr: `${actor.nameAr} — ${input.reason}`,
       link: `/contracts/${c.id}`,
       event: "contract.cancelled",
@@ -639,7 +655,7 @@ export async function cancelContract(actor: Actor, input: { requestId: string; c
     await afterRelease(tx, actor, released);
     await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
     await emit(tx, { type: "stock" });
-    return { released: released.length, ...prodChanges };
+    return { released: released.length, partly, ...prodChanges };
   });
 }
 

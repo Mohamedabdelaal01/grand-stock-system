@@ -7,7 +7,7 @@ import { expireOverdueFor } from "@/domain/contracts/service";
 import { isDomainError } from "@/domain/core/errors";
 import { PageHeader, Section, Code } from "@/components/domain/page";
 import { ContractProgress } from "@/components/domain/contract-progress";
-import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, ReworkBadge } from "@/components/domain/status-badge";
+import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, ReworkBadge, ToneBadge } from "@/components/domain/status-badge";
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
@@ -24,6 +24,7 @@ import { ContractTimeline } from "@/components/domain/contract-timeline";
 import { contractState } from "@/domain/contracts/readiness";
 import { cairoToday } from "@/domain/contracts/dates";
 import { countdown, formatDateTime } from "@/lib/format";
+import { TRAIL_LABEL, contractUnits } from "@/domain/queries/unit-trail";
 
 export const metadata = { title: "العقد" };
 
@@ -46,13 +47,17 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const open = c.status === "OPEN";
   const shortVariants = [...new Map(c.pieces.filter((p) => p.qtyShort > 0).map((p) => [p.variantId, p])).values()];
   const shortPieces = c.pieces.filter((p) => p.qtyShort > 0);
-  const [returns, canReturn, free, settings, state] = await Promise.all([
+  const [returns, canReturn, free, settings, state, trail] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
     open && isBM ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId)) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
     getSettings(prisma),
     contractState(prisma, c.id),
+    contractUnits(c.id),
   ]);
+  // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
+  const partlyDelivered = trail.some((u) => u.state === "DELIVERED" || u.state === "RETURNED");
+  const cancelledAfterDelivery = c.status === "CANCELLED" && returns.length > 0;
   const approvals = await prisma.partialDeliveryApproval.findMany({
     where: { contractId: c.id },
     orderBy: { createdAt: "desc" },
@@ -79,7 +84,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
         }
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
-            <ContractBadge status={c.status} /> {c.branch.nameAr} — السيلز: {c.salesName}
+            {cancelledAfterDelivery ? <ToneBadge tone="cancelled">اتلغى بعد التسليم</ToneBadge> : <ContractBadge status={c.status} />} {c.branch.nameAr} — السيلز: {c.salesName}
           </span>
         }
         action={
@@ -113,7 +118,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
             <span className="text-ink-2">اتسجل: </span>
             {formatDateTime(c.createdAt)}
           </p>
-          {c.cancelReason ? <p className="sm:col-span-3 text-danger">سبب الإلغاء: {c.cancelReason}</p> : null}
+          {c.cancelReason ? <p className="sm:col-span-3 text-danger">{c.status === "DELIVERED" ? "الباقي اتلغى" : "سبب الإلغاء"}: {c.cancelReason}</p> : null}
         </CardBody>
       </Card>
 
@@ -294,22 +299,27 @@ export default async function ContractPage({ params, searchParams }: { params: P
         )}
       </Section>
 
-      {c.pieces.some((p) => p.units.length) ? (
-        <Section title="القطع المتسكّنة والممسوكة">
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {c.pieces.flatMap((p) =>
-              p.units.map((u) => (
-                <li key={u.id} className="flex items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2">
-                  <span>
-                    <Link href={`/units/${u.id}`} className="underline-offset-4 hover:underline">
-                      <Code>{u.serial}</Code>
-                    </Link>{" "}
-                    {p.pieceName} — {u.location}
+      {trail.length ? (
+        <Section title={`قطع العقد بالرقم (${trail.length})`}>
+          <ul className="grid gap-2 sm:grid-cols-2" data-testid="contract-units">
+            {trail.map((u) => (
+              <li key={u.unitId} data-unit-state={u.state} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2">
+                <span className="min-w-0">
+                  <Link href={`/units/${u.unitId}`} className="underline-offset-4 hover:underline">
+                    <Code>{u.serial}</Code>
+                  </Link>{" "}
+                  {u.pieceName}
+                  <span className="block text-[14px] text-ink-2">
+                    {u.state === "ACTIVE" ? u.location : `${u.at ? formatDateTime(u.at) : ""}${u.note ? ` — ${u.note}` : ""}${u.state === "RETURNED" ? ` — دلوقتي في ${u.location}` : ""}`}
                   </span>
+                </span>
+                {u.state === "ACTIVE" ? (
                   <UnitStatusBadge status={u.status as never} commitment={u.commitment as never} />
-                </li>
-              )),
-            )}
+                ) : (
+                  <ToneBadge tone={u.state === "DELIVERED" ? "done" : u.state === "RETURNED" ? "damaged" : "cancelled"}>{TRAIL_LABEL[u.state]}</ToneBadge>
+                )}
+              </li>
+            ))}
           </ul>
         </Section>
       ) : null}
@@ -338,16 +348,20 @@ export default async function ContractPage({ params, searchParams }: { params: P
       {open && isBM ? (
         <div className="mt-8 border-t border-sand pt-4">
           <ConfirmAction
-            label="الغي العقد كله"
+            label={partlyDelivered ? "الغي الباقي من العقد" : "الغي العقد كله"}
             variant="danger"
-            title="تلغي العقد كله؟"
-            description="كل القطع هترجع متاحة، وطلبات التصنيع الجديدة هتتلغي، واللي المصنع شغال فيها هتتحول للمخزون."
+            title={partlyDelivered ? "تلغي الباقي من العقد؟" : "تلغي العقد كله؟"}
+            description={
+              partlyDelivered
+                ? "اللي اتسلّم يفضل مع العميل والعقد يتقفل عليه. القطع المحجوزة الباقية هترجع متاحة، وطلبات التصنيع الجديدة هتتلغي، واللي المصنع شغال فيها هتتحول للمخزون. لو العميل هيرجّع اللي استلمه، اعمل مرتجع بعدها."
+                : "كل القطع هترجع متاحة، وطلبات التصنيع الجديدة هتتلغي، واللي المصنع شغال فيها هتتحول للمخزون."
+            }
             confirmLabel="الغي العقد"
             confirmVariant="dangerSolid"
             reason="required"
             action={cancelContractAction}
             payload={{ contractId: c.id }}
-            success="العقد اتلغى"
+            success={partlyDelivered ? "الباقي اتلغى والعقد اتقفل" : "العقد اتلغى"}
           />
         </div>
       ) : null}

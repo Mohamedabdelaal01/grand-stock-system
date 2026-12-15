@@ -264,3 +264,14 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     (default 2, 0 = off, in /admin/settings) the model's division managers get one notification;
     it fires again only after the count recovered and dropped again. The first look at a model
     only records it, so models already low on day one don't all fire.
+80. **Every piece stays linked to its contract** (owner, 2026-12-15): the contract page lists every
+    unit ever allocated to it, by serial, with what happened (held/reserved where it is now,
+    "اتسلّمت للعميل", "رجعت مرتجع" with condition and reason, "اتفكّت من العقد"). The unit page
+    shows the contract it is on now, or the last one with the same states
+    (`domain/queries/unit-trail.ts`, delivery marks `DELIVERED_RELEASE_REASON`).
+81. **Cancelling after delivery** (owner, 2026-12-15): a partly delivered contract can be
+    cancelled: the rest is released like a full cancel, requirements shrink to what was
+    delivered and the contract closes as DELIVERED with the reason ("الباقي اتلغى"). Pieces the
+    customer gives back go through a return; when every piece came back with no replacement the
+    contract ends CANCELLED ("اتلغى بعد التسليم", `assertCancelAfterReturns`). Money is outside
+    the system.

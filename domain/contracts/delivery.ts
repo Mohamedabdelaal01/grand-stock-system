@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DELIVERED_RELEASE_REASON } from "./state";
 import type { Db } from "@/lib/db";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
@@ -147,7 +148,7 @@ export async function deliverContract(actor: Actor, raw: z.input<typeof deliverS
         throw new DomainError(`القطعة ${unit.serial} مش متسكّنة على العقد ده`, "WRONG_UNIT");
       }
       await moveUnit(tx, actor, unit, "DELIVER", { refType: "contract", refId: contract.id, note: `تسليم عقد ${contract.contractNumber}` });
-      await tx.allocation.update({ where: { id: alloc.id }, data: { isActive: false, releasedAt: new Date(), releaseReason: "اتسلّمت للعميل" } });
+      await tx.allocation.update({ where: { id: alloc.id }, data: { isActive: false, releasedAt: new Date(), releaseReason: DELIVERED_RELEASE_REASON } });
       await tx.contractRequirement.update({ where: { id: alloc.requirementId }, data: { qtyDelivered: { increment: 1 } } });
     }
     if (plan.approvalId) {
