@@ -139,3 +139,19 @@ export async function warehouseReceives(page: Page, requestCode: string) {
   await expect(page.getByRole("heading", { name: /^القطع اللي اتستلمت/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "اطبع الملصقات" }).first()).toBeVisible();
 }
+
+/** Contract form: find the model by typing, pick the finish, then a full set or one piece, and add it. */
+export async function addContractLine(page: Page, l: { modelId: string; variantId: string; pieceSkuId?: string; qty: number }) {
+  const [m] = await sql<{ code: string }>("SELECT code FROM product_models WHERE id = $1", [l.modelId]);
+  await page.locator("#model-search").fill(m!.code);
+  await page.locator(`[role="option"][data-model-id="${l.modelId}"]`).click();
+  const d = page.getByTestId("draft").last();
+  await d.locator('select[id^="finish-"]').selectOption(l.variantId);
+  if (l.pieceSkuId) {
+    await d.locator("label").filter({ hasText: /^قطع$/ }).click();
+    await d.locator(`input[data-piece-sku="${l.pieceSkuId}"]`).fill(String(l.qty));
+  } else {
+    await d.locator('input[id^="qty-"]').fill(String(l.qty));
+  }
+  await page.getByRole("button", { name: /^ضيف .*للعقد$/ }).click();
+}

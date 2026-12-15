@@ -22,9 +22,11 @@ async function warehouseVariants(sets: number) {
 }
 
 async function pickVariant(page: Page, v: VariantRow) {
-  await page.locator("#cat").selectOption(v.category_id);
-  await page.locator("#model").selectOption(v.model_id);
-  await page.locator("#finish").selectOption(v.variant_id);
+  await page.locator("#model-search").fill((await sql<{ code: string }>("SELECT code FROM product_models WHERE id = $1", [v.model_id]))[0]!.code);
+  await page.locator(`[role="option"][data-model-id="${v.model_id}"]`).click();
+  const draft = page.getByTestId("draft");
+  if (await draft.count()) await draft.last().locator('select[id^="finish-"]').selectOption(v.variant_id);
+  else await page.locator("#finish").selectOption(v.variant_id);
 }
 
 async function startContract(page: Page, cn: string) {
@@ -59,7 +61,7 @@ test("(a) sales registers a contract → warehouse sees the hold live → branch
   const cn = uniq("A");
   await startContract(sales, cn);
   await pickVariant(sales, v!);
-  await sales.locator("#qty").fill("1");
+  await sales.locator('input[id^="qty-"]').fill("1");
   await sales.getByRole("button", { name: "ضيف للعقد" }).click();
   const contractId = await finishContract(sales, "ابعت لمدير الفرع");
 
@@ -103,9 +105,8 @@ test("(b) missing nightstands → manager orders from the factory with a PDF →
   const cn = uniq("B");
   await startContract(bm, cn);
   await pickVariant(bm, p!);
-  await bm.locator("label").filter({ hasText: /^قطع$/ }).click();
-  await bm.locator("#piece").selectOption(p!.piece_sku_id);
-  await bm.locator("#qty").fill(String(qty));
+  await bm.getByTestId("draft").last().locator("label").filter({ hasText: /^قطع$/ }).click();
+  await bm.locator(`input[data-piece-sku="${p!.piece_sku_id}"]`).fill(String(qty));
   await bm.getByRole("button", { name: "ضيف للعقد" }).click();
   const contractId = await finishContract(bm, "سجّل العقد");
   await expect(bm.getByText("جاهز للتسليم")).toHaveCount(0);

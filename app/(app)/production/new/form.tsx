@@ -7,6 +7,7 @@ import type { CatalogTree } from "@/domain/queries/catalog";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { ModelSearch } from "@/components/domain/model-search";
 import { useAction } from "@/hooks/use-action";
 import { createProductionAction } from "@/app/actions/production";
 import { resolveColorsAction } from "@/app/actions/contracts";
@@ -77,7 +78,6 @@ export function ProductionForm({
 
   const contract = contracts.find((c) => c.id === contractId);
   const contractVariants = contract ? Object.keys(contract.variants) : [];
-  const models = useMemo(() => tree.models.filter((m) => m.categoryId === categoryId && tree.variants.some((v) => v.modelId === m.id)), [tree, categoryId]);
   const variants = allVariants.filter((v) => v.modelId === modelId);
   const variant = allVariants.find((v) => v.id === variantId);
   const category = tree.categories.find((c) => c.id === categoryId);
@@ -245,17 +245,14 @@ export function ProductionForm({
         <Card>
           <CardBody>
             <div className="grid gap-x-3 sm:grid-cols-3">
-              <Field label="الفئة" htmlFor="cat">
-                <Select id="cat" value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setModelId(""); setVariantId(""); }}>
-                  <option value="">اختار</option>
-                  {tree.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </Select>
-              </Field>
-              <Field label="الموديل" htmlFor="model">
-                <Select id="model" value={modelId} disabled={!categoryId} onChange={(e) => { setModelId(e.target.value); setVariantId(""); }}>
-                  <option value="">اختار</option>
-                  {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </Select>
+              <Field label="الموديل" htmlFor="model-search" className="sm:col-span-2">
+                <ModelSearch
+                  id="model-search"
+                  tree={tree}
+                  value={modelId}
+                  onPick={(id) => { setCategoryId(tree.models.find((m) => m.id === id)?.categoryId ?? ""); setModelId(id); setVariantId(""); }}
+                  onClear={() => { setModelId(""); setVariantId(""); }}
+                />
               </Field>
               <Field label="التشطيب" htmlFor="finish">
                 <Select id="finish" value={variantId} disabled={!modelId} onChange={(e) => { setVariantId(e.target.value); setColor([]); }}>
