@@ -33,6 +33,12 @@ describe("model pictures", () => {
     const renamed = await importCatalog(admin, await xlsx([HEADER, [code, "انتريه تجربة", "انتريهات", "STD", "استاندر", "كنبة 3", 1, url]]));
     expect(renamed).toMatchObject({ ok: true, summary: { renamed: 1, finishes: 0, variants: 0 } });
     expect((await prisma.finish.findUniqueOrThrow({ where: { code: "STD" } })).nameAr).toBe("استاندر");
+    // A set's count follows the file (a dining room with 2 نيش); the same file again changes nothing.
+    const twice = await importCatalog(admin, await xlsx([HEADER, [code, "انتريه تجربة", "انتريهات", "STD", "استاندر", "كنبة 3", 2, url]]));
+    expect(twice).toMatchObject({ ok: true, summary: { counts: 1, pieces: 0 } });
+    expect((await prisma.pieceSku.findFirstOrThrow({ where: { variant: { model: { code } } } })).qtyPerSet).toBe(2);
+    const again2 = await importCatalog(admin, await xlsx([HEADER, [code, "انتريه تجربة", "انتريهات", "STD", "استاندر", "كنبة 3", 2, url]]));
+    expect(again2).toMatchObject({ ok: true, summary: { counts: 0 } });
 
     const bad = await importCatalog(admin, await xlsx([HEADER, [code, "انتريه تجربة", "انتريهات", "STD", "قياسي", "كنبة 3", 1, "http://x.com/a.jpg"]]));
     expect(bad.ok).toBe(false);

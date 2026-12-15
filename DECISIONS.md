@@ -209,3 +209,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     seeds the same branches, the website catalog (`prisma/data/website-catalog.xlsx`, the file the
     owner imports in production) and the test accounts, with no sample products, stock or
     contracts. `SEED_DEMO=true` keeps the full sample data for screenshots and e2e.
+70. **Dining rooms with two نيش** (owner, 2026-12-15): لوكس، ميرا، بودا، بيور جولد and ماريو have
+    نيش × 2 in the standard set (website workbook + `prisma/data/website-catalog.xlsx`). Re-importing
+    the workbook updates the count of an existing set piece and reports it (`summary.counts`); a
+    single model can also be changed from the catalog page (piece counts per finish).

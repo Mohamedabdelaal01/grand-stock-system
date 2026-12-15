@@ -136,7 +136,7 @@ export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportR
   });
   if (errors.length) return { ok: false, errors: errors.slice(0, 50) };
 
-  const summary = { categories: 0, finishes: 0, models: 0, pieceTypes: 0, variants: 0, pieces: 0, images: 0, renamed: 0 };
+  const summary = { categories: 0, finishes: 0, models: 0, pieceTypes: 0, variants: 0, pieces: 0, images: 0, renamed: 0, counts: 0 };
   await withTx(
     async (tx) => {
       const catId = new Map<string, string>();
@@ -196,7 +196,13 @@ export async function importCatalog(actor: Actor, file: Buffer): Promise<ImportR
           const pieceTypeId = ptId.get(it.piece)!;
           want.add(pieceTypeId);
           const ex = existing.find((e) => e.pieceTypeId === pieceTypeId);
-          if (ex) await tx.pieceSku.update({ where: { id: ex.id }, data: { qtyPerSet: it.qty, isActive: true } });
+          if (ex) {
+            // A set's count follows the file (e.g. a dining room with 2 نيش); counted so the admin sees it.
+            if (ex.qtyPerSet !== it.qty || !ex.isActive) {
+              await tx.pieceSku.update({ where: { id: ex.id }, data: { qtyPerSet: it.qty, isActive: true } });
+              summary.counts++;
+            }
+          }
           else {
             n++;
             await tx.pieceSku.create({ data: { variantId: v.id, pieceTypeId, qtyPerSet: it.qty, sku: `${v.sku}-P${String(n).padStart(2, "0")}` } });
