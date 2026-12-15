@@ -63,8 +63,12 @@ export const factoryDivisions = [
  * Owner, 2026-12-14: every category (انتريهات وركنات and نوم / سفرة / شبابي).
  */
 export const customColorDivisions = ["UPH", "WOOD"] as const;
-/** Divisions whose full sets the salesperson may reshape (e.g. a انتريه with one فوتيه). */
+/**
+ * Divisions, and extra categories, whose full sets the salesperson may reshape per contract (a
+ * انتريه with one فوتيه; a bedroom without its بوف, owner 2026-12-15).
+ */
 export const adjustableSetDivisions = ["UPH"] as const;
+export const adjustableSetCategories = ["غرف نوم"] as const;
 /** The standard finish every website model is imported with. */
 export const standardFinish = { code: "STD", name: "استاندر" } as const;
 
