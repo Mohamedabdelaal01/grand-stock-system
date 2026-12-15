@@ -24,6 +24,7 @@ export function ToneBadge({ tone, children, className }: { tone: Tone; children:
 export function unitBadge(status: UnitStatus, commitment: Commitment): { tone: Tone; label: string } {
   if (status === "DELIVERED") return { tone: "done", label: "اتسلّم" };
   if (status === "LOST") return { tone: "damaged", label: "مفقود" };
+  if (status === "VOID") return { tone: "cancelled", label: "اتلغت" };
   if (status === "DAMAGED") return { tone: "damaged", label: "تالف" };
   if (status === "IN_TRANSIT") return { tone: "transit", label: "في الطريق" };
   if (commitment === "HELD") return { tone: "held", label: "ممسوك مؤقتاً" };

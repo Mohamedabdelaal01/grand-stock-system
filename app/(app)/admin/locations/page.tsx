@@ -5,6 +5,7 @@ import { PageHeader, Section, Code } from "@/components/domain/page";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { formatNumber } from "@/lib/format";
 import { LocationDialog } from "./dialog";
+import { GONE_STATUSES } from "@/domain/stock/state";
 
 export const metadata = { title: "الفروع والمخازن" };
 
@@ -16,7 +17,7 @@ export default async function LocationsPage() {
   const edit = can(actor, "admin.locations");
   const [locations, counts, users] = await Promise.all([
     prisma.location.findMany({ where: { type: { not: "TRANSIT" } }, orderBy: [{ sort: "asc" }, { nameAr: "asc" }] }),
-    prisma.stockUnit.groupBy({ by: ["locationId"], where: { status: { notIn: ["DELIVERED", "LOST"] } }, _count: { _all: true } }),
+    prisma.stockUnit.groupBy({ by: ["locationId"], where: { status: { notIn: [...GONE_STATUSES] } }, _count: { _all: true } }),
     prisma.user.groupBy({ by: ["locationId"], where: { isActive: true }, _count: { _all: true } }),
   ]);
   return (

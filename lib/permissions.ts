@@ -45,6 +45,7 @@ export const ACTIONS = [
   "units.opening",
   "units.condition",
   "units.photos",
+  "units.void",
   "admin.users",
   "admin.locations",
   "admin.settings",
@@ -98,6 +99,8 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "units.condition": R("WAREHOUSE_MANAGER"),
   /** Photos of a physical piece (display pieces in another colour). A branch manager: own branch only. */
   "units.photos": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "ADMIN"),
+  /** Cancel a unit registered by mistake. A branch manager: his own showroom's opening balance only. */
+  "units.void": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "ADMIN"),
   "admin.users": R("ADMIN"),
   "admin.locations": R("ADMIN"),
   "admin.settings": R("ADMIN"),

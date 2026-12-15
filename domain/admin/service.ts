@@ -7,6 +7,7 @@ import { SETTING_KEYS } from "@/domain/core/settings";
 import { normalizeDigits, phoneSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan } from "@/lib/permissions";
 import { hashPassword, passwordProblem } from "@/lib/auth/password";
+import { GONE_STATUSES } from "@/domain/stock/state";
 
 const ROLES = ["SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "COUNTER", "FACTORY_MANAGER", "CEO", "ADMIN"] as const;
 const NEEDS_BRANCH = new Set(["SALES", "BRANCH_MANAGER"]);
@@ -116,7 +117,7 @@ export async function saveLocation(actor: Actor, raw: z.input<typeof locationSch
         if (used) throw new DomainError("مينفعش تغيّر نوع مكان فيه قطع");
       }
       if (!input.isActive) {
-        const live = await tx.stockUnit.count({ where: { locationId: before.id, status: { notIn: ["DELIVERED", "LOST"] } } });
+        const live = await tx.stockUnit.count({ where: { locationId: before.id, status: { notIn: [...GONE_STATUSES] } } });
         if (live) throw new DomainError(`فيه ${live} قطعة في المكان ده — حوّلها الأول`);
       }
       const l = await tx.location.update({ where: { id: input.id }, data: { nameAr: input.nameAr, code: input.code, type: input.type, isActive: input.isActive, sort: input.sort } });

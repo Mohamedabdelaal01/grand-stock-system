@@ -31,7 +31,7 @@ export async function ceoDashboard(actor: Actor) {
   const since90 = new Date(now - 90 * DAY);
   const [locations, unitGroups, contractGroups, pendingHolds, openProd, readyDurations, aging, counts, aged, users, models] = await Promise.all([
     prisma.location.findMany({ where: { isActive: true }, orderBy: [{ type: "asc" }, { sort: "asc" }] }),
-    prisma.stockUnit.groupBy({ by: ["locationId", "status"], where: { status: { notIn: ["DELIVERED"] } }, _count: { _all: true } }),
+    prisma.stockUnit.groupBy({ by: ["locationId", "status"], where: { status: { notIn: ["DELIVERED", "VOID"] } }, _count: { _all: true } }),
     prisma.contract.groupBy({ by: ["branchId", "salesUserId"], where: { status: "OPEN" }, _count: { _all: true } }),
     prisma.reservation.groupBy({ by: ["branchId"], where: { status: "PENDING" }, _count: { _all: true } }),
     prisma.productionRequest.findMany({

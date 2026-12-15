@@ -66,7 +66,8 @@ export async function stockCards(opts: { q?: string; categoryId?: string } = {})
   const skuIds = variants.flatMap((v) => v.pieces.map((p) => p.id));
   const avail = skuIds.length
     ? await prisma.$queryRaw<{ piece_sku_id: string; location_id: string; free: number; held: number; reserved: number; in_transit: number; on_display_free: number; damaged: number }[]>`
-        SELECT * FROM v_piece_availability WHERE piece_sku_id = ANY(${skuIds}::uuid[])`
+        SELECT * FROM v_piece_availability WHERE piece_sku_id = ANY(${skuIds}::uuid[])
+          AND free + held + reserved + in_transit + on_display_free + damaged > 0`
     : [];
   const photoRows = skuIds.length
     ? await prisma.$queryRaw<{ unit_id: string; serial: string; piece_sku_id: string; location_id: string; status: string; attachment_id: string }[]>`

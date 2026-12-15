@@ -8,7 +8,7 @@ import { countMachine } from "@/domain/counts/state";
 import { contractMachine } from "@/domain/contracts/state";
 import { DomainError } from "@/domain/core/errors";
 
-const STATUSES: UnitStatus[] = ["IN_STOCK", "ON_DISPLAY", "IN_TRANSIT", "DAMAGED", "DELIVERED", "LOST"];
+const STATUSES: UnitStatus[] = ["IN_STOCK", "ON_DISPLAY", "IN_TRANSIT", "DAMAGED", "DELIVERED", "LOST", "VOID"];
 const COMMITS: Commitment[] = ["FREE", "HELD", "RESERVED"];
 
 describe("unit state machine (R13)", () => {

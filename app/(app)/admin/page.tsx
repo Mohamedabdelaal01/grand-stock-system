@@ -8,6 +8,7 @@ import { BackupCard } from "@/components/domain/backup-card";
 import { NavIcon } from "@/components/domain/icon";
 import type { IconName } from "@/lib/nav";
 import { formatNumber } from "@/lib/format";
+import { GONE_STATUSES } from "@/domain/stock/state";
 
 export const metadata = { title: "الإدارة" };
 
@@ -30,7 +31,7 @@ export default async function AdminPage() {
     getBackupStatus(),
     prisma.user.count({ where: { isActive: true } }),
     prisma.location.count({ where: { isActive: true, type: { not: "TRANSIT" } } }),
-    prisma.stockUnit.count({ where: { status: { notIn: ["DELIVERED", "LOST"] } } }),
+    prisma.stockUnit.count({ where: { status: { notIn: [...GONE_STATUSES] } } }),
   ]);
   return (
     <>

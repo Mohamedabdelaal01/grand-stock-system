@@ -81,7 +81,7 @@ export async function releaseAllocation(
     data: { isActive: false, releasedAt: new Date(), releaseReason: reason },
   });
   const unit = await lockUnit(tx, allocation.unitId);
-  if (unit.commitment === "FREE" || unit.status === "DELIVERED" || unit.status === "LOST") return null;
+  if (unit.commitment === "FREE" || unit.status === "DELIVERED" || unit.status === "LOST" || unit.status === "VOID") return null;
   await moveUnit(tx, actor, unit, "RELEASE", { refType: "reservation", refId: allocation.reservationId, note: reason });
   return { unitId: unit.id, pieceSkuId: unit.pieceSkuId };
 }
