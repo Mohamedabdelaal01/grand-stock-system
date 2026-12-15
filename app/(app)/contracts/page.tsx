@@ -12,6 +12,7 @@ import { EmptyState, PageHeader, Code } from "@/components/domain/page";
 import { ContractProgress } from "@/components/domain/contract-progress";
 import { ContractBadge } from "@/components/domain/status-badge";
 import { Button } from "@/components/ui/button";
+import { LiveSearchForm } from "@/components/domain/live-search-form";
 import { Input, Select } from "@/components/ui/input";
 import { formatDate } from "@/lib/format";
 
@@ -38,7 +39,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
         subtitle={filtered ? <Link href="/contracts" className="underline underline-offset-4">{sp.aging === "1" ? "حجوزات قديمة ما اتسلّمتش — " : late ? "المتأخرة عن ميعاد العميل — " : "فيه فلتر — "}اعرض الكل</Link> : undefined}
         action={can(actor, "contract.create") ? <Button asChild variant="primary"><Link href="/contracts/new">عقد جديد</Link></Button> : undefined}
       />
-      <form className="mb-4 flex flex-wrap gap-2" role="search">
+      <LiveSearchForm className="mb-4 flex flex-wrap gap-2">
         <Input name="q" defaultValue={sp.q ?? ""} placeholder="رقم العقد أو اسم العميل" className="min-w-0 flex-1 basis-56" aria-label="بحث" />
         <Select name="status" defaultValue={status} className="w-auto basis-36" aria-label="الحالة">
           <option value="OPEN">المفتوحة</option>
@@ -51,7 +52,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
           متأخر
         </label>
         <Button type="submit">بحث</Button>
-      </form>
+      </LiveSearchForm>
       {contracts.length === 0 ? (
         <EmptyState
           title="مفيش عقود هنا"
