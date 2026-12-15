@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { deliverWhole, factoryMakesReady, go, login, PDF, sql, uniq, inDays, warehouseReceives } from "./helpers";
+import { addContractLine, deliverWhole, factoryMakesReady, go, login, PDF, sql, uniq, inDays, warehouseReceives } from "./helpers";
 
 /**
  * Follow-up 03 E2E (mobile): a contract with a living room and a bedroom, both short → two
@@ -28,11 +28,7 @@ async function shortVariant(division: "UPH" | "WOOD") {
 }
 
 async function addSet(page: Page, v: V) {
-  await page.locator("#cat").selectOption(v.category_id);
-  await page.locator("#model").selectOption(v.model_id);
-  await page.locator("#finish").selectOption(v.variant_id);
-  await page.locator("#qty").fill("1");
-  await page.getByRole("button", { name: "ضيف للعقد" }).click();
+  await addContractLine(page, { modelId: v.model_id, variantId: v.variant_id, qty: 1 });
 }
 
 async function orderFromFactory(bm: Page, contractId: string, v: V, division: string) {

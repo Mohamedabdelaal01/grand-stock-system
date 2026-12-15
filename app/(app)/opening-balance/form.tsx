@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
+import { ModelSearch } from "@/components/domain/model-search";
 import { useAction } from "@/hooks/use-action";
 import { openingBalanceAction } from "@/app/actions/ops";
 import { resolveColorsAction } from "@/app/actions/contracts";
@@ -38,7 +39,6 @@ export function OpeningBalanceForm({ tree, locations, canPrint, showroom = false
   // Colour variants made here ("لون مختلف"), merged into the catalog until the page reloads.
   const [extra, setExtra] = useState<CatalogTree["variants"]>([]);
   const allVariants = useMemo(() => [...tree.variants, ...extra.filter((e) => !tree.variants.some((v) => v.id === e.id))], [tree, extra]);
-  const models = useMemo(() => tree.models.filter((m) => tree.variants.some((v) => v.modelId === m.id)), [tree]);
   const colorA = useAction(resolveColorsAction);
   const a = useAction(openingBalanceAction, {
     success: (r) => `اتضاف ${r.count} قطعة`,
@@ -96,13 +96,16 @@ export function OpeningBalanceForm({ tree, locations, canPrint, showroom = false
         return (
           <fieldset key={r.key} className="rounded-[10px] border border-sand bg-surface p-4">
             <legend className="px-1 font-bold">سطر {i + 1}</legend>
-            <div className="grid gap-x-3 sm:grid-cols-3">
-              <Field label="الموديل" htmlFor={`m${r.key}`}>
-                <Select id={`m${r.key}`} value={r.modelId} onChange={(e) => set(r.key, { modelId: e.target.value, variantId: "", qty: {}, color: [] })}>
-                  <option value="">اختار</option>
-                  {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </Select>
-              </Field>
+            <Field label="الموديل" htmlFor={`m${r.key}`}>
+              <ModelSearch
+                id={`m${r.key}`}
+                tree={tree}
+                value={r.modelId}
+                onPick={(id) => set(r.key, { modelId: id, variantId: "", qty: {}, color: [] })}
+                onClear={() => set(r.key, { modelId: "", variantId: "", qty: {}, color: [] })}
+              />
+            </Field>
+            <div className="grid gap-x-3 sm:grid-cols-2">
               <Field label="اللون" htmlFor={`v${r.key}`}>
                 <Select id={`v${r.key}`} value={r.variantId} disabled={!r.modelId} onChange={(e) => set(r.key, { variantId: e.target.value, qty: {}, color: [] })}>
                   <option value="">اختار</option>
