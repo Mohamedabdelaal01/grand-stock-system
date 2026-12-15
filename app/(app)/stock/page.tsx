@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
+import { cn } from "@/lib/utils";
 import { assertCan } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { stockCards } from "@/domain/queries/stock";
@@ -9,14 +11,25 @@ import { StockCardView } from "./stock-card";
 
 export const metadata = { title: "المخزون" };
 
-export default async function StockPage({ searchParams }: { searchParams: Promise<{ q?: string; cat?: string }> }) {
+export default async function StockPage({ searchParams }: { searchParams: Promise<{ q?: string; cat?: string; avail?: string }> }) {
   const actor = await requireActor();
   assertCan(actor, "stock.view");
   const sp = await searchParams;
-  const [{ cards, locations }, categories] = await Promise.all([
+  const onlyFree = sp.avail === "free";
+  const [{ cards: all, locations }, categories] = await Promise.all([
     stockCards({ q: sp.q, categoryId: sp.cat || undefined }),
     prisma.category.findMany({ where: { isActive: true }, orderBy: { sort: "asc" } }),
   ]);
+  // "المتاح بس": models with at least one free piece (in stock or on display), so sales see less.
+  const cards = onlyFree ? all.filter((c) => c.totalFree > 0) : all;
+  const link = (avail?: string) => {
+    const u = new URLSearchParams();
+    if (sp.q) u.set("q", sp.q);
+    if (sp.cat) u.set("cat", sp.cat);
+    if (avail) u.set("avail", avail);
+    const qs = u.toString();
+    return qs ? `/stock?${qs}` : "/stock";
+  };
   return (
     <>
       <PageHeader title="المخزون" subtitle="الأطقم الكاملة المتاحة في كل مكان — دوس على الكارت عشان تشوف القطع" />
@@ -30,10 +43,24 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
             </option>
           ))}
         </Select>
+        {onlyFree ? <input type="hidden" name="avail" value="free" /> : null}
         <Button type="submit">بحث</Button>
       </form>
+      <nav className="mb-4 flex flex-wrap items-center gap-2 text-[15px]" aria-label="اللي يظهر" data-testid="stock-avail">
+        <Link href={link()} aria-current={!onlyFree ? "page" : undefined} className={cn("rounded-full border px-4 py-1.5", !onlyFree ? "border-ink bg-band font-medium" : "border-sand")}>
+          الكل
+        </Link>
+        <Link href={link("free")} aria-current={onlyFree ? "page" : undefined} className={cn("rounded-full border px-4 py-1.5", onlyFree ? "border-ink bg-band font-medium" : "border-sand")}>
+          المتاح بس
+        </Link>
+        <span className="text-ink-3">{cards.length} موديل</span>
+      </nav>
       {cards.length === 0 ? (
-        <EmptyState title="مفيش موديلات بالبحث ده" hint="جرّب كلمة تانية، أو اطلب من مدير المخزن يضيف الموديل في الكتالوج." />
+        onlyFree ? (
+          <EmptyState title="مفيش حاجة متاحة بالبحث ده" hint="دوس على الكل عشان تشوف كل الموديلات حتى اللي مش متاحة دلوقتي." />
+        ) : (
+          <EmptyState title="مفيش موديلات بالبحث ده" hint="جرّب كلمة تانية، أو اطلب من مدير المخزن يضيف الموديل في الكتالوج." />
+        )
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {cards.map((c) => (
