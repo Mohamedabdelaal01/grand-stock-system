@@ -232,3 +232,6 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     stock anywhere (ENTRY_VOID, holds released first, IN_TRANSIT left alone and counted), then
     creates the full sets. The file's marker is an idempotency key: the load runs once per database,
     so the variable can stay set without repeating it.
+74. **Stock page filter "الكل / المتاح بس"** (owner, 2026-12-15): two pills under the search on
+    /stock. "المتاح بس" keeps models with at least one free piece (in stock or on display free);
+    the choice stays in the URL with the search and category. Default stays "الكل".
