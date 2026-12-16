@@ -1,11 +1,13 @@
 import { prisma } from "@/lib/db";
 import { getSettings } from "@/domain/core/settings";
 import { pendingReturns } from "./returns";
+import { pendingSignups } from "@/domain/admin/signup";
+import { pendingFarContracts } from "@/domain/contracts/far";
 
 /** BRANCH_MANAGER inbox ("المطلوب مني"), ordered by urgency. */
 export async function inboxItems(userId: string, branchId: string) {
   const settings = await getSettings(prisma);
-  const [holds, shortRows, offers, transfers, aging, returns] = await Promise.all([
+  const [holds, shortRows, offers, transfers, aging, returns, signups, far] = await Promise.all([
     prisma.reservation.findMany({
       where: { branchId, status: "PENDING" },
       orderBy: { holdExpiresAt: "asc" },
@@ -27,6 +29,7 @@ export async function inboxItems(userId: string, branchId: string) {
       JOIN product_models m ON m.id = va.model_id
       JOIN finishes f ON f.id = va.finish_id
       WHERE c.branch_id = ${branchId}::uuid AND c.status = 'OPEN' AND v.qty_short > 0
+        AND NOT (c.reserve_from IS NOT NULL AND c.far_approved_at IS NULL AND c.far_rejected_at IS NULL AND c.far_reserved_at IS NULL)
       GROUP BY c.id, c.contract_number, c.customer_name, ps.variant_id, m.name_ar, f.name_ar
       ORDER BY min(c.created_at)`,
     prisma.scheduledOffer.findMany({ where: { managerId: userId, status: "OPEN" }, orderBy: { createdAt: "asc" } }),
@@ -47,6 +50,8 @@ export async function inboxItems(userId: string, branchId: string) {
       orderBy: { createdAt: "asc" },
     }),
     pendingReturns(branchId),
+    pendingSignups({ role: "BRANCH_MANAGER", locationId: branchId }),
+    pendingFarContracts(branchId),
   ]);
   const salesIds = [...new Set(holds.map((h) => h.requestedBy))];
   const sales = await prisma.user.findMany({ where: { id: { in: salesIds } } });
@@ -71,11 +76,13 @@ export async function inboxItems(userId: string, branchId: string) {
     transfers,
     aging,
     returns,
+    signups,
+    far,
     agingDays: settings.reservationAgingDays,
   };
 }
 
 export async function inboxCount(userId: string, branchId: string): Promise<number> {
   const i = await inboxItems(userId, branchId);
-  return i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length;
+  return i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length + i.signups.length + i.far.length;
 }

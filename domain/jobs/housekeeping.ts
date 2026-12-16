@@ -8,6 +8,7 @@ import { countdown } from "@/lib/format";
 import { dailyDomainCheck } from "@/domain/site/status";
 import { coordinationSweep } from "@/domain/factory/coordination";
 import { lowStockSweep } from "@/domain/stock/low-stock";
+import { farReserveSweep } from "@/domain/contracts/far";
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -102,6 +103,10 @@ export async function housekeeping(now = new Date()) {
   // Owner 2026-12-15: main warehouse under N full sets → the model's factory division.
   const low = await lowStockSweep(now);
   out.lowStockAlerts = low.alerted;
+  // Owner 2026-12-16: far contracts reserve themselves N days before delivery.
+  const far = await farReserveSweep(now);
+  out.farReserved = far.reserved;
+  out.farShort = far.short;
   // Phase A: once a day, confirm the production domain still reaches this system.
   try {
     out.domainCheck = (await dailyDomainCheck(now)) ? 1 : 0;

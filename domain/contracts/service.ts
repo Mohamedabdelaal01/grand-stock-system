@@ -16,11 +16,12 @@ import { freeCounts, pickFreeUnits, releaseAllocation, type ReleasedUnit } from 
 import { afterRelease } from "@/domain/production/offers";
 import { onContractCancelled } from "@/domain/production/service";
 import { contractRequestSchema, daySchema, type ContractRequestInput } from "./schema";
-import { cairoToday, dayDate, dayLabel, isoOf } from "./dates";
+import { addDays, cairoToday, dayDate, dayLabel, isoOf } from "./dates";
 import { reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { z } from "zod";
 import { expandLine } from "./requirements";
 import { DELIVERED_RELEASE_REASON, contractMachine } from "./state";
+import { farReserveFrom, isDeferred, sendFarToFactory } from "./far";
 
 export interface PreviewPiece {
   key: string;
@@ -52,10 +53,12 @@ async function loadVariants(db: Db, variantIds: string[]) {
  * R2 review step: for each piece, how many exist now ("موجود — هيتمسك") and how many are
  * short ("ناقص — مدير الفرع هيطلب تصنيعه"). Read-only; the real hold happens on submit.
  */
-export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRequestInput, "lines">) {
+export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRequestInput, "lines"> & { promisedDeliveryDate?: string | null }) {
   assertCan(actor, "contract.create");
   const lines = contractRequestSchema.shape.lines.parse(raw.lines);
   const settings = await getSettings(db);
+  const promised = raw.promisedDeliveryDate ? daySchema.safeParse(raw.promisedDeliveryDate) : null;
+  const reserveFrom = farReserveFrom(promised?.success ? promised.data : null, settings);
   const variants = await loadVariants(
     db,
     lines.map((l) => l.variantId),
@@ -97,11 +100,11 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     const already = used.get(usedKey) ?? 0;
     const avail = Math.max(0, pool - already);
     p.available = avail;
-    p.willHold = Math.min(avail, p.qty);
+    p.willHold = reserveFrom ? 0 : Math.min(avail, p.qty);
     p.short = p.qty - p.willHold;
     used.set(usedKey, already + p.willHold);
   }
-  return { pieces, holdHours: settings.approvalHoldHours };
+  return { pieces, holdHours: settings.approvalHoldHours, far: reserveFrom ? { reserveFrom, days: settings.farContractDays } : null };
 }
 
 /** A piece whose held quantity at submit differs from what the review step showed (A3). */
@@ -150,6 +153,8 @@ export interface ContractRequestResult {
   addedToExisting: boolean;
   pieces: ContractPieceResult[];
   changes: ContractChange[];
+  /** Far contract (owner 2026-12-16): nothing held; reserves itself on this day (YYYY-MM-DD). */
+  far: { reserveFrom: string; sentToFactory: boolean } | null;
 }
 
 /**
@@ -186,6 +191,10 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
     }
     let contractId: string;
     let addedToExisting = false;
+    // Far contract: hold nothing now (owner 2026-12-16).
+    const reserveFrom = existing
+      ? isDeferred(existing) ? isoOf(existing.reserveFrom!) : null
+      : farReserveFrom(input.promisedDeliveryDate ?? null, settings);
     if (existing) {
       const ownOpen =
         existing.status === "OPEN" && existing.salesUserId === actor.id && existing.branchId === branchId;
@@ -209,6 +218,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
           customerPhone: input.customerPhone,
           notes: input.notes ?? null,
           promisedDeliveryDate: input.promisedDeliveryDate ? dayDate(input.promisedDeliveryDate) : null,
+          reserveFrom: reserveFrom ? dayDate(reserveFrom) : null,
           clientRequestId: input.requestId,
         },
       });
@@ -275,7 +285,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         const req = await tx.contractRequirement.create({
           data: { contractId, contractLineId: cl.id, pieceSkuId: e.pieceSkuId, qtyRequired: e.qty },
         });
-        const units = await pickFreeUnits(tx, {
+        const units = reserveFrom ? [] : await pickFreeUnits(tx, {
           pieceSkuId: e.pieceSkuId,
           n: e.qty,
           branchId,
@@ -308,7 +318,23 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
 
     const contractNo = input.contractNumber;
     const link = `/contracts/${contractId}`;
-    if (!isManager) {
+    let sentToFactory = false;
+    if (reserveFrom) {
+      // Far: the manager's own contract goes to the factory at once; a sales contract (or new
+      // lines on one) waits for his approval in "المطلوب مني".
+      if (isManager) {
+        await sendFarToFactory(tx, actor, contractId);
+        sentToFactory = true;
+      } else {
+        await tx.contract.update({ where: { id: contractId }, data: { farApprovedAt: null, farDecidedBy: null } });
+        await notifyUsers(tx, await branchManagers(tx, branchId), {
+          type: "contract.far_pending",
+          titleAr: `عقد ${contractNo} تسليمه بعيد ومستني موافقتك`,
+          bodyAr: `${actor.nameAr} سجّل ${short} قطعة — مش هتتمسك من المخزن. وافق عشان تتبعت للمصنع، وهتتحجز أوتوماتيك يوم ${dayLabel(reserveFrom)}`,
+          link: "/inbox",
+        });
+      }
+    } else if (!isManager) {
       const managers = await branchManagers(tx, branchId);
       await notifyUsers(tx, managers, {
         type: held ? "hold.pending" : "contract.short",
@@ -344,7 +370,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         wa: { params: [contractNo, branch.nameAr, held], path: link },
       });
     }
-    if (isManager && short) {
+    if (isManager && short && !reserveFrom) {
       await notifyUsers(tx, [actor.id], {
         type: "contract.short",
         titleAr: `عقد ${contractNo} ناقصه ${short} قطعة`,
@@ -367,6 +393,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       addedToExisting,
       pieces,
       changes,
+      far: reserveFrom ? { reserveFrom, sentToFactory } : null,
     };
   });
 }
@@ -682,7 +709,13 @@ export async function updatePromisedDate(actor: Actor, raw: z.input<typeof promi
     if (input.date < cairoToday()) throw new DomainError("الميعاد الجديد لازم يكون النهارده أو بعد كده", "PROMISED_DATE_PAST");
     const before = c.promisedDeliveryDate ? isoOf(c.promisedDeliveryDate) : null;
     if (before === input.date) throw new DomainError("ده نفس الميعاد الحالي");
-    await tx.contract.update({ where: { id: c.id }, data: { promisedDeliveryDate: dayDate(input.date) } });
+    // A far contract not yet reserved moves its reserve day with the customer's date.
+    const settingsNow = await getSettings(tx);
+    const reserveFrom = c.reserveFrom && !c.farReservedAt ? addDays(input.date, -settingsNow.farReserveDays) : null;
+    await tx.contract.update({
+      where: { id: c.id },
+      data: { promisedDeliveryDate: dayDate(input.date), ...(reserveFrom ? { reserveFrom: dayDate(reserveFrom) } : {}) },
+    });
     await audit(tx, actor, "contract.promised_date", "contract", c.id, { promisedDeliveryDate: before }, { promisedDeliveryDate: input.date, reason: input.reason });
     const open = await tx.productionRequest.findMany({
       where: { contractId: c.id, status: { in: ["NEW", "IN_PROGRESS", "READY"] } },

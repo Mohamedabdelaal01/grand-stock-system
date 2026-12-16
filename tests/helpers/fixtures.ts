@@ -113,15 +113,15 @@ export function inDays(n: number) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(d);
 }
 
-/** Run `fn` with an app_settings override, then put the config default back (rows can't be deleted). */
+/** Run `fn` with an app_settings override, then put the previous value back (rows can't be deleted). */
 export async function withSetting<T>(key: string, value: unknown, fn: () => Promise<T>): Promise<T> {
   const { settings } = await import("@/config/company");
+  const prev = (await prisma.appSetting.findUnique({ where: { key } }))?.value ?? (settings as Record<string, unknown>)[key];
   await prisma.appSetting.upsert({ where: { key }, create: { key, value: value as never }, update: { value: value as never } });
   try {
     return await fn();
   } finally {
-    const def = (settings as Record<string, unknown>)[key];
-    await prisma.appSetting.upsert({ where: { key }, create: { key, value: def as never }, update: { value: def as never } });
+    await prisma.appSetting.upsert({ where: { key }, create: { key, value: prev as never }, update: { value: prev as never } });
   }
 }
 

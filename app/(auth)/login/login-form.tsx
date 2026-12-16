@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
@@ -25,6 +26,12 @@ export function LoginForm({ next }: { next?: string }) {
         {pending ? "لحظة..." : "دخول"}
       </Button>
       <p className="mt-4 text-[15px] text-ink-2">نسيت الباسورد؟ كلّم مدير السيستم يعملك باسورد جديد.</p>
+      <p className="mt-2 text-[15px] text-ink-2">
+        سيلز جديد؟{" "}
+        <Link href="/signup" className="font-medium text-ink underline underline-offset-4">
+          سجّل حساب
+        </Link>
+      </p>
     </form>
   );
 }

@@ -21,10 +21,12 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
     coordinationGapDays: String(initial.coordinationGapDays),
     partialDeliveryException: initial.partialDeliveryException as boolean,
     lowStockSets: String(initial.lowStockSets),
+    farContractDays: String(initial.farContractDays),
+    farReserveDays: String(initial.farReserveDays),
   });
   const a = useAction(saveSettingsAction, { success: "الإعدادات اتحفظت" });
   const set = <K extends keyof typeof s>(k: K, v: (typeof s)[K]) => setS((x) => ({ ...x, [k]: v }));
-  const num = (k: "approvalHoldHours" | "reservationAgingDays" | "countApprovalThreshold" | "pdfMaxMb" | "productionBufferDays" | "coordinationGapDays" | "lowStockSets", label: string, hint: string) => (
+  const num = (k: "approvalHoldHours" | "reservationAgingDays" | "countApprovalThreshold" | "pdfMaxMb" | "productionBufferDays" | "coordinationGapDays" | "lowStockSets" | "farContractDays" | "farReserveDays", label: string, hint: string) => (
     <Field label={label} htmlFor={k} hint={hint} error={a.fieldErrors[k]}>
       <Input id={k} value={s[k]} disabled={readOnly} onChange={(e) => set(k, e.target.value)} dir="ltr" inputMode="numeric" className="w-28 text-center num" />
     </Field>
@@ -34,7 +36,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       className="max-w-xl rounded-[10px] border border-sand bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets) });
+        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays) });
       }}
     >
       {num("approvalHoldHours", "مهلة مسك القطع لحد موافقة مدير الفرع (بالساعات)", "لو المدير ما وافقش في المهلة دي القطع بترجع متاحة")}
@@ -59,6 +61,8 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       {num("productionBufferDays", "\"مطلوب قبل\" في طلب التصنيع = ميعاد العميل ناقص (يوم)", "مدة للمخزن بين ما القطع تيجي من المصنع وتسليم العميل")}
       {num("coordinationGapDays", "فرق المواعيد بين قسمين المصنع (يوم)", "لو الفرق بين الميعادين المتوقعين أكتر من كده بيظهر تنبيه للقسمين")}
       {num("lowStockSets", "تنبيه المصنع لما الأطقم الفاضية في المخزن الرئيسي تقل عن", "مدير القسم المختص بيوصله إشعار لما موديل ينزل تحت الرقم ده (0 = مفيش تنبيه)")}
+      {num("farContractDays", "العقد اللي ميعاد تسليمه بعد أكتر من (يوم) يروح للمصنع من غير ما يمسك من المخزن", "مدة التصنيع تقريباً. بعد موافقة مدير الفرع بيتعمل طلب تصنيع أوتوماتيك (0 = مقفول)")}
+      {num("farReserveDays", "العقد ده يتحجزله أوتوماتيك قبل التسليم بـ (يوم)", "يتحجز اللي المصنع خلّصه، ولو المصنع اتأخر في قطعة تتاخد من المخزن لو موجودة")}
       <label className="mb-4 flex min-h-12 items-center gap-2">
         <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.partialDeliveryException} onChange={(e) => set("partialDeliveryException", e.target.checked)} />
         مدير الفرع يقدر يوافق على تسليم جزئي مرة واحدة بسبب مكتوب (استثناء)

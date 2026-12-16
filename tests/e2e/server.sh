@@ -21,6 +21,8 @@ rm -rf "$STORAGE_LOCAL_DIR"
 psql "$BASE/postgres" -tAc "SELECT 1 FROM pg_database WHERE datname='$DB'" | grep -q 1 || psql "$BASE/postgres" -c "CREATE DATABASE \"$DB\"" >/dev/null
 psql "$DATABASE_URL" -q -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;" >/dev/null
 npx prisma migrate deploy >/dev/null
+# Far contracts off (the specs register contracts weeks out and expect holds); far.spec turns it on from the admin page.
+psql "$DATABASE_URL" -q -c "INSERT INTO app_settings (key, value) VALUES ('farContractDays', '0'::jsonb)" >/dev/null
 npx tsx prisma/seed.ts
 
 if [ ! -f .next/standalone/server.js ]; then echo "run pnpm build first" >&2; exit 1; fi

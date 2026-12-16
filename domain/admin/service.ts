@@ -80,7 +80,12 @@ export async function saveUser(actor: Actor, raw: z.input<typeof userSchema>) {
       }
       const u = await tx.user.update({
         where: { id: input.id },
-        data: { ...data, ...(input.password ? { passwordHash: await hashPassword(input.password), mustChangePassword: true } : {}) },
+        data: {
+          ...data,
+          ...(input.password ? { passwordHash: await hashPassword(input.password), mustChangePassword: true } : {}),
+          // Activating a self-registered account here counts as approving it.
+          ...(before.signupStatus === "PENDING" && input.isActive ? { signupStatus: "APPROVED" as const, signupDecidedBy: actor.id, signupDecidedAt: new Date() } : {}),
+        },
       });
       if (!input.isActive) await tx.session.deleteMany({ where: { userId: u.id } });
       await audit(tx, actor, "user.update", "user", u.id, stripHash(before), stripHash(u));
@@ -143,6 +148,8 @@ export const settingsSchema = z.object({
   coordinationGapDays: z.coerce.number().int().min(0).max(60),
   partialDeliveryException: z.boolean(),
   lowStockSets: z.coerce.number().int().min(0).max(100),
+  farContractDays: z.coerce.number().int().min(0).max(120),
+  farReserveDays: z.coerce.number().int().min(0).max(30),
 });
 
 export async function saveSettings(actor: Actor, raw: z.input<typeof settingsSchema>) {

@@ -8,8 +8,35 @@ import { prisma } from "@/lib/db";
 import { safeNext } from "@/lib/auth/next";
 import { cookies } from "next/headers";
 import { SWITCH_COOKIE } from "@/lib/auth/switch";
+import { registerSales } from "@/domain/admin/signup";
+import { DomainError } from "@/domain/core/errors";
+import { ZodError } from "zod";
 
 export type FormState = { error?: string } | null;
+export type SignupState = { error?: string; fieldErrors?: Record<string, string>; done?: { branchName: string } } | null;
+
+/** Public sign-up for sales (owner 2026-12-16): the account waits for the branch manager. */
+export async function signupAction(_prev: SignupState, form: FormData): Promise<SignupState> {
+  const get = (k: string) => String(form.get(k) ?? "");
+  try {
+    const r = await registerSales(
+      { nameAr: get("nameAr"), phone: get("phone"), username: get("username"), password: get("password"), confirm: get("confirm"), branchId: get("branchId") },
+      await clientIp(),
+    );
+    return { done: { branchName: r.branchName } };
+  } catch (e) {
+    if (e instanceof ZodError) {
+      const fieldErrors: Record<string, string> = {};
+      for (const i of e.issues) {
+        const k = String(i.path[0] ?? "");
+        if (k && !fieldErrors[k]) fieldErrors[k] = k === "branchId" ? "اختار فرعك" : i.message;
+      }
+      return { error: "راجع البيانات", fieldErrors };
+    }
+    if (e instanceof DomainError) return { error: e.message };
+    throw e;
+  }
+}
 
 export async function loginAction(_prev: FormState, form: FormData): Promise<FormState> {
   const login = String(form.get("login") ?? "");

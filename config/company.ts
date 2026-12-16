@@ -45,6 +45,10 @@ export const settings = {
   partialDeliveryException: false,
   /** Warn the model's factory division when the main warehouse's free full sets drop under this (0 = off). */
   lowStockSets: 2,
+  /** A contract delivered more than this many days out holds nothing: it goes to the factory (0 = off). */
+  farContractDays: 10,
+  /** …and reserves itself this many days before the promised delivery date. */
+  farReserveDays: 3,
 } as const;
 
 export type Settings = typeof settings;

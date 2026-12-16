@@ -19,8 +19,16 @@ export async function checkLogin(loginRaw: string, password: string, ip: string 
   }
   const login = normalizeDigits(loginRaw).trim().toLowerCase();
   const user = await prisma.user.findFirst({ where: { OR: [{ phone: login }, { username: login }] } });
-  const valid = !!user && user.isActive && (await verifyPassword(user.passwordHash, password));
+  const passwordOk = !!user && (await verifyPassword(user.passwordHash, password));
+  const valid = passwordOk && !!user && user.isActive;
   await prisma.loginAttempt.create({ data: { ip: ipKey, login: login.slice(0, 60), success: valid } });
+  // Self-registered sales (owner 2026-12-16): say why, but only to someone who knows the password.
+  if (passwordOk && user && !user.isActive && user.signupStatus === "PENDING") {
+    return { ok: false, error: "حسابك لسه مستني موافقة مدير الفرع" };
+  }
+  if (passwordOk && user && !user.isActive && user.signupStatus === "REJECTED") {
+    return { ok: false, error: `مدير الفرع رفض طلب الحساب${user.signupRejectReason ? `: ${user.signupRejectReason}` : ""}` };
+  }
   if (!valid || !user) return { ok: false, error: "رقم الموبايل/اسم المستخدم أو الباسورد غلط" };
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   return { ok: true, userId: user.id, mustChangePassword: user.mustChangePassword };

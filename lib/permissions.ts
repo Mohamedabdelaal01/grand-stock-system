@@ -47,6 +47,7 @@ export const ACTIONS = [
   "units.photos",
   "units.void",
   "admin.users",
+  "user.signup.decide",
   "admin.locations",
   "admin.settings",
   "admin.view",
@@ -102,6 +103,7 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   /** Cancel a unit registered by mistake. A branch manager: his own showroom's opening balance only. */
   "units.void": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "ADMIN"),
   "admin.users": R("ADMIN"),
+  "user.signup.decide": R("BRANCH_MANAGER", "ADMIN"),
   "admin.locations": R("ADMIN"),
   "admin.settings": R("ADMIN"),
   "admin.view": R("CEO", "ADMIN"),
