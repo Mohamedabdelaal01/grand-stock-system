@@ -12,7 +12,7 @@ import { locationName } from "@/domain/notifications/facts";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { getSettings } from "@/domain/core/settings";
 import { requestIdSchema, uuidSchema } from "@/domain/core/validation";
-import { assertCan, assertOwnBranch } from "@/lib/permissions";
+import { actsAs, assertCan, assertOwnBranch } from "@/lib/permissions";
 import { applyCustomerReturn, lockUnit, moveUnit } from "@/domain/stock/movements";
 import { parseScan } from "@/domain/contracts/delivery";
 import { lockRequirements } from "@/domain/contracts/requirements";
@@ -31,7 +31,7 @@ export const RETURN_MESSAGES = {
 /** Where a return is received: the warehouse manager's warehouse, or the branch manager's own branch (C1). */
 async function receivingLocation(db: Db, actor: Actor, contract: Contract) {
   assertCan(actor, "return.record", "تسجيل المرتجع لمدير المخزن أو مدير الفرع بس");
-  if (actor.role === "BRANCH_MANAGER") {
+  if (actsAs(actor, "return.record", "BRANCH_MANAGER")) {
     assertOwnBranch(actor, contract.branchId, "العقد ده مش في فرعك");
     return contract.branchId;
   }

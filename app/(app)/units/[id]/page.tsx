@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan, can } from "@/lib/permissions";
+import { actsAs, assertCan, can, roleFor } from "@/lib/permissions";
 import { getUnit, movementLabel, pieceName } from "@/domain/queries/units";
 import { isDomainError } from "@/domain/core/errors";
 import { PageHeader, Section, Code } from "@/components/domain/page";
@@ -30,7 +30,8 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
   }
   // The contract the unit is on now, or the last one (delivered, returned or let go).
   const link = await unitContract(u.id);
-  const showContract = !!link && (actor.role !== "BRANCH_MANAGER" || link.branchId === actor.locationId) && actor.role !== "FACTORY_MANAGER";
+  const contractAs = roleFor(actor, "contract.view");
+  const showContract = !!link && !!contractAs && (contractAs !== "BRANCH_MANAGER" || link.branchId === actor.locationId);
   // D2: a reserved unit of an incomplete contract waits for the rest of the contract.
   const waiting =
     showContract && link.state === "ACTIVE" && link.reservationStatus === "APPROVED" && link.contractStatus === "OPEN"
@@ -42,8 +43,8 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
   const canVoid =
     can(actor, "units.void") &&
     ["IN_STOCK", "ON_DISPLAY", "DAMAGED"].includes(u.status) &&
-    (actor.role !== "BRANCH_MANAGER" || (u.locationId === actor.locationId && firstMove?.type === "OPENING_BALANCE" && firstMove.toLocationId === actor.locationId));
-  const canAddPhotos = can(actor, "units.photos") && (actor.role !== "BRANCH_MANAGER" || actor.locationId === u.locationId);
+    (!actsAs(actor, "units.void", "BRANCH_MANAGER") || (u.locationId === actor.locationId && firstMove?.type === "OPENING_BALANCE" && firstMove.toLocationId === actor.locationId));
+  const canAddPhotos = can(actor, "units.photos") && (!actsAs(actor, "units.photos", "BRANCH_MANAGER") || actor.locationId === u.locationId);
   return (
     <>
       <PageHeader

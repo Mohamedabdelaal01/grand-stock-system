@@ -6,12 +6,13 @@ import { DemandRow } from "./demand-row";
 import { DivisionFilter } from "@/components/domain/division-filter";
 import { factoryView } from "@/domain/factory/scope";
 import { waitingRequestIds } from "@/domain/factory/shared";
+import { canSeeFactory } from "@/lib/permissions";
 
 export const metadata = { title: "المطلوب من المصنع" };
 
 export default async function FactoryPage({ searchParams }: { searchParams: Promise<{ div?: string }> }) {
   const actor = await requireActor();
-  if (!["FACTORY_MANAGER", "CEO", "ADMIN"].includes(actor.role)) throw new ForbiddenError();
+  if (!canSeeFactory(actor)) throw new ForbiddenError();
   const v = await factoryView(actor, (await searchParams).div);
   const [demand, open] = await Promise.all([
     factoryDemand(v.divisionId),

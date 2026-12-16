@@ -42,7 +42,7 @@ test("contract model search picks with a slow mouse click, not only Enter", asyn
   await expect(page.getByTestId("draft")).toHaveCount(1);
 });
 
-test("branch manager moves a piece to another showroom: receiver accepts, sender sends, receiver gets everything", async ({ browser }) => {
+test("branch manager moves a piece to another showroom: the CEO accepts, sender sends, receiver gets everything", async ({ browser }) => {
   const [p] = await sql<{ piece_sku_id: string; model_id: string; code: string; branch: string; loc_code: string }>(
     `SELECT u.piece_sku_id, m.id model_id, m.code, l.id branch, l.code loc_code
        FROM stock_units u JOIN locations l ON l.id = u.location_id
@@ -59,17 +59,26 @@ test("branch manager moves a piece to another showroom: receiver accepts, sender
   await sender.locator("#transfer-model").fill(p!.code);
   await sender.locator(`[role="option"][data-model-id="${p!.model_id}"]`).click();
   await sender.locator(`input[data-piece-sku="${p!.piece_sku_id}"]`).fill("1");
-  await sender.getByRole("button", { name: /^ابعت لـ .* يوافق \(1 قطعة\)$/ }).click();
+  await sender.getByRole("button", { name: "ابعت لمدير الشركة يوافق (1 قطعة)" }).click();
   await expect(sender).toHaveURL(/\/transfers\/[0-9a-f-]{36}$/);
-  await expect(sender.getByText("مستني الموافقة")).toBeVisible();
+  await expect(sender.getByText("مستني موافقة المدير")).toBeVisible();
   const url = sender.url();
 
+  // Owner 2026-12-16: the receiving showroom only sees it coming; the CEO decides.
   const receiver = await login(browser, "bm.fsl");
   await receiver.goto(url);
-  await expect(receiver.getByTestId("transfer-incoming")).toBeVisible();
-  await receiver.getByRole("button", { name: "وافق", exact: true }).click();
-  await receiver.getByRole("dialog").getByRole("button", { name: "وافق", exact: true }).click();
-  await expect(receiver.getByText("اتوافق — لسه ما اتبعتش")).toBeVisible();
+  await expect(receiver.getByText(/مستني موافقة مدير الشركة/)).toBeVisible();
+  await expect(receiver.getByTestId("transfer-incoming")).toHaveCount(0);
+
+  const ceo = await login(browser, "ceo");
+  await ceo.goto("/dashboard");
+  const pending = ceo.getByTestId("transfers-awaiting").locator(`a[href="${new URL(url).pathname}"]`);
+  await expect(pending).toBeVisible();
+  await ceo.goto(url);
+  await expect(ceo.getByTestId("transfer-incoming")).toBeVisible();
+  await ceo.getByRole("button", { name: "وافق", exact: true }).click();
+  await ceo.getByRole("dialog").getByRole("button", { name: "وافق", exact: true }).click();
+  await expect(ceo.getByText("اتوافق — لسه ما اتبعتش")).toBeVisible();
 
   await sender.reload();
   await sender.getByRole("button", { name: /^ابعت التحويل/ }).click();

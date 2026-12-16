@@ -9,9 +9,9 @@ import type { Actor } from "@/domain/core/actor";
 import { SYSTEM_ACTOR } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
-import { branchManagers, notifyUsers } from "@/domain/core/notify";
+import { notifyUsers, usersWithPermission } from "@/domain/core/notify";
 import { normalizeDigits, phoneSchema, reasonSchema, uuidSchema } from "@/domain/core/validation";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, roleFor, type PermSubject } from "@/lib/permissions";
 import { hashPassword, passwordProblem } from "@/lib/auth/password";
 
 /** Sign-ups allowed per IP in SIGNUP_WINDOW_MS (rows in login_attempts with login "signup:…"). */
@@ -76,7 +76,7 @@ export async function registerSales(raw: SignupInput, ip: string | null) {
     const u = reuse ? await tx.user.update({ where: { id: reuse.id }, data }) : await tx.user.create({ data });
     await audit(tx, { ...SYSTEM_ACTOR, ip }, "user.signup", "user", u.id, null, { nameAr: u.nameAr, phone: u.phone, username: u.username, branchId: branch.id });
     const admins = (await tx.user.findMany({ where: { role: "ADMIN", isActive: true }, select: { id: true } })).map((x) => x.id);
-    await notifyUsers(tx, [...(await branchManagers(tx, branch.id)), ...admins], {
+    await notifyUsers(tx, [...(await usersWithPermission(tx, "user.signup.decide", branch.id)), ...admins], {
       type: "user.signup",
       titleAr: `${input.nameAr} سجّل حساب سيلز في ${branch.nameAr}`,
       bodyAr: "الحساب مقفول لحد ما توافق عليه",
@@ -94,7 +94,7 @@ export async function decideSignup(actor: Actor, input: { userId: string; approv
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${input.userId}::uuid FOR UPDATE`;
     const u = await tx.user.findUnique({ where: { id: input.userId } });
     if (!u || !u.signupStatus) throw new NotFoundError("طلب الحساب مش موجود");
-    if (actor.role === "BRANCH_MANAGER" && actor.locationId !== u.signupBranchId) throw new ForbiddenError("الحساب ده مش في فرعك");
+    if (roleFor(actor, "user.signup.decide") === "BRANCH_MANAGER" && actor.locationId !== u.signupBranchId) throw new ForbiddenError("الحساب ده مش في فرعك");
     if (u.signupStatus !== "PENDING") throw new DomainError("الطلب ده اتاخد فيه قرار قبل كده", "NOT_PENDING");
     const after = await tx.user.update({
       where: { id: u.id },
@@ -120,11 +120,13 @@ export async function decideSignup(actor: Actor, input: { userId: string; approv
 }
 
 /** Pending sign-ups an actor can decide: own branch for a manager, all for ADMIN. */
-export async function pendingSignups(actor: Pick<Actor, "role" | "locationId">) {
-  if (actor.role !== "ADMIN" && actor.role !== "BRANCH_MANAGER") return [];
-  if (actor.role === "BRANCH_MANAGER" && !actor.locationId) return [];
+export async function pendingSignups(actor: PermSubject & Pick<Actor, "locationId">) {
+  const as = roleFor(actor, "user.signup.decide");
+  if (!as) return [];
+  const own = as === "BRANCH_MANAGER";
+  if (own && !actor.locationId) return [];
   return prisma.user.findMany({
-    where: { signupStatus: "PENDING", ...(actor.role === "BRANCH_MANAGER" ? { signupBranchId: actor.locationId! } : {}) },
+    where: { signupStatus: "PENDING", ...(own ? { signupBranchId: actor.locationId! } : {}) },
     include: { location: true },
     orderBy: { createdAt: "asc" },
   });

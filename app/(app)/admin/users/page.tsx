@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
 import { assertCan, can, ROLE_AR } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
@@ -54,6 +55,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 {u.lastLoginAt ? ` — آخر دخول ${timeAgo(u.lastLoginAt)}` : " — ما دخلش لسه"}
               </p>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+            <Button asChild size="sm" variant="ghost">
+              <Link href={`/admin/users/${u.id}/permissions`} data-testid="user-permissions">
+                الصلاحيات{u.permGrants.length ? ` +${u.permGrants.length}` : ""}{u.permDenies.length ? ` −${u.permDenies.length}` : ""}
+              </Link>
+            </Button>
             {edit ? (
               <UserDialog
                 locations={locations}
@@ -65,6 +72,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 self={u.id === actor.id}
               />
             ) : null}
+            </div>
           </li>
         ))}
       </ul>

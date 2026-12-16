@@ -298,3 +298,20 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     warehouse and CEO about pieces nobody has. Factory output that arrives after the stock covered
     the piece stays FREE (replenishes the warehouse). Rejected = a normal shortage handled by hand.
     Moving the promised date moves `reserve_from`. Both numbers are admin settings (0 = off).
+85. **Transfers wait for the CEO** (owner, 2026-12-16, replaces the receiver's acceptance of 78):
+    every transfer between showrooms and the warehouse (`transfer.approve`, CEO) is accepted or
+    rejected (reason) by the CEO before anything leaves; the sender and the receiving side are told
+    either way. The receiving side only sees it coming and still confirms arrival ("استلمت كل
+    القطع"). The CEO dashboard lists the waiting ones ("نقل مستني موافقتك"). The draft transfer a
+    DISPLAY production receipt makes for its branch was already decided by the branch manager and
+    does not wait.
+86. **Tasks per account** (owner, 2026-12-16): ADMIN opens "الصلاحيات" on any account and turns any
+    task of its role off (`users.perm_denies`) or gives it a task of another role
+    (`users.perm_grants`) after a warning naming the role the task belongs to ("المهمة دي أصلاً
+    لـمدير فرع، متأكد؟"). A given task follows that role's rules (`roleFor`/`grantRole` in
+    `lib/permissions.ts`): a showroom account does branch tasks on its own branch only; any
+    account does warehouse / factory / CEO / ADMIN tasks the way that role does them. Branch-only
+    tasks can't be given to accounts with no branch. Menus, visibility scopes (contracts,
+    production, returns, transfers, counts, reports, audit) and approval notifications follow the
+    same rules. ADMIN can't turn off his own users page. Every change is audited
+    ("user.permissions") and works from the account's next page.

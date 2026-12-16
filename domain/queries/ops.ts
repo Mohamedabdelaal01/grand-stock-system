@@ -2,14 +2,28 @@ import { contractStates } from "@/domain/contracts/readiness";
 import { prisma, type Prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { ForbiddenError, NotFoundError } from "@/domain/core/errors";
-import { can } from "@/lib/permissions";
+import { can, roleFor } from "@/lib/permissions";
 import { unitInclude, pieceName } from "./units";
 
-/** Transfers visible to the actor: warehouse/CEO see all; a branch manager sees his branch's. */
+/** Transfers visible to the actor: warehouse/CEO (and approvers) see all; anyone else his own place's. */
 function scopeTransfers(actor: Actor): Prisma.TransferWhereInput {
-  if (actor.role === "BRANCH_MANAGER") return { OR: [{ toLocationId: actor.locationId ?? "-" }, { fromLocationId: actor.locationId ?? "-" }] };
-  if (can(actor, "transfer.view")) return {};
+  const viewAs = roleFor(actor, "transfer.view");
+  if (viewAs === "WAREHOUSE_MANAGER" || viewAs === "CEO" || can(actor, "transfer.approve")) return {};
+  if (viewAs || can(actor, "transfer.manage") || can(actor, "transfer.receive")) {
+    return { OR: [{ toLocationId: actor.locationId ?? "-" }, { fromLocationId: actor.locationId ?? "-" }] };
+  }
   throw new ForbiddenError();
+}
+
+/** Owner 2026-12-16: transfers waiting for the CEO's yes or no. */
+export async function transfersAwaitingApproval(actor: Actor) {
+  if (!can(actor, "transfer.approve")) return [];
+  return prisma.transfer.findMany({
+    where: { status: "DRAFT", needsAcceptance: true, acceptedAt: null },
+    include: { fromLocation: true, toLocation: true, _count: { select: { items: { where: { removed: false } } } } },
+    orderBy: { createdAt: "asc" },
+    take: 50,
+  });
 }
 
 export async function listTransfers(actor: Actor, opts: { status?: string } = {}) {
@@ -50,9 +64,18 @@ export async function getTransfer(actor: Actor, id: string) {
   };
 }
 
+/** WAREHOUSE_MANAGER/ADMIN: every session; CEO: the ones to approve; a counter: his own. */
+function countScope(actor: Actor): Prisma.CountSessionWhereInput | null {
+  const roles = [roleFor(actor, "count.manage"), roleFor(actor, "count.approve"), roleFor(actor, "count.scan")];
+  if (roles.includes("WAREHOUSE_MANAGER") || actor.role === "ADMIN") return {};
+  if (roles.includes("CEO")) return { status: { in: ["SUBMITTED", "APPROVED"] } };
+  if (roles.includes("COUNTER")) return { assignedTo: actor.id, status: { in: ["OPEN", "SUBMITTED"] } };
+  return null;
+}
+
 export async function listCounts(actor: Actor) {
-  const where: Prisma.CountSessionWhereInput =
-    actor.role === "COUNTER" ? { assignedTo: actor.id, status: { in: ["OPEN", "SUBMITTED"] } } : actor.role === "CEO" ? { status: { in: ["SUBMITTED", "APPROVED"] } } : {};
+  const where = countScope(actor);
+  if (!where) return [];
   return prisma.countSession.findMany({
     where,
     include: { location: true, _count: { select: { entries: { where: { voided: false } }, variances: { where: { resolution: null } } } } },
@@ -72,8 +95,9 @@ export async function getCount(actor: Actor, id: string) {
     },
   });
   if (!s) throw new NotFoundError("جلسة الجرد مش موجودة");
-  if (actor.role === "COUNTER" && s.assignedTo !== actor.id) throw new ForbiddenError("الجلسة دي مش متعيّنة ليك");
-  if (!["COUNTER", "WAREHOUSE_MANAGER", "CEO", "ADMIN"].includes(actor.role)) throw new ForbiddenError();
+  const scope = countScope(actor);
+  if (!scope) throw new ForbiddenError();
+  if (scope.assignedTo && s.assignedTo !== actor.id) throw new ForbiddenError("الجلسة دي مش متعيّنة ليك");
   const users = await prisma.user.findMany({
     where: { id: { in: [s.createdBy, s.assignedTo, s.approvedBy].filter((x): x is string => !!x) } },
     select: { id: true, nameAr: true },

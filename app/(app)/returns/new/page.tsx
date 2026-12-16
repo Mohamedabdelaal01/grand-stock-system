@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan } from "@/lib/permissions";
+import { actsAs, assertCan } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { returnableContracts } from "@/domain/queries/returns";
 import { normalizeDigits } from "@/domain/core/validation";
@@ -19,7 +19,7 @@ export default async function NewReturnPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   if (sp.contract) {
     const c = await prisma.contract.findUnique({ where: { id: sp.contract }, include: { branch: true } });
-    if (!c || (actor.role === "BRANCH_MANAGER" && c.branchId !== actor.locationId)) notFound();
+    if (!c || (actsAs(actor, "return.record", "BRANCH_MANAGER") && c.branchId !== actor.locationId)) notFound();
     return (
       <>
         <PageHeader

@@ -9,6 +9,10 @@ export interface Actor {
   ip?: string | null;
   /** FACTORY_MANAGER only (follow-up 03): null/undefined = both divisions. */
   factoryDivisionId?: string | null;
+  /** Owner 2026-12-16: tasks ADMIN gave this account on top of its role (lib/permissions.ts). */
+  grants?: readonly string[];
+  /** Tasks of its role that ADMIN turned off for this account. */
+  denies?: readonly string[];
 }
 
 /** System actor used by jobs (housekeeping, backup). */

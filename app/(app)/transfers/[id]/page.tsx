@@ -27,8 +27,9 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
     if (isDomainError(e)) notFound();
     throw e;
   }
-  const manage = can(actor, "transfer.manage") && isSenderOf(actor, t.fromLocation);
-  const isReceiver = can(actor, "transfer.receive") && isReceiverOf(actor, t.toLocation);
+  const manage = isSenderOf(actor, t.fromLocation);
+  const isReceiver = isReceiverOf(actor, t.toLocation);
+  const approver = can(actor, "transfer.approve");
   const waiting = t.status === "DRAFT" && t.needsAcceptance && !t.acceptedAt;
   const editable = t.status === "DRAFT" && manage && !t.needsAcceptance;
   const received = t.rows.filter((r) => r.received).length;
@@ -42,22 +43,25 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
       />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-4">
-          {waiting && isReceiver ? (
+          {waiting && approver ? (
             <div className="space-y-3 rounded-[10px] border border-sand bg-surface p-4" data-testid="transfer-incoming">
-              <p className="font-medium">{t.fromLocation.nameAr} عايز يبعتلك {t.rows.length} قطعة — وافق أو ارفض.</p>
+              <p className="font-medium">{t.fromLocation.nameAr} عايز يبعت {t.rows.length} قطعة لـ{t.toLocation.nameAr} — وافق أو ارفض.</p>
               <div className="flex flex-wrap gap-2">
                 <ConfirmAction label="وافق" variant="primary" title="توافق على النقل؟"
-                  description={`${t.fromLocation.nameAr} هيتبلّغ يبعت القطع، وانت تستلمها لما توصل.`}
+                  description={`${t.fromLocation.nameAr} هيتبلّغ يبعت القطع، و${t.toLocation.nameAr} يستلمها لما توصل.`}
                   confirmLabel="وافق" action={acceptTransferAction} payload={{ transferId: t.id }} success="وافقت — هيتبلّغوا يبعتوا" />
-                <ConfirmAction label="ارفض" variant="ghost" title="ترفض النقل؟" description="القطع هتفضل مكانها واللي بعتها هيتبلّغ بالسبب."
+                <ConfirmAction label="ارفض" variant="ghost" title="ترفض النقل؟" description="القطع هتفضل مكانها، واللي بعتها واللي كان هيستلمها هيتبلّغوا بالسبب."
                   confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required"
                   action={rejectTransferAction} payload={{ transferId: t.id }} success="النقل اترفض" />
               </div>
             </div>
           ) : null}
-          {waiting && manage && !isReceiver ? (
+          {waiting && !approver && isReceiver && !manage ? (
+            <p className="rounded-[10px] bg-held-tint px-4 py-3 text-held" role="status">{t.fromLocation.nameAr} عايز يبعتلك {t.rows.length} قطعة — مستني موافقة مدير الشركة، وهيوصلك إشعار.</p>
+          ) : null}
+          {waiting && manage ? (
             <>
-              <p className="rounded-[10px] bg-held-tint px-4 py-3 text-held" role="status">مستني {t.toLocation.nameAr} يوافق — هيوصلك إشعار لما يرد.</p>
+              <p className="rounded-[10px] bg-held-tint px-4 py-3 text-held" role="status">مستني موافقة مدير الشركة — هيوصلك إشعار لما يرد.</p>
               <ConfirmAction label="إلغاء النقل" variant="ghost" title="تلغي النقل؟" description="القطع هتفضل مكانها." confirmLabel="إلغاء النقل" confirmVariant="dangerSolid"
                 action={cancelTransferAction} payload={{ transferId: t.id }} success="النقل اتلغى" />
             </>
@@ -65,7 +69,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
           {t.status === "DRAFT" && manage && !waiting ? (
             <>
               {editable ? <DraftScanner transferId={t.id} /> : null}
-              {t.needsAcceptance ? <p className="rounded-[10px] bg-success-tint px-4 py-3 text-success" role="status">{t.toLocation.nameAr} وافق — ابعت القطع ودوس &quot;ابعت&quot;.</p> : null}
+              {t.needsAcceptance ? <p className="rounded-[10px] bg-success-tint px-4 py-3 text-success" role="status">مدير الشركة وافق — ابعت القطع ودوس &quot;ابعت&quot;.</p> : null}
               <div className="flex flex-wrap gap-2">
                 <ConfirmAction label={`ابعت التحويل (${t.rows.length} قطعة)`} variant="primary" title="تبعت التحويل؟"
                   description={`${t.rows.length} قطعة هتبقى (في الطريق) لحد ما ${t.toLocation.nameAr} يستلمها.`}

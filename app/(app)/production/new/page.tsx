@@ -7,12 +7,13 @@ import { getSettings } from "@/domain/core/settings";
 import { PageHeader } from "@/components/domain/page";
 import { ProductionForm } from "./form";
 import { cairoToday } from "@/domain/contracts/dates";
+import { actsAs } from "@/lib/permissions";
 
 export const metadata = { title: "طلب تصنيع جديد" };
 
 export default async function NewProductionPage({ searchParams }: { searchParams: Promise<{ contract?: string; variant?: string; purpose?: string }> }) {
   const actor = await requireActor();
-  if (actor.role !== "BRANCH_MANAGER" || !actor.locationId) redirect("/");
+  if (!actsAs(actor, "production.create", "BRANCH_MANAGER") || !actor.locationId) redirect("/");
   const sp = await searchParams;
   const [tree, contracts, warehouses, settings] = await Promise.all([
     catalogTree(),

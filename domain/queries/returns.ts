@@ -3,7 +3,7 @@ import type { Prisma } from "@/lib/generated/prisma/client";
 import type { ReturnReason, ReturnStatus } from "@/lib/generated/prisma/enums";
 import type { Actor } from "@/domain/core/actor";
 import { ForbiddenError, NotFoundError } from "@/domain/core/errors";
-import { assertCan, can, canSeeCustomerPhone } from "@/lib/permissions";
+import { actsAs, assertCan, can, canSeeCustomerPhone, unionScope } from "@/lib/permissions";
 import { photosOf } from "@/domain/production/attachments";
 import { RETURN_CONDITION_AR, RETURN_DECISION_AR, RETURN_REASON_AR, RETURN_STATUS_AR } from "@/domain/returns/labels";
 import { monthStart } from "./quality";
@@ -12,20 +12,22 @@ const NONE = "00000000-0000-0000-0000-000000000000";
 
 /** C7: which returns the actor may see. The factory sees manufacturing defects only. */
 export function scopeReturns(actor: Actor): Prisma.CustomerReturnWhereInput {
-  switch (actor.role) {
-    case "SALES":
-      return { contract: { salesUserId: actor.id } };
-    case "BRANCH_MANAGER":
-      return { branchId: actor.locationId ?? NONE };
-    case "FACTORY_MANAGER":
-      return { items: { some: factoryItemScope(actor) } };
-    case "WAREHOUSE_MANAGER":
-    case "CEO":
-    case "ADMIN":
-      return {};
-    default:
-      return { id: NONE };
-  }
+  return unionScope<Prisma.CustomerReturnWhereInput>(actor, (role) => {
+    switch (role) {
+      case "SALES":
+        return { contract: { salesUserId: actor.id } };
+      case "BRANCH_MANAGER":
+        return actor.locationId ? { branchId: actor.locationId } : null;
+      case "FACTORY_MANAGER":
+        return { items: { some: factoryItemScope(actor) } };
+      case "WAREHOUSE_MANAGER":
+      case "CEO":
+      case "ADMIN":
+        return {};
+      default:
+        return null;
+    }
+  });
 }
 
 /** The return items a factory manager may see: manufacturing defects of his division (follow-up 03). */
@@ -151,7 +153,7 @@ export async function pendingReturns(branchId: string) {
 
 /** C6: CEO card "المرتجعات" — this month by reason and model, share of delivered pieces, pending decisions. */
 export async function returnsSummary(actor: Actor, now = new Date()) {
-  if (actor.role !== "CEO" && actor.role !== "ADMIN") throw new ForbiddenError();
+  assertCan(actor, "dashboard.view");
   const from = monthStart(now);
   const [items, delivered, pending] = await Promise.all([
     prisma.customerReturnItem.findMany({
@@ -184,7 +186,7 @@ export async function returnsSummary(actor: Actor, now = new Date()) {
 /** Whether a contract page should offer "مرتجع" to this actor: it has delivered units and the actor may record. */
 export async function canRecordReturnOn(actor: Actor, contract: { id: string; branchId: string }) {
   if (!can(actor, "return.record")) return false;
-  if (actor.role === "BRANCH_MANAGER" && actor.locationId !== contract.branchId) return false;
+  if (actsAs(actor, "return.record", "BRANCH_MANAGER") && actor.locationId !== contract.branchId) return false;
   const n = await prisma.stockMovement.count({ where: { type: "DELIVER", refType: "contract", refId: contract.id } });
   return n > 0;
 }
@@ -196,7 +198,7 @@ export async function returnableContracts(actor: Actor, q?: string) {
     where: {
       status: { in: ["OPEN", "DELIVERED"] },
       requirements: { some: { qtyDelivered: { gt: 0 } } },
-      ...(actor.role === "BRANCH_MANAGER" ? { branchId: actor.locationId ?? NONE } : {}),
+      ...(actsAs(actor, "return.record", "BRANCH_MANAGER") ? { branchId: actor.locationId ?? NONE } : {}),
       ...(q ? { OR: [{ contractNumber: { contains: q } }, { customerName: { contains: q, mode: "insensitive" } }] } : {}),
     },
     include: { branch: true },

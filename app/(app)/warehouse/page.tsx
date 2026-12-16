@@ -6,12 +6,13 @@ import { EmptyState, PageHeader, Section, Code, Stat } from "@/components/domain
 import { PurposeBadge, UrgentBadge } from "@/components/domain/status-badge";
 import { Button } from "@/components/ui/button";
 import { formatNumber, timeAgo } from "@/lib/format";
+import { actsAs } from "@/lib/permissions";
 
 export const metadata = { title: "المخزن" };
 
 export default async function WarehousePage() {
   const actor = await requireActor();
-  if (actor.role !== "WAREHOUSE_MANAGER") redirect("/");
+  if (actor.role !== "WAREHOUSE_MANAGER" && !actsAs(actor, "production.receive", "WAREHOUSE_MANAGER")) redirect("/");
   const f = await warehouseFeed();
   const nothing = !f.ready.length && !f.dispatched.length && !f.drafts.length && !f.toApprove.length && !f.labels && !f.readyContracts && !f.waiting.length;
   return (

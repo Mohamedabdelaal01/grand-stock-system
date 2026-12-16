@@ -2,8 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { MORE, TABS } from "@/lib/nav";
-import { ROLE_AR, ROLE_HOME } from "@/lib/permissions";
+import { navFor } from "@/lib/nav";
+import { can, canUseInbox, ROLE_AR, ROLE_HOME } from "@/lib/permissions";
 import { company } from "@/config/company";
 import { getBackupStatus } from "@/domain/backup/status";
 import { domainStatus } from "@/domain/site/status";
@@ -20,16 +20,15 @@ import { RoleSwitcher } from "@/components/shell/role-switcher";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const tabs = TABS[user.role];
-  const more = MORE[user.role].filter((m) => !tabs.some((t) => t.href === m.href));
-  const showBanner = user.role === "ADMIN" || user.role === "CEO";
+  const { tabs, more } = navFor(user);
+  const showBanner = can(user, "backup.view");
   const backup = showBanner ? await getBackupStatus() : null;
   const domain = showBanner ? await domainStatus() : null;
   const wa = showBanner ? await whatsappProblems() : [];
   const askWhatsapp = await needsWhatsappPrompt(user.id);
   // Follow-up 03: ADMIN must decide each factory manager's division (or "الاتنين").
   const undecidedFactory =
-    user.role === "ADMIN" ? await prisma.user.count({ where: { role: "FACTORY_MANAGER", isActive: true, factoryDivisionSetAt: null } }) : 0;
+    can(user, "admin.users") ? await prisma.user.count({ where: { role: "FACTORY_MANAGER", isActive: true, factoryDivisionSetAt: null } }) : 0;
   // Demo only: the tester's "جرّب كـ" list (every active user, by role).
   const switchOptions = user.canSwitch
     ? (
@@ -45,7 +44,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       }))
     : [];
   const badges: Record<string, number> = {};
-  if (user.role === "BRANCH_MANAGER" && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
+  if (canUseInbox(user) && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
+  if (can(user, "transfer.approve")) {
+    const waiting = await prisma.transfer.count({ where: { status: "DRAFT", needsAcceptance: true, acceptedAt: null } });
+    badges["/dashboard"] = waiting;
+    badges["/transfers"] = waiting;
+  }
 
   return (
     <LiveProvider>

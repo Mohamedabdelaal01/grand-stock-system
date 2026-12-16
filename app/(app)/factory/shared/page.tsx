@@ -8,6 +8,7 @@ import { dayLabel } from "@/domain/contracts/dates";
 import { EmptyState, PageHeader, Code } from "@/components/domain/page";
 import { DivisionFilter } from "@/components/domain/division-filter";
 import { ProductionBadge, ToneBadge, type Tone } from "@/components/domain/status-badge";
+import { canSeeFactory } from "@/lib/permissions";
 
 export const metadata = { title: "عقود مشتركة" };
 
@@ -33,7 +34,7 @@ function Part({ title, part }: { title: string; part: DivisionPart }) {
 
 export default async function FactorySharedPage({ searchParams }: { searchParams: Promise<{ div?: string }> }) {
   const actor = await requireActor();
-  if (!["FACTORY_MANAGER", "CEO", "ADMIN"].includes(actor.role)) throw new ForbiddenError();
+  if (!canSeeFactory(actor)) throw new ForbiddenError();
   const v = await factoryView(actor, (await searchParams).div);
   const rows = await sharedContracts(actor, v.divisionId);
   return (

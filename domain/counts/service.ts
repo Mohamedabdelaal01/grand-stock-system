@@ -10,7 +10,7 @@ import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, notifyUsers, usersByRole } from "@/domain/core/notify";
 import { getSettings } from "@/domain/core/settings";
 import { requestIdSchema, uuidSchema } from "@/domain/core/validation";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, roleFor } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import { releaseAllocation } from "@/domain/reservations/allocate";
 import { afterRelease } from "@/domain/production/offers";
@@ -70,8 +70,9 @@ export async function createCountSession(actor: Actor, raw: z.input<typeof creat
 }
 
 function assertCounter(actor: Actor, s: { assignedTo: string | null }) {
-  if (actor.role === "WAREHOUSE_MANAGER") return;
-  if (actor.role === "COUNTER" && s.assignedTo === actor.id) return;
+  const as = roleFor(actor, "count.scan");
+  if (as === "WAREHOUSE_MANAGER") return;
+  if (as === "COUNTER" && s.assignedTo === actor.id) return;
   throw new ForbiddenError("الجلسة دي مش متعيّنة ليك");
 }
 
@@ -227,10 +228,11 @@ export async function approveCount(
     const variances = await tx.countVariance.findMany({ where: { sessionId: s.id, resolution: null } });
     const settings = await getSettings(tx);
     const total = variances.filter((v) => v.kind !== "UNKNOWN_LABEL").length;
-    if (total > settings.countApprovalThreshold && actor.role !== "CEO") {
+    const as = roleFor(actor, "count.approve");
+    if (total > settings.countApprovalThreshold && as !== "CEO") {
       throw new ForbiddenError(`الفروق ${total} قطعة — أكتر من ${settings.countApprovalThreshold}، لازم مدير الشركة يعتمد`);
     }
-    if (total <= settings.countApprovalThreshold && actor.role !== "WAREHOUSE_MANAGER" && actor.role !== "CEO") {
+    if (total <= settings.countApprovalThreshold && as !== "WAREHOUSE_MANAGER" && as !== "CEO") {
       throw new ForbiddenError();
     }
     const ignore = new Set(input.ignore ?? []);

@@ -100,7 +100,7 @@ async function demoUsers(warehouseId: string, branches: { id: string; code: stri
   const admin = await makeUser("أدمن تجريبي", "demo.admin", "ADMIN", null);
   // Owner 2026-12-16: one tester who can act as every user (DEMO_ROLE_SWITCH=nour on the demo).
   await makeUser("نور (تجربة كل الأدوار)", "nour", "ADMIN", null);
-  await makeUser("مدير الشركة", "ceo", "CEO", null);
+  const ceo = await makeUser("مدير الشركة", "ceo", "CEO", null);
   const wm = await makeUser("مدير المخزن", "warehouse", "WAREHOUSE_MANAGER", warehouseId);
   const counter = await makeUser("عدّاد الجرد", "counter", "COUNTER", warehouseId);
   // Follow-up 03: one manager per factory division, plus a general manager who sees both.
@@ -114,7 +114,7 @@ async function demoUsers(warehouseId: string, branches: { id: string; code: stri
     bm[b.code] = await makeUser(`مدير فرع ${b.nameAr}`, `bm.${c}`, "BRANCH_MANAGER", b.id);
     sales[b.code] = await makeUser(`سيلز ${b.nameAr}`, `sales.${c}`, "SALES", b.id);
   }
-  return { admin, wm, counter, fm, uph, wood, bm, sales };
+  return { admin, ceo, wm, counter, fm, uph, wood, bm, sales };
 }
 
 /**
@@ -143,7 +143,7 @@ export async function seedDemo() {
   const WH = loc[company.warehouses[0]!.code]!;
   const branches = company.branches.map((b) => loc[b.code]!);
 
-  const { admin, wm, counter, fm, uph, wood, bm, sales } = await demoUsers(WH.id, branches);
+  const { admin, ceo, wm, counter, fm, uph, wood, bm, sales } = await demoUsers(WH.id, branches);
 
   // ---- catalog ----
   const finishId: Record<string, string> = {};
@@ -441,10 +441,12 @@ export async function seedDemo() {
     (await prisma.stockUnit.findMany({ where: { locationId, status: "IN_STOCK", commitment: "FREE", pieceSku: { variant: { model: { code: model } } } }, take, orderBy: { serial: "asc" } })).map((u) => u.serial);
   await createTransfer(wm, { requestId: rid(), fromLocationId: WH.id, toLocationId: loc.HLW!.id, reason: "REBALANCE", note: "نقل ركنات للفرع", scans: await freeIn(WH.id, "BERLIN", 2) });
   const t2 = await createTransfer(wm, { requestId: rid(), fromLocationId: WH.id, toLocationId: loc.FSL!.id, reason: "DISPLAY", scans: await freeIn(WH.id, "STAR", 2) });
-  await acceptTransfer(bm.FSL!, { requestId: rid(), transferId: t2.id });
+  // Owner 2026-12-16: the CEO approves every transfer; the first one above is left waiting for him.
+  await acceptTransfer(ceo, { requestId: rid(), transferId: t2.id });
   await dispatchTransfer(wm, { requestId: rid(), transferId: t2.id });
   const t3serials = await freeIn(loc.ALX!.id, "STAR", 2);
   const t3 = await createTransfer(wm, { requestId: rid(), fromLocationId: loc.ALX!.id, toLocationId: WH.id, reason: "RETURN", scans: t3serials });
+  await acceptTransfer(ceo, { requestId: rid(), transferId: t3.id });
   await dispatchTransfer(wm, { requestId: rid(), transferId: t3.id });
   for (const s of t3serials) await receiveTransferScan(wm, { requestId: rid(), transferId: t3.id, scan: s });
 

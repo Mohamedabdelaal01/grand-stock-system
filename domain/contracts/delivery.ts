@@ -11,7 +11,7 @@ import { branchManagers, ceoAndAdmins, notifyUsers, warehouseManagers } from "@/
 import { getSettings } from "@/domain/core/settings";
 import { contractState, type ContractState, type ReservedUnit } from "./readiness";
 import { normalizeDigits } from "@/domain/core/validation";
-import { assertCan } from "@/lib/permissions";
+import { actsAs, assertCan } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 
 /** Accepts a scanned QR payload, a serial or a qr token; returns the lookup value. */
@@ -77,10 +77,10 @@ export async function deliveryPlan(db: Db, actor: Actor, contractId: string, now
     throw new DomainError(`العقد لسه مش جاهز للتسليم — العميل بيستلم العقد كامل مرة واحدة: ${state.waits.join("، ")}`, "CONTRACT_NOT_READY");
   }
   const first = units[0]!;
-  if (actor.role === "WAREHOUSE_MANAGER" && first.locationType !== "WAREHOUSE") {
+  if (actsAs(actor, "delivery.deliver", "WAREHOUSE_MANAGER") && first.locationType !== "WAREHOUSE") {
     throw new ForbiddenError(`القطع في ${first.locationName} — مدير الفرع هو اللي يسلّمها`);
   }
-  if (actor.role === "BRANCH_MANAGER" && first.locationId !== actor.locationId) {
+  if (actsAs(actor, "delivery.deliver", "BRANCH_MANAGER") && first.locationId !== actor.locationId) {
     throw new ForbiddenError(`القطع في ${first.locationName} مش في فرعك`);
   }
   return { state, units, locationId: first.locationId, locationName: first.locationName, approvalId: approval?.id ?? null };
@@ -195,7 +195,7 @@ const approvalSchema = z.object({
  */
 export async function approvePartialDelivery(actor: Actor, raw: z.input<typeof approvalSchema>) {
   const input = approvalSchema.parse(raw);
-  if (actor.role !== "BRANCH_MANAGER") throw new ForbiddenError("الموافقة على تسليم جزئي لمدير فرع العقد بس");
+  assertCan(actor, "delivery.partialApprove", "الموافقة على تسليم جزئي لمدير فرع العقد بس");
   return idempotent(input.requestId, actor.id, "delivery.partial_approval", async (tx) => {
     const settings = await getSettings(tx);
     if (!settings.partialDeliveryException) throw new ForbiddenError("التسليم الجزئي مقفول في الإعدادات");

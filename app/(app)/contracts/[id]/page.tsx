@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan, can } from "@/lib/permissions";
+import { type Action, actsAs, assertCan, can, roleFor } from "@/lib/permissions";
 import { getContract } from "@/domain/queries/contracts";
 import { expireOverdueFor } from "@/domain/contracts/service";
 import { isDomainError } from "@/domain/core/errors";
@@ -43,14 +43,15 @@ export default async function ContractPage({ params, searchParams }: { params: P
     if (isDomainError(e)) notFound();
     throw e;
   }
-  const isBM = actor.role === "BRANCH_MANAGER" && actor.locationId === c.branchId;
+  // Branch-manager tasks on this contract: the branch's manager, or an account given that task (own branch).
+  const bm = (a: Action) => actsAs(actor, a, "BRANCH_MANAGER") && actor.locationId === c.branchId;
   const open = c.status === "OPEN";
   const shortVariants = [...new Map(c.pieces.filter((p) => p.qtyShort > 0).map((p) => [p.variantId, p])).values()];
   const shortPieces = c.pieces.filter((p) => p.qtyShort > 0);
   const [returns, canReturn, free, settings, state, trail] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
-    open && isBM ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId)) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
+    open && bm("shortage.fillFromStock") ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId)) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
     getSettings(prisma),
     contractState(prisma, c.id),
     contractUnits(c.id),
@@ -68,10 +69,12 @@ export default async function ContractPage({ params, searchParams }: { params: P
   // D3: delivery opens for the whole contract only (or under an active partial approval), by
   // whoever holds the place where all the units are.
   const where = state?.units.find((u) => u.status !== "IN_TRANSIT");
-  const holdsPlace = !!where && (actor.role === "WAREHOUSE_MANAGER" ? where.locationType === "WAREHOUSE" : isBM && where.locationId === actor.locationId);
+  const deliverAs = roleFor(actor, "delivery.deliver");
+  const holdsPlace =
+    !!where && (deliverAs === "WAREHOUSE_MANAGER" ? where.locationType === "WAREHOUSE" : bm("delivery.deliver") && where.locationId === actor.locationId);
   const canDeliver = open && holdsPlace && (!!state?.ready || !!activeApproval);
   const canApprovePartial =
-    settings.partialDeliveryException && open && isBM && !!state && !state.ready && !activeApproval && state.units.some((u) => u.status !== "IN_TRANSIT");
+    settings.partialDeliveryException && open && bm("delivery.partialApprove") && !!state && !state.ready && !activeApproval && state.units.some((u) => u.status !== "IN_TRANSIT");
 
   return (
     <>
@@ -133,7 +136,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                 : "مستني موافقة مدير الفرع عشان يتبعت للمصنع. "}
             {!c.farRejectedAt ? `هيتحجزله أوتوماتيك يوم ${dayLabel(c.reserveFrom)} (اللي المصنع خلّصه، ولو ناقص حاجة من المخزن).` : null}
           </p>
-          {isBM && !c.farApprovedAt && !c.farRejectedAt ? (
+          {bm("reservation.decide") && !c.farApprovedAt && !c.farRejectedAt ? (
             <div className="mt-2 flex flex-wrap gap-2">
               <ConfirmAction label="وافق وابعت للمصنع" variant="primary" title="تبعت العقد للمصنع؟" description="هيتعمل طلب تصنيع أوتوماتيك لكل القطع" confirmLabel="ابعت للمصنع" action={decideFarContractAction} payload={{ contractId: c.id, approve: true }} success="اتبعت للمصنع" />
               <ConfirmAction label="ارفض" variant="danger" title="مش هتبعته للمصنع؟" description="السيلز هيشوف السبب" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideFarContractAction} payload={{ contractId: c.id, approve: false }} success="اترفض" />
@@ -146,7 +149,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
         <div className="mb-5">
           <ContractTimeline
             s={state}
-            action={isBM ? <PromisedDateEdit contractId={c.id} current={state.promised} today={cairoToday()} /> : undefined}
+            action={bm("contract.promisedDate") ? <PromisedDateEdit contractId={c.id} current={state.promised} today={cairoToday()} /> : undefined}
           />
         </div>
       ) : null}
@@ -180,7 +183,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
         <ContractProgress pieces={c.pieces} />
       </Section>
 
-      {open && isBM && shortVariants.length ? (
+      {open && (bm("shortage.fillFromStock") || bm("production.create")) && shortVariants.length ? (
         <Section title="النواقص">
           <ul className="space-y-2">
             {shortVariants.map((v) => (
@@ -189,9 +192,11 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   <span className="font-medium">
                     {v.modelName} {v.finishName}
                   </span>
-                  <Button asChild size="sm">
-                    <Link href={`/production/new?contract=${c.id}&variant=${v.variantId}`}>اعمل طلب تصنيع</Link>
-                  </Button>
+                  {bm("production.create") ? (
+                    <Button asChild size="sm">
+                      <Link href={`/production/new?contract=${c.id}&variant=${v.variantId}`}>اعمل طلب تصنيع</Link>
+                    </Button>
+                  ) : null}
                 </div>
                 <ul className="mt-2 space-y-2">
                   {shortPieces
@@ -204,13 +209,15 @@ export default async function ContractPage({ params, searchParams }: { params: P
                             {x.pieceName} — ناقص <span className="num">{x.qtyShort}</span>
                             <span className="text-ink-2"> · متاح في المخزن: <span className="num">{f.inStock}</span></span>
                           </span>
-                          <FillFromStock
-                            contractId={c.id}
-                            requirementId={x.requirementId}
-                            inStock={f.inStock}
-                            onDisplay={f.onDisplay}
-                            displayAllowed={settings.displayUnitsReservable}
-                          />
+                          {bm("shortage.fillFromStock") ? (
+                            <FillFromStock
+                              contractId={c.id}
+                              requirementId={x.requirementId}
+                              inStock={f.inStock}
+                              onDisplay={f.onDisplay}
+                              displayAllowed={settings.displayUnitsReservable}
+                            />
+                          ) : null}
                         </li>
                       );
                     })}
@@ -253,7 +260,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                 </p>
                 {open ? (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {r.status === "PENDING" && isBM ? (
+                    {r.status === "PENDING" && bm("reservation.decide") ? (
                       <>
                         <ConfirmAction
                           label="وافق"
@@ -281,7 +288,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                         />
                       </>
                     ) : null}
-                    {r.status === "PENDING" && actor.role === "SALES" && r.requestedBy === actor.id ? (
+                    {r.status === "PENDING" && !bm("reservation.decide") && can(actor, "reservation.cancelPending") && r.requestedBy === actor.id ? (
                       <ConfirmAction
                         label="الغي الطلب"
                         variant="danger"
@@ -296,7 +303,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                         success="الطلب اتلغى"
                       />
                     ) : null}
-                    {r.status === "APPROVED" && isBM && r.allocations.length ? (
+                    {r.status === "APPROVED" && bm("reservation.cancelApproved") && r.allocations.length ? (
                       <ConfirmAction
                         label="الغي الحجز"
                         variant="danger"
@@ -365,7 +372,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
         </Section>
       ) : null}
 
-      {open && isBM ? (
+      {open && bm("contract.cancel") ? (
         <div className="mt-8 border-t border-sand pt-4">
           <ConfirmAction
             label={partlyDelivered ? "الغي الباقي من العقد" : "الغي العقد كله"}

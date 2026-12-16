@@ -3,7 +3,7 @@ import { prisma, withTx, type Prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { ForbiddenError } from "@/domain/core/errors";
-import { assertCan, canSeeCustomerPhone, scopeContracts, scopeProduction } from "@/lib/permissions";
+import { assertCan, canSeeCustomerPhone, roleFor, scopeContracts, scopeProduction, type PermSubject } from "@/lib/permissions";
 import { STATUS_AR, COMMITMENT_AR } from "@/domain/stock/state";
 import { movementLabel } from "@/domain/queries/units";
 import { REJECTION_REASON_AR } from "@/domain/production/labels";
@@ -259,8 +259,8 @@ export const REPORTS = {
 export type ReportKind = keyof typeof REPORTS;
 
 /** Which reports each role may download (Section 6: own branch / own warehouse / factory / everything). */
-export function reportsFor(actor: Pick<Actor, "role">): ReportKind[] {
-  switch (actor.role) {
+export function reportsFor(actor: PermSubject): ReportKind[] {
+  switch (roleFor(actor, "reports.view")) {
     case "BRANCH_MANAGER":
       return ["stock", "contracts", "production"];
     case "WAREHOUSE_MANAGER":
@@ -283,8 +283,9 @@ export async function buildReport(actor: Actor, kind: ReportKind): Promise<Buffe
   let sheet: SheetSpec;
   if (kind === "stock") {
     const where: Prisma.StockUnitWhereInput = { status: { notIn: ["DELIVERED", "VOID"] } };
-    if (actor.role === "BRANCH_MANAGER") where.locationId = actor.locationId ?? "-";
-    if (actor.role === "WAREHOUSE_MANAGER") where.location = { type: { in: ["WAREHOUSE", "TRANSIT"] } };
+    const as = roleFor(actor, "reports.view");
+    if (as === "BRANCH_MANAGER") where.locationId = actor.locationId ?? "-";
+    if (as === "WAREHOUSE_MANAGER") where.location = { type: { in: ["WAREHOUSE", "TRANSIT"] } };
     const units = await prisma.stockUnit.findMany({
       where,
       include: { pieceSku: { include: { pieceType: true, variant: { include: { model: { include: { category: true } }, finish: true } } } } },

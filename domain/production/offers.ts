@@ -3,6 +3,7 @@ import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { codes } from "@/domain/core/codes";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
+import { assertCan } from "@/lib/permissions";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, factoryManagers, notifyUsers } from "@/domain/core/notify";
@@ -60,7 +61,7 @@ export async function afterRelease(tx: Tx, _actor: Actor, released: ReleasedUnit
  * its lines reach zero, and tell the factory. First manager to act wins.
  */
 export async function acceptFreedOffer(actor: Actor, input: { requestId: string; offerId: string }) {
-  if (actor.role !== "BRANCH_MANAGER") throw new ForbiddenError("ده لمدير الفرع بس");
+  assertCan(actor, "production.create", "ده لمدير الفرع بس");
   return idempotent(input.requestId, actor.id, "offer.accept", async (tx) => {
     const offer = await tx.scheduledOffer.findUnique({ where: { id: input.offerId } });
     if (!offer) throw new NotFoundError("العرض ده مش موجود");

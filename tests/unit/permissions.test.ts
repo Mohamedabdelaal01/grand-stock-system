@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ACTIONS, MATRIX, can, scopeContracts, scopeProduction, canSeeCustomerPhone, ROLE_HOME } from "@/lib/permissions";
+import { ACTIONS, ACTION_AR, MATRIX, actingRoles, can, grantRole, roleFor, scopeContracts, scopeProduction, canSeeCustomerPhone, ROLE_HOME } from "@/lib/permissions";
+import { permissionRows } from "@/domain/admin/permissions";
 import type { Role } from "@/lib/generated/prisma/enums";
 
 const ROLES: Role[] = ["SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "COUNTER", "FACTORY_MANAGER", "CEO", "ADMIN"];
@@ -13,6 +14,11 @@ const EXPECT: Partial<Record<(typeof ACTIONS)[number], Role[]>> = {
   "production.advance": ["FACTORY_MANAGER"],
   "production.receive": ["WAREHOUSE_MANAGER"],
   "transfer.manage": ["WAREHOUSE_MANAGER", "BRANCH_MANAGER"],
+  // Owner 2026-12-16: the CEO approves every transfer between showrooms and the warehouse.
+  "transfer.approve": ["CEO"],
+  "contract.promisedDate": ["BRANCH_MANAGER"],
+  "delivery.partialApprove": ["BRANCH_MANAGER"],
+  "dashboard.view": ["CEO", "ADMIN"],
   "count.approve": ["WAREHOUSE_MANAGER", "CEO"],
   "admin.users": ["ADMIN"],
   "backup.run": ["ADMIN"],
@@ -65,5 +71,47 @@ describe("permissions matrix (Section 6)", () => {
   });
   it("every role has a home", () => {
     for (const r of ROLES) expect(ROLE_HOME[r]).toMatch(/^\//);
+  });
+});
+
+describe("per-account tasks (owner 2026-12-16)", () => {
+  const sales = { id: "s1", role: "SALES" as const, locationId: "b1", nameAr: "س" };
+
+  it("every task has an Arabic name and a group", () => {
+    for (const a of ACTIONS) expect(ACTION_AR[a].label.length).toBeGreaterThan(3);
+  });
+
+  it("a turned-off task is refused even though the role has it", () => {
+    expect(can({ role: "BRANCH_MANAGER", denies: ["reservation.decide"] }, "reservation.decide")).toBe(false);
+    expect(can({ role: "BRANCH_MANAGER", denies: ["reservation.decide"] }, "contract.cancel")).toBe(true);
+    // A deny wins over a grant of the same task.
+    expect(can({ role: "SALES", grants: ["production.receive"], denies: ["production.receive"] }, "production.receive")).toBe(false);
+  });
+
+  it("a given task follows the rules of the role it belongs to", () => {
+    expect(roleFor({ role: "SALES", grants: ["reservation.decide"] }, "reservation.decide")).toBe("BRANCH_MANAGER");
+    expect(roleFor({ role: "SALES", grants: ["production.receive"] }, "production.receive")).toBe("WAREHOUSE_MANAGER");
+    expect(roleFor({ role: "FACTORY_MANAGER", grants: ["transfer.approve"] }, "transfer.approve")).toBe("CEO");
+    expect(roleFor({ role: "SALES" }, "production.receive")).toBeNull();
+    // Branch-only tasks have no role to follow for accounts without a branch.
+    expect(grantRole("FACTORY_MANAGER", "contract.create")).toBeNull();
+    expect(grantRole("CEO", "user.signup.decide")).toBe("ADMIN");
+  });
+
+  it("scopes widen to the roles the account acts as", () => {
+    expect(scopeContracts(sales)).toEqual({ salesUserId: "s1" });
+    expect(scopeContracts({ ...sales, grants: ["reservation.decide"] })).toEqual({ OR: [{ salesUserId: "s1" }, { branchId: "b1" }] });
+    expect(scopeContracts({ ...sales, grants: ["production.receive"] })).toEqual({});
+    expect(actingRoles({ role: "SALES", grants: ["reservation.decide", "nonsense"] })).toEqual(["SALES", "BRANCH_MANAGER"]);
+    expect(scopeProduction({ id: "f", role: "COUNTER", locationId: null, nameAr: "ع" })).toEqual({ id: "00000000-0000-0000-0000-000000000000" });
+  });
+
+  it("the admin page warns with the original role and where the task works", () => {
+    const rows = permissionRows({ nameAr: "أحمد", role: "SALES", locationName: "فيصل", grants: ["reservation.decide"], denies: ["stock.view"] });
+    const decide = rows.find((r) => r.action === "reservation.decide")!;
+    expect(decide).toMatchObject({ inRole: false, on: true, blockedReason: null });
+    expect(decide.warning).toBe("المهمة دي أصلاً لـمدير فرع. متأكد إنك عايز تديها لـأحمد (سيلز)؟ هيعملها على فرعه بس (فيصل).");
+    expect(rows.find((r) => r.action === "stock.view")).toMatchObject({ inRole: true, on: false, warning: null });
+    expect(rows.find((r) => r.action === "production.receive")!.warning).toMatch(/زي مدير المخزن بالظبط/);
   });
 });

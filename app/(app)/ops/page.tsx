@@ -4,6 +4,7 @@ import { requireActor } from "@/lib/auth/session";
 import { PageHeader } from "@/components/domain/page";
 import { NavIcon } from "@/components/domain/icon";
 import type { IconName } from "@/lib/nav";
+import { actsAs } from "@/lib/permissions";
 
 export const metadata = { title: "العمليات" };
 
@@ -23,7 +24,7 @@ const ITEMS: { href: string; label: string; hint: string; icon: IconName }[] = [
 
 export default async function OpsPage() {
   const actor = await requireActor();
-  if (actor.role !== "WAREHOUSE_MANAGER") redirect("/");
+  if (actor.role !== "WAREHOUSE_MANAGER" && !actsAs(actor, "production.receive", "WAREHOUSE_MANAGER")) redirect("/");
   return (
     <>
       <PageHeader title="العمليات" />

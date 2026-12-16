@@ -275,6 +275,10 @@ model User {
   signupDecidedBy      String?          @map("signup_decided_by") @db.Uuid
   signupDecidedAt      DateTime?        @map("signup_decided_at") @db.Timestamptz(3)
   signupRejectReason   String?          @map("signup_reject_reason")
+  /// Owner 2026-12-16: per-account tasks on top of the role (lib/permissions.ts action keys).
+  permGrants           String[]         @default([]) @map("perm_grants")
+  /// Tasks of the role that ADMIN turned off for this account.
+  permDenies           String[]         @default([]) @map("perm_denies")
 
   location           Location?                 @relation(fields: [locationId], references: [id])
   factoryDivision    FactoryDivision?          @relation(fields: [factoryDivisionId], references: [id])

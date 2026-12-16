@@ -75,10 +75,10 @@ const TRF: Record<TransferStatus, { tone: Tone; label: string }> = {
   RECEIVED: { tone: "done", label: "اتستلم" },
   CANCELLED: { tone: "cancelled", label: "ملغي" },
 };
-/** With the acceptance fields: "مستني الموافقة" / "اتوافق — لسه ما اتبعتش" / "اترفض". */
+/** With the acceptance fields: "مستني موافقة المدير" / "اتوافق — لسه ما اتبعتش" / "اترفض". */
 export function TransferBadge({ status, t }: { status: TransferStatus; t?: { needsAcceptance: boolean; acceptedAt: Date | null; rejectedAt: Date | null } }) {
   if (t?.needsAcceptance && status === "DRAFT") {
-    return t.acceptedAt ? <ToneBadge tone="held">اتوافق — لسه ما اتبعتش</ToneBadge> : <ToneBadge tone="held">مستني الموافقة</ToneBadge>;
+    return t.acceptedAt ? <ToneBadge tone="held">اتوافق — لسه ما اتبعتش</ToneBadge> : <ToneBadge tone="held">مستني موافقة المدير</ToneBadge>;
   }
   if (status === "CANCELLED" && t?.rejectedAt) return <ToneBadge tone="cancelled">اترفض</ToneBadge>;
   return <ToneBadge tone={TRF[status].tone}>{TRF[status].label}</ToneBadge>;

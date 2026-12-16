@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import type { Actor } from "@/domain/core/actor";
 import { NotFoundError } from "@/domain/core/errors";
-import { canSeeCustomerPhone, scopeContracts } from "@/lib/permissions";
+import { actsAs, canSeeCustomerPhone, scopeContracts } from "@/lib/permissions";
 import { requirementStatus } from "@/domain/contracts/requirements";
 
 export type SegmentKind = "held" | "reserved" | "ready" | "production" | "delivered" | "returned" | "short";
@@ -201,7 +201,7 @@ export async function getContract(actor: Actor, id: string) {
 /** Contracts with deliverable units at a location type (for the delivery picker). */
 export async function deliverableContracts(actor: Actor, q?: string) {
   const locFilter: Prisma.StockUnitWhereInput =
-    actor.role === "WAREHOUSE_MANAGER" ? { location: { type: "WAREHOUSE" } } : { locationId: actor.locationId ?? "-" };
+    actsAs(actor, "delivery.deliver", "WAREHOUSE_MANAGER") ? { location: { type: "WAREHOUSE" } } : { locationId: actor.locationId ?? "-" };
   const allocs = await prisma.allocation.findMany({
     where: {
       isActive: true,

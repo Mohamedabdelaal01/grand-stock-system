@@ -28,23 +28,22 @@ export default async function NewTransferPage({ searchParams }: { searchParams: 
     orderBy: [{ type: "desc" }, { sort: "asc" }],
     select: { id: true, nameAr: true, type: true },
   });
-  // A branch manager sends from his own showroom; the warehouse manager from any place.
-  const fromId =
-    actor.role === "BRANCH_MANAGER"
-      ? actor.locationId ?? ""
-      : locations.find((l) => l.id === sp.from)?.id ?? locations.find((l) => l.type === "WAREHOUSE")?.id ?? "";
+  // The warehouse manager sends from any place; anyone else from his own place.
+  const anywhere = actor.role === "WAREHOUSE_MANAGER";
+  const fromId = !anywhere
+    ? actor.locationId ?? ""
+    : locations.find((l) => l.id === sp.from)?.id ?? locations.find((l) => l.type === "WAREHOUSE")?.id ?? "";
   const [free, tree] = await Promise.all([fromId ? freeAt(fromId) : Promise.resolve({} as Record<string, number>), catalogTree()]);
   const variants = tree.variants.filter((v) => v.pieces.some((p) => (free[p.id] ?? 0) > 0));
   const models = tree.models.filter((m) => variants.some((v) => v.modelId === m.id));
   return (
     <>
-      <PageHeader back={{ href: "/transfers", label: "التحويلات" }} title="نقل قطع أو أطقم" subtitle="اختار الموديل والقطع، واللي رايح له بيوافق الأول" />
+      <PageHeader back={{ href: "/transfers", label: "التحويلات" }} title="نقل قطع أو أطقم" subtitle="اختار الموديل والقطع، ومدير الشركة بيوافق الأول" />
       <NewTransferForm
         key={fromId}
         locations={locations}
         fromId={fromId}
-        fromFixed={actor.role === "BRANCH_MANAGER"}
-        senderIsWarehouse={actor.role === "WAREHOUSE_MANAGER"}
+        fromFixed={!anywhere}
         tree={{ ...tree, models, variants }}
         free={free}
       />

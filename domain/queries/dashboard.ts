@@ -1,8 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { getSettings } from "@/domain/core/settings";
-import { scopeContracts } from "@/lib/permissions";
-import { ForbiddenError } from "@/domain/core/errors";
+import { assertCan, scopeContracts } from "@/lib/permissions";
 
 const DAY = 86_400_000;
 
@@ -26,7 +25,7 @@ export async function agingReservations(actor: Actor) {
 
 /** CEO dashboard numbers (Section 7). Every number has a drill-down link in the page. */
 export async function ceoDashboard(actor: Actor) {
-  if (actor.role !== "CEO" && actor.role !== "ADMIN") throw new ForbiddenError("لوحة المتابعة للمدير العام بس");
+  assertCan(actor, "dashboard.view", "لوحة المتابعة للمدير العام بس");
   const now = Date.now();
   const since90 = new Date(now - 90 * DAY);
   const [locations, unitGroups, contractGroups, pendingHolds, openProd, readyDurations, aging, counts, aged, users, models] = await Promise.all([
