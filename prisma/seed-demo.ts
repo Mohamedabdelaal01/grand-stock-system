@@ -81,11 +81,14 @@ const DEMO_PHOTO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAA
 async function makeUser(nameAr: string, username: string, role: Actor["role"], locationId: string | null, divisionCode?: string): Promise<Actor> {
   const existing = await prisma.user.findUnique({ where: { username } });
   const division = divisionCode ? await prisma.factoryDivision.findUniqueOrThrow({ where: { code: divisionCode } }) : null;
+  // Skip numbers already taken (an older demo DB may hold users created in another order).
+  let ph = phone();
+  while (!existing && (await prisma.user.findUnique({ where: { phone: ph } }))) ph = phone();
   const u =
     existing ??
     (await prisma.user.create({
       data: {
-        nameAr, username, phone: phone(), role, locationId, passwordHash: await hashPassword(DEMO_PASSWORD), mustChangePassword: false,
+        nameAr, username, phone: ph, role, locationId, passwordHash: await hashPassword(DEMO_PASSWORD), mustChangePassword: false,
         ...(division ? { factoryDivisionId: division.id, factoryDivisionSetAt: new Date() } : {}),
       },
     }));
