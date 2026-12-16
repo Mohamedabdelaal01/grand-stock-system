@@ -48,6 +48,9 @@ export interface SessionUser {
   canSwitch: boolean;
   /** Demo: set while the tester acts as someone else — the tester's own name. */
   actingFor: string | null;
+  /** Admin "الصلاحيات": tasks given on top of the role, and tasks turned off. */
+  grants: string[];
+  denies: string[];
 }
 
 /** Validate the session cookie (once per request). Sliding expiry: extended at most daily. */
@@ -84,13 +87,19 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     mustChangePassword: real.mustChangePassword,
     username: u.username,
     phone: u.phone,
+    grants: u.permGrants,
+    denies: u.permDenies,
   };
 });
 
 export async function getActor(): Promise<Actor | null> {
   const u = await getSessionUser();
   if (!u) return null;
-  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId, ip: await clientIp() };
+  return actorOf(u);
+}
+
+async function actorOf(u: SessionUser): Promise<Actor> {
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId, grants: u.grants, denies: u.denies, ip: await clientIp() };
 }
 
 /** For pages: redirect to login (or to the forced password change). */
@@ -102,6 +111,5 @@ export async function requireUser(next?: string): Promise<SessionUser> {
 }
 
 export async function requireActor(): Promise<Actor> {
-  const u = await requireUser();
-  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId, ip: await clientIp() };
+  return actorOf(await requireUser());
 }

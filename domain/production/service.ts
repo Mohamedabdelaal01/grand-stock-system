@@ -12,7 +12,7 @@ import { cairoDay, locationName } from "@/domain/notifications/facts";
 import type { NotificationInput } from "@/domain/notifications/notify";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { qtySchema, reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
-import { assertCan, assertOwnBranch } from "@/lib/permissions";
+import { assertCan, assertOwnBranch, roleFor } from "@/lib/permissions";
 import { assertDivisionAccess, divisionForVariant } from "@/domain/factory/divisions";
 import { evaluateCoordination } from "@/domain/factory/coordination";
 import { cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
@@ -355,16 +355,17 @@ export async function cancelProduction(
   const reason = reasonSchema.parse(input.reason);
   return idempotent(input.requestId, actor.id, "production.cancel", async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
-    if (actor.role === "BRANCH_MANAGER") assertOwnBranch(actor, pr.branchId, "الطلب ده مش من فرعك");
+    const as = roleFor(actor, "production.cancel")!;
+    if (as === "BRANCH_MANAGER") assertOwnBranch(actor, pr.branchId, "الطلب ده مش من فرعك");
     assertDivisionAccess(actor, pr.divisionId);
-    assertCanCancelProduction(actor.role, pr.status);
+    assertCanCancelProduction(as, pr.status);
     await tx.productionRequest.update({
       where: { id: pr.id },
       data: { status: "CANCELLED", cancelReason: reason, cancelledAt: new Date() },
     });
     await closeOffersForRequest(tx, pr.id);
     await audit(tx, actor, "production.cancel", "production_request", pr.id, { status: pr.status }, { status: "CANCELLED", reason });
-    if (actor.role === "BRANCH_MANAGER") {
+    if (as === "BRANCH_MANAGER") {
       await notifyUsers(tx, await factoryManagers(tx, pr.divisionId), {
         type: "production.cancelled",
         titleAr: `طلب ${pr.code} اتلغى من الفرع`,

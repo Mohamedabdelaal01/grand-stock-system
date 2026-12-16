@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
-import { can } from "@/lib/permissions";
+import { can, roleFor } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { getCount } from "@/domain/queries/ops";
 import { pieceName, movementLabel } from "@/domain/queries/units";
@@ -34,8 +34,9 @@ export default async function CountPage({ params }: { params: Promise<{ id: stri
     if (isDomainError(e)) notFound();
     throw e;
   }
-  const canScan = s.status === "OPEN" && (actor.role === "WAREHOUSE_MANAGER" || (actor.role === "COUNTER" && s.assignedTo === actor.id));
-  const showExpected = !s.isBlind || actor.role !== "COUNTER";
+  const scanAs = roleFor(actor, "count.scan");
+  const canScan = s.status === "OPEN" && (scanAs === "WAREHOUSE_MANAGER" || (scanAs === "COUNTER" && s.assignedTo === actor.id));
+  const showExpected = !s.isBlind || (scanAs !== "COUNTER" && actor.role !== "COUNTER");
   const expected = showExpected
     ? await prisma.stockUnit.count({
         where: {
@@ -49,7 +50,7 @@ export default async function CountPage({ params }: { params: Promise<{ id: stri
   const settings = await getSettings(prisma);
   const adjustable = pending.filter((v) => v.kind !== "UNKNOWN_LABEL").length;
   const needsCeo = adjustable > settings.countApprovalThreshold;
-  const mayApprove = s.status === "SUBMITTED" && can(actor, "count.approve") && (needsCeo ? actor.role === "CEO" : true);
+  const mayApprove = s.status === "SUBMITTED" && can(actor, "count.approve") && (needsCeo ? roleFor(actor, "count.approve") === "CEO" : true);
   const moves = s.status === "SUBMITTED" ? await movementsDuringSession(s.id) : [];
   return (
     <>

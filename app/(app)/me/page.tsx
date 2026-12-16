@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/session";
 import { ROLE_AR } from "@/lib/permissions";
-import { MORE, TABS } from "@/lib/nav";
+import { navFor } from "@/lib/nav";
 import { logoutAction } from "@/app/(auth)/actions";
 import { PageHeader, Code } from "@/components/domain/page";
 import { NavIcon } from "@/components/domain/icon";
@@ -11,7 +11,8 @@ export const metadata = { title: "حسابي" };
 
 export default async function MePage() {
   const u = await requireUser();
-  const links = [...TABS[u.role], ...MORE[u.role]].filter((l, i, a) => a.findIndex((x) => x.href === l.href) === i);
+  const nav = navFor(u);
+  const links = [...nav.tabs, ...nav.more].filter((l, i, a) => a.findIndex((x) => x.href === l.href) === i);
   return (
     <>
       <PageHeader title={u.nameAr} subtitle={`${ROLE_AR[u.role]}${u.locationName ? ` — ${u.locationName}` : ""}`} />

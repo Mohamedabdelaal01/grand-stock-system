@@ -5,12 +5,12 @@ import { codes } from "@/domain/core/codes";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { branchManagers, factoryManagers, notifyUsers, usersWithPermission, warehouseManagers } from "@/domain/core/notify";
 import { cairoTime, firstName, locationName } from "@/domain/notifications/facts";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { evaluateCoordination } from "@/domain/factory/coordination";
 import { getSettings } from "@/domain/core/settings";
-import { assertCan, assertOwnBranch } from "@/lib/permissions";
+import { actsAs, assertCan, assertOwnBranch } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import { freeCounts, pickFreeUnits, releaseAllocation, type ReleasedUnit } from "@/domain/reservations/allocate";
 import { afterRelease } from "@/domain/production/offers";
@@ -230,7 +230,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       tx,
       input.lines.map((l) => l.variantId),
     );
-    const isManager = actor.role === "BRANCH_MANAGER";
+    const isManager = actsAs(actor, "reservation.decide", "BRANCH_MANAGER");
     const reservationId = crypto.randomUUID();
     let reservationCreated = false;
     let held = 0;
@@ -327,7 +327,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         sentToFactory = true;
       } else {
         await tx.contract.update({ where: { id: contractId }, data: { farApprovedAt: null, farDecidedBy: null } });
-        await notifyUsers(tx, await branchManagers(tx, branchId), {
+        await notifyUsers(tx, await usersWithPermission(tx, "reservation.decide", branchId), {
           type: "contract.far_pending",
           titleAr: `عقد ${contractNo} تسليمه بعيد ومستني موافقتك`,
           bodyAr: `${actor.nameAr} سجّل ${short} قطعة — مش هتتمسك من المخزن. وافق عشان تتبعت للمصنع، وهتتحجز أوتوماتيك يوم ${dayLabel(reserveFrom)}`,
@@ -335,7 +335,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         });
       }
     } else if (!isManager) {
-      const managers = await branchManagers(tx, branchId);
+      const managers = await usersWithPermission(tx, "reservation.decide", branchId);
       await notifyUsers(tx, managers, {
         type: held ? "hold.pending" : "contract.short",
         titleAr: held ? `عقد ${contractNo} مستني موافقتك` : `عقد ${contractNo} كله ناقص`,
@@ -576,7 +576,8 @@ export async function cancelReservation(
   assertCan(actor, "reservation.cancelPending");
   return idempotent(input.requestId, actor.id, "reservation.cancel", async (tx) => {
     const r = await lockReservation(tx, input.reservationId);
-    if (actor.role === "SALES") {
+    const asManager = actsAs(actor, "reservation.cancelApproved", "BRANCH_MANAGER");
+    if (!asManager) {
       if (r.requestedBy !== actor.id) throw new ForbiddenError("ده مش طلبك");
       if (r.status !== "PENDING") throw new DomainError("تقدر تلغي الطلب وهو لسه مستني الموافقة بس — كلّم مدير الفرع");
     } else {
@@ -596,7 +597,7 @@ export async function cancelReservation(
       data: { status: "CANCELLED", reason: input.reason?.trim() || null, decidedBy: actor.id, decidedAt: new Date() },
     });
     await audit(tx, actor, "reservation.cancel", "reservation", r.id, { status: r.status }, { status: "CANCELLED", reason: input.reason });
-    const notifyIds = actor.role === "SALES" ? await branchManagers(tx, r.branchId) : [r.requestedBy];
+    const notifyIds = !asManager ? await branchManagers(tx, r.branchId) : [r.requestedBy];
     await notifyUsers(tx, notifyIds, {
       type: "reservation.cancelled",
       titleAr: `اتلغى حجز عقد ${r.contract.contractNumber}`,
@@ -698,7 +699,7 @@ export const promisedDateSchema = z.object({
  * Sales and the managers of the divisions that still owe pieces on the contract are told.
  */
 export async function updatePromisedDate(actor: Actor, raw: z.input<typeof promisedDateSchema>) {
-  if (actor.role !== "BRANCH_MANAGER") throw new ForbiddenError("تغيير ميعاد التسليم لمدير الفرع بس");
+  assertCan(actor, "contract.promisedDate", "تغيير ميعاد التسليم لمدير الفرع بس");
   const input = promisedDateSchema.parse(raw);
   return idempotent(input.requestId, actor.id, "contract.promised_date", async (tx) => {
     await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${input.contractId}::uuid FOR UPDATE`;

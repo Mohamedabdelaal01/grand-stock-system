@@ -1,4 +1,5 @@
 import type { Role } from "@/lib/generated/prisma/enums";
+import { actsAs, can, canSeeFactory, canUseInbox, isAction, type Action, type PermSubject } from "@/lib/permissions";
 
 export type IconName =
   | "boxes" | "file-plus" | "files" | "bell" | "inbox" | "factory" | "home" | "scan" | "wrench" | "list"
@@ -108,3 +109,95 @@ export const MORE: Record<Role, NavItem[]> = {
     { href: "/notifications", label: "الإشعارات", icon: "bell" },
   ],
 };
+
+/**
+ * Owner 2026-12-16 (admin "الصلاحيات"): a link shows only when the account may do one of these
+ * tasks; links not listed stay with the role. Tasks given to an account add their page.
+ */
+const NEEDS: Record<string, readonly Action[]> = {
+  "/stock": ["stock.view"],
+  "/contracts/new": ["contract.create"],
+  "/contracts": ["contract.view"],
+  "/notifications": ["notifications.view"],
+  "/production": ["production.view"],
+  "/production/new": ["production.create"],
+  "/opening-balance": ["units.opening"],
+  "/transfers": ["transfer.view", "transfer.manage", "transfer.receive", "transfer.approve"],
+  "/returns": ["return.view"],
+  "/reports": ["reports.view"],
+  "/units": ["units.view"],
+  "/counts": ["count.scan", "count.manage", "count.approve"],
+  "/labels": ["labels.print"],
+  "/catalog": ["catalog.view", "catalog.edit"],
+  "/quality": ["quality.view"],
+  "/dashboard": ["dashboard.view"],
+  "/audit": ["audit.view"],
+  "/backups": ["backup.view"],
+  "/deliver": ["delivery.deliver"],
+  "/admin": ["admin.view"],
+  "/admin/users": ["admin.view"],
+  "/admin/locations": ["admin.locations"],
+  "/admin/settings": ["admin.settings"],
+};
+
+/** The page a task given to an account outside its role opens. */
+const GRANT_LINKS: Partial<Record<Action, NavItem>> = {
+  "contract.create": { href: "/contracts/new", label: "عقد جديد", icon: "file-plus" },
+  "contract.view": { href: "/contracts", label: "العقود", icon: "files" },
+  "reservation.decide": { href: "/inbox", label: "المطلوب مني", icon: "inbox" },
+  "production.view": { href: "/production", label: "طلبات التصنيع", icon: "factory" },
+  "production.create": { href: "/production/new", label: "طلب تصنيع جديد", icon: "file-plus" },
+  "production.advance": { href: "/factory", label: "طلب المصنع", icon: "factory" },
+  "production.receive": { href: "/warehouse", label: "استلام المصنع", icon: "home" },
+  "quality.view": { href: "/quality", label: "جودة المصنع", icon: "clipboard" },
+  "transfer.view": { href: "/transfers", label: "التحويلات", icon: "truck" },
+  "transfer.manage": { href: "/transfers", label: "التحويلات", icon: "truck" },
+  "transfer.receive": { href: "/transfers", label: "التحويلات", icon: "truck" },
+  "transfer.approve": { href: "/transfers", label: "التحويلات", icon: "truck" },
+  "count.scan": { href: "/counts", label: "الجرد", icon: "clipboard" },
+  "count.manage": { href: "/counts", label: "الجرد", icon: "clipboard" },
+  "count.approve": { href: "/counts", label: "الجرد", icon: "clipboard" },
+  "labels.print": { href: "/labels", label: "طباعة ملصقات", icon: "printer" },
+  "catalog.view": { href: "/catalog", label: "الكتالوج", icon: "tags" },
+  "catalog.edit": { href: "/catalog", label: "الكتالوج", icon: "tags" },
+  "units.view": { href: "/units", label: "الوحدات", icon: "scan" },
+  "units.add": { href: "/units", label: "الوحدات", icon: "scan" },
+  "units.opening": { href: "/opening-balance", label: "رصيد افتتاحي", icon: "list" },
+  "delivery.deliver": { href: "/deliver", label: "تسليم العقود", icon: "truck" },
+  "return.view": { href: "/returns", label: "المرتجعات", icon: "history" },
+  "return.record": { href: "/returns", label: "المرتجعات", icon: "history" },
+  "return.decide": { href: "/returns", label: "المرتجعات", icon: "history" },
+  "dashboard.view": { href: "/dashboard", label: "اللوحة", icon: "gauge" },
+  "reports.view": { href: "/reports", label: "التقارير", icon: "sheet" },
+  "audit.view": { href: "/audit", label: "سجل العمليات", icon: "history" },
+  "backup.view": { href: "/backups", label: "النسخ", icon: "shield" },
+  "stock.view": { href: "/stock", label: "المخزون", icon: "boxes" },
+  "admin.view": { href: "/admin/users", label: "المستخدمين", icon: "users" },
+  "admin.users": { href: "/admin/users", label: "المستخدمين", icon: "users" },
+  "admin.locations": { href: "/admin/locations", label: "الفروع والمخازن", icon: "map-pin" },
+  "admin.settings": { href: "/admin/settings", label: "الإعدادات", icon: "settings" },
+  "notifications.view": { href: "/notifications", label: "الإشعارات", icon: "bell" },
+};
+
+type NavUser = PermSubject & { locationId: string | null };
+
+function allowed(u: NavUser, href: string) {
+  if (href === "/inbox") return canUseInbox(u);
+  if (href === "/factory" || href === "/factory/shared") return canSeeFactory(u);
+  if (href === "/factory/requests") return canSeeFactory(u) || can(u, "production.receive");
+  if (href === "/warehouse" || href === "/ops") return u.role === "WAREHOUSE_MANAGER" || actsAs(u, "production.receive", "WAREHOUSE_MANAGER");
+  const needs = NEEDS[href];
+  return !needs || needs.some((a) => can(u, a));
+}
+
+/** The account's menu: its role's links it may still use, plus pages of tasks given to it. */
+export function navFor(u: NavUser): { tabs: NavItem[]; more: NavItem[] } {
+  const tabs = TABS[u.role].filter((t) => allowed(u, t.href));
+  const more = MORE[u.role].filter((m) => allowed(u, m.href) && !tabs.some((t) => t.href === m.href));
+  for (const g of u.grants ?? []) {
+    const link = isAction(g) ? GRANT_LINKS[g] : undefined;
+    if (!link || !allowed(u, link.href) || tabs.some((t) => t.href === link.href) || more.some((m) => m.href === link.href)) continue;
+    more.push(link);
+  }
+  return { tabs, more };
+}

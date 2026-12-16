@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/session";
 import { getBackupStatus } from "@/domain/backup/status";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ function tokenOk(req: Request) {
 /** D8 status as JSON for ADMIN/CEO or an external monitor holding HEALTH_TOKEN. 503 when unhealthy. */
 export async function GET(req: Request) {
   const u = await getSessionUser();
-  if (!tokenOk(req) && !(u && (u.role === "ADMIN" || u.role === "CEO"))) {
+  if (!tokenOk(req) && !can(u, "backup.view")) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const s = await getBackupStatus();

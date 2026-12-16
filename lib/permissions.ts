@@ -17,6 +17,7 @@ export const ACTIONS = [
   "reservation.cancelPending",
   "reservation.cancelApproved",
   "contract.cancel",
+  "contract.promisedDate",
   "production.view",
   "production.create",
   "production.advance",
@@ -32,9 +33,11 @@ export const ACTIONS = [
   "shortage.fillFromStock",
   "labels.print",
   "delivery.deliver",
+  "delivery.partialApprove",
   "transfer.manage",
   "transfer.receive",
   "transfer.view",
+  "transfer.approve",
   "count.scan",
   "count.manage",
   "count.approve",
@@ -51,6 +54,7 @@ export const ACTIONS = [
   "admin.locations",
   "admin.settings",
   "admin.view",
+  "dashboard.view",
   "reports.view",
   "audit.view",
   "backup.view",
@@ -62,6 +66,61 @@ export type Action = (typeof ACTIONS)[number];
 
 const R = (...roles: Role[]) => roles;
 
+/** Admin "الصلاحيات" page: what each task is called, grouped like the system's menus. */
+export const ACTION_AR: Record<Action, { label: string; group: string }> = {
+  "stock.view": { label: "يشوف المخزون", group: "المخزون" },
+  "units.view": { label: "يشوف القطع وتفاصيلها", group: "المخزون" },
+  "units.add": { label: "يضيف قطع جديدة للمخزون", group: "المخزون" },
+  "units.opening": { label: "يسجّل رصيد افتتاحي / رصيد المعرض", group: "المخزون" },
+  "units.condition": { label: "يغيّر حالة قطعة (تالفة، مفقودة…)", group: "المخزون" },
+  "units.photos": { label: "يضيف صور للقطع", group: "المخزون" },
+  "units.void": { label: "يلغي قطعة اتسجلت غلط", group: "المخزون" },
+  "labels.print": { label: "يطبع الملصقات", group: "المخزون" },
+  "catalog.view": { label: "يشوف الكتالوج", group: "المخزون" },
+  "catalog.edit": { label: "يعدّل الكتالوج", group: "المخزون" },
+  "contract.create": { label: "يسجّل عقد جديد", group: "العقود" },
+  "contract.view": { label: "يشوف العقود", group: "العقود" },
+  "reservation.decide": { label: "يوافق أو يرفض حجز العقود", group: "العقود" },
+  "reservation.cancelPending": { label: "يلغي حجز لسه ما اتوافقش عليه", group: "العقود" },
+  "reservation.cancelApproved": { label: "يلغي حجز متوافق عليه", group: "العقود" },
+  "contract.cancel": { label: "يلغي عقد", group: "العقود" },
+  "contract.promisedDate": { label: "يغيّر ميعاد التسليم للعميل", group: "العقود" },
+  "shortage.fillFromStock": { label: "يكمّل نواقص العقود من المخزون", group: "العقود" },
+  "delivery.deliver": { label: "يسلّم العقود للعملاء", group: "العقود" },
+  "delivery.partialApprove": { label: "يوافق على تسليم جزئي", group: "العقود" },
+  "return.record": { label: "يسجّل مرتجع من عميل", group: "المرتجعات" },
+  "return.decide": { label: "يقرر في المرتجع (بديل ولا لأ)", group: "المرتجعات" },
+  "return.view": { label: "يشوف المرتجعات", group: "المرتجعات" },
+  "production.view": { label: "يشوف طلبات التصنيع", group: "المصنع" },
+  "production.create": { label: "يعمل طلب تصنيع", group: "المصنع" },
+  "attachment.upload": { label: "يرفع PDF العقد مع طلب التصنيع", group: "المصنع" },
+  "attachment.view": { label: "يفتح ملفات الطلبات (PDF وصور)", group: "المصنع" },
+  "production.advance": { label: "يحرّك طلبات التصنيع (بدأ، جاهز)", group: "المصنع" },
+  "production.cancel": { label: "يلغي طلب تصنيع", group: "المصنع" },
+  "production.receive": { label: "يستلم إنتاج المصنع في المخزن", group: "المصنع" },
+  "production.reject": { label: "يرفض قطع من المصنع وقت الاستلام", group: "المصنع" },
+  "quality.view": { label: "يشوف جودة المصنع", group: "المصنع" },
+  "transfer.view": { label: "يشوف النقل والتحويلات", group: "النقل" },
+  "transfer.manage": { label: "يعمل نقل ويبعته", group: "النقل" },
+  "transfer.receive": { label: "يستلم النقل اللي جاي له", group: "النقل" },
+  "transfer.approve": { label: "يوافق أو يرفض النقل", group: "النقل" },
+  "count.scan": { label: "يعدّ في الجرد", group: "الجرد" },
+  "count.manage": { label: "يفتح جلسات الجرد", group: "الجرد" },
+  "count.approve": { label: "يعتمد الجرد", group: "الجرد" },
+  "dashboard.view": { label: "يشوف لوحة الشركة", group: "المتابعة" },
+  "reports.view": { label: "يشوف التقارير", group: "المتابعة" },
+  "audit.view": { label: "يشوف سجل العمليات", group: "المتابعة" },
+  "notifications.view": { label: "يشوف الإشعارات", group: "المتابعة" },
+  "user.signup.decide": { label: "يوافق على حسابات السيلز الجديدة", group: "الإدارة" },
+  "admin.view": { label: "يدخل صفحات الإدارة", group: "الإدارة" },
+  "admin.users": { label: "يضيف ويعدّل الحسابات وصلاحياتها", group: "الإدارة" },
+  "admin.locations": { label: "يعدّل الفروع والمخازن", group: "الإدارة" },
+  "admin.settings": { label: "يغيّر إعدادات السيستم", group: "الإدارة" },
+  "backup.view": { label: "يشوف حالة النسخ الاحتياطي", group: "الإدارة" },
+  "backup.export": { label: "ينزّل نسخة Excel كاملة", group: "الإدارة" },
+  "backup.run": { label: "يعمل نسخة احتياطية دلوقتي", group: "الإدارة" },
+};
+
 export const MATRIX: Record<Action, readonly Role[]> = {
   "stock.view": R("SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN"),
   "contract.create": R("SALES", "BRANCH_MANAGER"),
@@ -70,6 +129,7 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "reservation.cancelPending": R("SALES", "BRANCH_MANAGER"),
   "reservation.cancelApproved": R("BRANCH_MANAGER"),
   "contract.cancel": R("BRANCH_MANAGER"),
+  "contract.promisedDate": R("BRANCH_MANAGER"),
   "production.view": R("BRANCH_MANAGER", "WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN", "SALES"),
   "production.create": R("BRANCH_MANAGER"),
   "production.advance": R("FACTORY_MANAGER"),
@@ -85,9 +145,12 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "shortage.fillFromStock": R("BRANCH_MANAGER"),
   "labels.print": R("WAREHOUSE_MANAGER", "ADMIN"),
   "delivery.deliver": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER"),
+  "delivery.partialApprove": R("BRANCH_MANAGER"),
   "transfer.manage": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER"),
   "transfer.receive": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER"),
   "transfer.view": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "CEO"),
+  /** Owner 2026-12-16: every move between showrooms and the warehouse waits for the CEO. */
+  "transfer.approve": R("CEO"),
   "count.scan": R("WAREHOUSE_MANAGER", "COUNTER"),
   "count.manage": R("WAREHOUSE_MANAGER"),
   "count.approve": R("WAREHOUSE_MANAGER", "CEO"),
@@ -107,6 +170,7 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "admin.locations": R("ADMIN"),
   "admin.settings": R("ADMIN"),
   "admin.view": R("CEO", "ADMIN"),
+  "dashboard.view": R("CEO", "ADMIN"),
   "reports.view": R("BRANCH_MANAGER", "WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN"),
   "audit.view": R("BRANCH_MANAGER", "WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN"),
   "backup.view": R("CEO", "ADMIN"),
@@ -115,12 +179,62 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "notifications.view": R("SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "COUNTER", "FACTORY_MANAGER", "CEO", "ADMIN"),
 };
 
-export function can(actor: Pick<Actor, "role"> | null | undefined, action: Action): boolean {
-  if (!actor) return false;
-  return MATRIX[action].includes(actor.role);
+/** What `can()` needs: the role plus the account's own grants and denies (admin "الصلاحيات"). */
+export type PermSubject = Pick<Actor, "role"> & { grants?: readonly string[] | null; denies?: readonly string[] | null };
+
+const BRANCH_ROLES: readonly Role[] = ["SALES", "BRANCH_MANAGER"];
+const NON_BRANCH_ORDER: readonly Role[] = ["WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN", "COUNTER"];
+export const isBranchRole = (role: Role) => BRANCH_ROLES.includes(role);
+
+/**
+ * Owner 2026-12-16: a task given to an account outside its role follows the rules of the role it
+ * belongs to. A showroom account (sales / branch manager) doing a branch task does it as that
+ * branch's manager, on its own branch only; anything else follows the task's own role (e.g. a
+ * salesman given "استلام إنتاج المصنع" receives like the warehouse manager).
+ * Null: the task can't be given to this role (a branch-only task for an account with no branch).
+ */
+export function grantRole(role: Role, action: Action): Role | null {
+  const home = MATRIX[action];
+  if (home.includes(role)) return role;
+  if (isBranchRole(role)) {
+    if (home.includes("BRANCH_MANAGER")) return "BRANCH_MANAGER";
+    if (home.includes("SALES")) return "SALES";
+  }
+  return NON_BRANCH_ORDER.find((r) => home.includes(r)) ?? null;
 }
 
-export function assertCan(actor: Pick<Actor, "role">, action: Action, message?: string) {
+/** The role whose rules apply when this account does the task; null = not allowed. */
+export function roleFor(actor: PermSubject | null | undefined, action: Action): Role | null {
+  if (!actor) return null;
+  if (actor.denies?.includes(action)) return null;
+  if (MATRIX[action].includes(actor.role)) return actor.role;
+  if (actor.grants?.includes(action)) return grantRole(actor.role, action);
+  return null;
+}
+
+export function can(actor: PermSubject | null | undefined, action: Action): boolean {
+  return roleFor(actor, action) !== null;
+}
+
+/** The account does this task under the rules of `role` (its own role or a granted task). */
+export function actsAs(actor: PermSubject | null | undefined, action: Action, role: Role): boolean {
+  return roleFor(actor, action) === role;
+}
+
+/** Every role whose rules the account follows for at least one task (its own role first). */
+export function actingRoles(actor: PermSubject): Role[] {
+  const out = new Set<Role>([actor.role]);
+  for (const g of actor.grants ?? []) {
+    if (!isAction(g) || actor.denies?.includes(g)) continue;
+    const r = grantRole(actor.role, g);
+    if (r) out.add(r);
+  }
+  return [...out];
+}
+
+export const isAction = (x: string): x is Action => (ACTIONS as readonly string[]).includes(x);
+
+export function assertCan(actor: PermSubject, action: Action, message?: string) {
   if (!can(actor, action)) throw new ForbiddenError(message);
 }
 
@@ -128,39 +242,69 @@ export function assertOwnBranch(actor: Actor, branchId: string, message = "ده 
   if (!actor.locationId || actor.locationId !== branchId) throw new ForbiddenError(message);
 }
 
+const NONE = "00000000-0000-0000-0000-000000000000";
+
+/** OR of the scopes of every role the account acts as; `{}` wins, "nothing" (null) drops out. */
+export function unionScope<T extends object>(actor: Actor, one: (role: Role) => T | null): T {
+  const parts: T[] = [];
+  for (const role of actingRoles(actor)) {
+    const w = one(role);
+    if (!w) continue;
+    if (!Object.keys(w).length) return {} as T;
+    parts.push(w);
+  }
+  if (!parts.length) return { id: NONE } as T;
+  return (parts.length === 1 ? parts[0] : { OR: parts }) as T;
+}
+
 /** Contracts visible to the actor. */
 export function scopeContracts(actor: Actor): Prisma.ContractWhereInput {
-  switch (actor.role) {
-    case "SALES":
-      return { salesUserId: actor.id };
-    case "BRANCH_MANAGER":
-      return { branchId: actor.locationId ?? "00000000-0000-0000-0000-000000000000" };
-    case "WAREHOUSE_MANAGER":
-    case "CEO":
-    case "ADMIN":
-      return {};
-    default:
-      return { id: "00000000-0000-0000-0000-000000000000" };
-  }
+  return unionScope<Prisma.ContractWhereInput>(actor, (role) => {
+    switch (role) {
+      case "SALES":
+        return { salesUserId: actor.id };
+      case "BRANCH_MANAGER":
+        return actor.locationId ? { branchId: actor.locationId } : null;
+      case "WAREHOUSE_MANAGER":
+      case "CEO":
+      case "ADMIN":
+        return {};
+      default:
+        return null;
+    }
+  });
 }
 
 /** Production requests visible to the actor. */
 export function scopeProduction(actor: Actor): Prisma.ProductionRequestWhereInput {
-  switch (actor.role) {
-    case "BRANCH_MANAGER":
-      return { branchId: actor.locationId ?? "00000000-0000-0000-0000-000000000000" };
-    case "SALES":
-      return { contract: { salesUserId: actor.id } };
-    case "FACTORY_MANAGER":
-      // Follow-up 03: a division manager sees only his division; division-less sees both.
-      return actor.factoryDivisionId ? { divisionId: actor.factoryDivisionId } : {};
-    case "WAREHOUSE_MANAGER":
-    case "CEO":
-    case "ADMIN":
-      return {};
-    default:
-      return { id: "00000000-0000-0000-0000-000000000000" };
-  }
+  return unionScope<Prisma.ProductionRequestWhereInput>(actor, (role) => {
+    switch (role) {
+      case "BRANCH_MANAGER":
+        return actor.locationId ? { branchId: actor.locationId } : null;
+      case "SALES":
+        return { contract: { salesUserId: actor.id } };
+      case "FACTORY_MANAGER":
+        // Follow-up 03: a division manager sees only his division; division-less sees both.
+        return actor.role === "FACTORY_MANAGER" && actor.factoryDivisionId ? { divisionId: actor.factoryDivisionId } : {};
+      case "WAREHOUSE_MANAGER":
+      case "CEO":
+      case "ADMIN":
+        return {};
+      default:
+        return null;
+    }
+  });
+}
+
+/** The branch manager's "المطلوب مني" page: his role, or branch-manager tasks given to the account. */
+export function canUseInbox(actor: PermSubject & { locationId?: string | null }) {
+  if (!actor.locationId) return false;
+  return actor.role === "BRANCH_MANAGER" || actsAs(actor, "reservation.decide", "BRANCH_MANAGER") || actsAs(actor, "production.create", "BRANCH_MANAGER");
+}
+
+/** The factory pages (المطلوب، الطلبات، عقود مشتركة): factory managers, the CEO/ADMIN, or anyone given factory work. */
+export function canSeeFactory(actor: PermSubject) {
+  return actor.role === "FACTORY_MANAGER" || can(actor, "production.advance") || can(actor, "dashboard.view");
 }
 
 /** Whether the actor may see the customer's phone number (factory never does). */

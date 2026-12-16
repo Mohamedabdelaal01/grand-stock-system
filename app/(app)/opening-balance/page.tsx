@@ -1,5 +1,5 @@
 import { requireActor } from "@/lib/auth/session";
-import { assertCan, can } from "@/lib/permissions";
+import { actsAs, assertCan, can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { catalogTree } from "@/domain/queries/catalog";
 import { EmptyState, PageHeader } from "@/components/domain/page";
@@ -10,7 +10,7 @@ export const metadata = { title: "رصيد افتتاحي" };
 export default async function OpeningBalancePage() {
   const actor = await requireActor();
   assertCan(actor, "units.opening");
-  const own = actor.role === "BRANCH_MANAGER";
+  const own = actsAs(actor, "units.opening", "BRANCH_MANAGER");
   const [tree, locations] = await Promise.all([
     catalogTree(),
     prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] }, ...(own ? { id: actor.locationId ?? "" } : {}) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true } }),

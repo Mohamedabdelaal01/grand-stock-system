@@ -8,12 +8,14 @@ import { getBackupStatus } from "@/domain/backup/status";
 import { whatsappCeoCard } from "@/domain/queries/whatsapp";
 import { factoryByDivision, recentPartialApprovals } from "@/domain/queries/factory-dashboard";
 import { dayLabel } from "@/domain/contracts/dates";
+import { transfersAwaitingApproval } from "@/domain/queries/ops";
 import { Code, PageHeader, Section, Stat } from "@/components/domain/page";
 import { BackupCard } from "@/components/domain/backup-card";
 import { Table, THead, TH, TR, TD } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { STATUS_AR } from "@/domain/stock/state";
 import { formatNumber } from "@/lib/format";
+import { can } from "@/lib/permissions";
 
 export const metadata = { title: "اللوحة" };
 
@@ -26,9 +28,9 @@ function N({ v, href }: { v: number; href: string }) {
 
 export default async function DashboardPage() {
   const actor = await requireActor();
-  if (actor.role !== "CEO" && actor.role !== "ADMIN") redirect("/");
-  const [d, backup, quality, returns, wa, factory, partials] = await Promise.all([
-    ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(),
+  if (!can(actor, "dashboard.view")) redirect("/");
+  const [d, backup, quality, returns, wa, factory, partials, transfers] = await Promise.all([
+    ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(), transfersAwaitingApproval(actor),
   ]);
   const now = new Date();
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
@@ -43,6 +45,21 @@ export default async function DashboardPage() {
         <Stat label="دقة الجرد" value={pct} hint={`${formatNumber(d.countSessions)} جلسة في 90 يوم`} href="/counts" />
         <Stat label="مخزون أقدم من 90 يوم" value={formatNumber(d.agedTotal)} hint="متاح ومش متسكّن" href="/units?aged=1" />
       </div>
+
+      {transfers.length ? (
+        <Section title={`نقل مستني موافقتك (${transfers.length})`}>
+          <ul className="space-y-2" data-testid="transfers-awaiting">
+            {transfers.map((t) => (
+              <li key={t.id}>
+                <Link href={`/transfers/${t.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2 hover:border-ink-2">
+                  <span className="font-medium">نقل <Code>{t.code}</Code>: {t.fromLocation.nameAr} ← {t.toLocation.nameAr}</span>
+                  <span className="text-[15px] num">{formatNumber(t._count.items)} قطعة — وافق أو ارفض</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div>

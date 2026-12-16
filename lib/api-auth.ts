@@ -1,6 +1,7 @@
 import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { getSessionUser } from "@/lib/auth/session";
+import { can } from "@/lib/permissions";
 
 /**
  * Read-only /api/v1 access: `Authorization: Bearer <API_READ_TOKEN>` (future integrations),
@@ -12,7 +13,7 @@ export async function apiAllowed(req: Request): Promise<boolean> {
   const got = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (want && got && want.length === got.length && timingSafeEqual(Buffer.from(want), Buffer.from(got))) return true;
   const u = await getSessionUser();
-  return !!u && (u.role === "CEO" || u.role === "ADMIN");
+  return can(u, "dashboard.view");
 }
 
 export function pageParams(req: Request) {

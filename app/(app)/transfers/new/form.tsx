@@ -18,14 +18,12 @@ export function NewTransferForm({
   locations,
   fromId,
   fromFixed,
-  senderIsWarehouse,
   tree,
   free,
 }: {
   locations: Loc[];
   fromId: string;
   fromFixed: boolean;
-  senderIsWarehouse: boolean;
   tree: CatalogTree;
   free: Record<string, number>;
 }) {
@@ -36,9 +34,6 @@ export function NewTransferForm({
   const [qty, setQty] = useState<Record<string, number>>({});
   const [note, setNote] = useState("");
   const a = useAction(createTransferAction, { success: (r) => `اتعمل النقل ${r.code}`, onSuccess: (r) => router.push(`/transfers/${r.id}`) });
-  const toLoc = locations.find((l) => l.id === to);
-  // The warehouse manager receiving at the warehouse needs nobody's acceptance.
-  const needsAcceptance = !(senderIsWarehouse && toLoc?.type === "WAREHOUSE");
   const pieces = Object.entries(qty).filter(([, n]) => n > 0).map(([pieceSkuId, n]) => ({ pieceSkuId, qty: n }));
   const total = pieces.reduce((s, p) => s + p.qty, 0);
   const setPiece = (id: string, n: number) => setQty((q) => ({ ...q, [id]: Math.max(0, Math.min(free[id] ?? 0, Math.floor(n) || 0)) }));
@@ -151,7 +146,7 @@ export function NewTransferForm({
       </Field>
       {a.error ? <p role="alert" className="text-danger">{a.error}</p> : null}
       <Button type="submit" variant="primary" disabled={!to || to === fromId || total === 0 || a.pending}>
-        {a.pending ? "بيتعمل..." : needsAcceptance ? `ابعت لـ ${toLoc?.nameAr ?? ""} يوافق (${total} قطعة)` : `اعمل النقل (${total} قطعة)`}
+        {a.pending ? "بيتعمل..." : `ابعت لمدير الشركة يوافق (${total} قطعة)`}
       </Button>
     </form>
   );

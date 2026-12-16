@@ -7,6 +7,7 @@ import { DivisionFilter } from "@/components/domain/division-filter";
 import { factoryView } from "@/domain/factory/scope";
 import { waitingRequestIds } from "@/domain/factory/shared";
 import { ToneBadge } from "@/components/domain/status-badge";
+import { can, canSeeFactory } from "@/lib/permissions";
 
 export const metadata = { title: "الطلبات" };
 
@@ -18,7 +19,7 @@ const COLUMNS = [
 
 export default async function FactoryRequestsPage({ searchParams }: { searchParams: Promise<{ div?: string }> }) {
   const actor = await requireActor();
-  if (!["FACTORY_MANAGER", "CEO", "ADMIN", "WAREHOUSE_MANAGER"].includes(actor.role)) throw new ForbiddenError();
+  if (!canSeeFactory(actor) && !can(actor, "production.receive")) throw new ForbiddenError();
   const v = await factoryView(actor, (await searchParams).div);
   const rows = await listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined });
   const waiting = await waitingRequestIds(rows);

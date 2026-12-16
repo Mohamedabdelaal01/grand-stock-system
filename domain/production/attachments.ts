@@ -5,7 +5,7 @@ import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { getSettings } from "@/domain/core/settings";
-import { assertCan, can, type Action } from "@/lib/permissions";
+import { actingRoles, assertCan, can, type Action } from "@/lib/permissions";
 import { storage } from "@/lib/storage";
 
 /** R5: PDF only (magic bytes), size limit, random key, sha256 recorded. BRANCH_MANAGER only. */
@@ -128,7 +128,7 @@ export async function photosOf(db: Tx | typeof prisma, entityType: PhotoEntity, 
  * FACTORY_MANAGER, WAREHOUSE_MANAGER, CEO, ADMIN. Unlinked files only by their uploader.
  */
 export async function authorizeAttachment(actor: Actor, id: string) {
-  if (!can(actor, "attachment.view") && actor.role !== "BRANCH_MANAGER") throw new ForbiddenError();
+  if (!can(actor, "attachment.view")) throw new ForbiddenError();
   const att = await prisma.attachment.findUnique({
     where: { id },
     include: { prodRequests: { include: { contract: true } }, links: true },
@@ -147,11 +147,12 @@ export async function authorizeAttachment(actor: Actor, id: string) {
     if (!actor.factoryDivisionId || att.prodRequests.some((pr) => pr.divisionId === actor.factoryDivisionId)) return att;
     throw new ForbiddenError("الملف ده تبع القسم التاني في المصنع");
   }
-  if (["WAREHOUSE_MANAGER", "CEO", "ADMIN"].includes(actor.role)) return att;
+  const roles = actingRoles(actor);
+  if (roles.some((r) => r === "WAREHOUSE_MANAGER" || r === "CEO" || r === "ADMIN" || r === "FACTORY_MANAGER")) return att;
   const ok = att.prodRequests.some(
     (pr) =>
-      (actor.role === "BRANCH_MANAGER" && actor.locationId === pr.branchId) ||
-      (actor.role === "SALES" && pr.contract?.salesUserId === actor.id),
+      (roles.includes("BRANCH_MANAGER") && actor.locationId === pr.branchId) ||
+      (roles.includes("SALES") && pr.contract?.salesUserId === actor.id),
   );
   if (!ok) throw new ForbiddenError("مش مسموحلك تفتح الملف ده");
   return att;
@@ -159,7 +160,8 @@ export async function authorizeAttachment(actor: Actor, id: string) {
 
 /** C7 / B3: who may see a rejection or a return item (and so its photos). */
 async function canSeeEntity(actor: Actor, type: PhotoEntity, id: string): Promise<boolean> {
-  if (actor.role === "CEO" || actor.role === "ADMIN" || actor.role === "WAREHOUSE_MANAGER") return true;
+  const roles = actingRoles(actor);
+  if (roles.some((r) => r === "CEO" || r === "ADMIN" || r === "WAREHOUSE_MANAGER")) return true;
   // A unit's photos show what a display piece looks like; every branch may see them (no customer data).
   if (type === "stock_unit") return true;
   if (type === "production_rejection") {
@@ -169,10 +171,9 @@ async function canSeeEntity(actor: Actor, type: PhotoEntity, id: string): Promis
     });
     if (!r) return false;
     const pr = r.requestLine.request;
-    if (actor.role === "FACTORY_MANAGER") return !actor.factoryDivisionId || pr.divisionId === actor.factoryDivisionId;
-    if (actor.role === "BRANCH_MANAGER") return actor.locationId === pr.branchId;
-    if (actor.role === "SALES") return pr.contract?.salesUserId === actor.id;
-    return false;
+    if (roles.includes("FACTORY_MANAGER") && (actor.role !== "FACTORY_MANAGER" || !actor.factoryDivisionId || pr.divisionId === actor.factoryDivisionId)) return true;
+    if (roles.includes("BRANCH_MANAGER") && actor.locationId === pr.branchId) return true;
+    return roles.includes("SALES") && pr.contract?.salesUserId === actor.id;
   }
   const item = await prisma.customerReturnItem.findUnique({
     where: { id },
@@ -184,7 +185,7 @@ async function canSeeEntity(actor: Actor, type: PhotoEntity, id: string): Promis
   if (actor.role === "FACTORY_MANAGER") {
     return item.reason === "MANUFACTURING_DEFECT" && (!actor.factoryDivisionId || item.unit.pieceSku.variant.model.category.divisionId === actor.factoryDivisionId);
   }
-  if (actor.role === "BRANCH_MANAGER") return actor.locationId === ret.branchId;
-  if (actor.role === "SALES") return ret.contract.salesUserId === actor.id;
-  return false;
+  if (roles.includes("FACTORY_MANAGER") && item.reason === "MANUFACTURING_DEFECT") return true;
+  if (roles.includes("BRANCH_MANAGER") && actor.locationId === ret.branchId) return true;
+  return roles.includes("SALES") && ret.contract.salesUserId === actor.id;
 }

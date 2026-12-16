@@ -7,7 +7,7 @@ import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, ceoAndAdmins, notifyUsers } from "@/domain/core/notify";
 import { qtySchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
-import { assertCan } from "@/lib/permissions";
+import { actsAs, assertCan } from "@/lib/permissions";
 import { createUnit, lockUnit, moveUnit } from "./movements";
 import { releaseAllocation } from "@/domain/reservations/allocate";
 import { afterRelease } from "@/domain/production/offers";
@@ -34,7 +34,7 @@ export const openingBalanceSchema = z.object({
 export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openingBalanceSchema>) {
   assertCan(actor, "units.opening", "مش مسموحلك تضيف رصيد افتتاحي");
   const input = openingBalanceSchema.parse(raw);
-  if (actor.role === "BRANCH_MANAGER" && input.locationId !== actor.locationId) throw new ForbiddenError("تقدر تسجّل رصيد معرض فرعك بس");
+  if (actsAs(actor, "units.opening", "BRANCH_MANAGER") && input.locationId !== actor.locationId) throw new ForbiddenError("تقدر تسجّل رصيد معرض فرعك بس");
   const total = input.rows.reduce((s, r) => s + r.qty, 0);
   if (total > 2000) throw new DomainError("أقصى حاجة 2000 قطعة في المرة");
   return idempotent(input.requestId, actor.id, "units.opening", async (tx) => {
@@ -122,7 +122,7 @@ export async function changeCondition(
 
 /** Mark queued labels as printed. */
 export async function markLabelsPrinted(actor: Actor, unitIds: string[]) {
-  if (!["WAREHOUSE_MANAGER", "ADMIN"].includes(actor.role)) throw new ForbiddenError();
+  assertCan(actor, "labels.print");
   const { withTx } = await import("@/lib/db");
   await withTx(async (tx) => {
     await tx.labelQueue.updateMany({ where: { unitId: { in: unitIds }, printedAt: null }, data: { printedAt: new Date() } });
@@ -138,7 +138,7 @@ export async function addUnitPhotos(actor: Actor, input: { requestId: string; un
   return idempotent(requestIdSchema.parse(input.requestId), actor.id, "unit.photos", async (tx) => {
     const unit = await tx.stockUnit.findUnique({ where: { id: uuidSchema.parse(input.unitId) } });
     if (!unit) throw new DomainError("القطعة مش موجودة");
-    if (actor.role === "BRANCH_MANAGER" && unit.locationId !== actor.locationId) throw new ForbiddenError("تقدر تضيف صور لقطع فرعك بس");
+    if (actsAs(actor, "units.photos", "BRANCH_MANAGER") && unit.locationId !== actor.locationId) throw new ForbiddenError("تقدر تضيف صور لقطع فرعك بس");
     const existing = await tx.entityAttachment.count({ where: { entityType: "stock_unit", entityId: unit.id } });
     if (existing + new Set(photoIds).size > PHOTO_MAX_PER_ITEM) throw new DomainError(`أقصى عدد ${PHOTO_MAX_PER_ITEM} صور للقطعة`);
     await linkPhotosToEach(tx, actor, photoIds, "UNIT_PHOTO", "stock_unit", [unit.id]);
@@ -171,7 +171,7 @@ export async function voidUnit(actor: Actor, raw: z.input<typeof voidSchema>) {
   const input = voidSchema.parse(raw);
   return idempotent(input.requestId, actor.id, "unit.void", async (tx) => {
     const unit = await lockUnit(tx, input.unitId);
-    if (actor.role === "BRANCH_MANAGER") {
+    if (actsAs(actor, "units.void", "BRANCH_MANAGER")) {
       if (unit.locationId !== actor.locationId) throw new ForbiddenError(VOID_MESSAGES.bmBranch);
       const first = await tx.stockMovement.findFirst({ where: { unitId: unit.id }, orderBy: { id: "asc" } });
       if (first?.type !== "OPENING_BALANCE" || first.toLocationId !== actor.locationId) throw new ForbiddenError(VOID_MESSAGES.bmOpening);

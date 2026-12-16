@@ -7,9 +7,9 @@ import { codes } from "@/domain/core/codes";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { branchManagers, notifyUsers, usersWithPermission, warehouseManagers } from "@/domain/core/notify";
 import { requestIdSchema, uuidSchema } from "@/domain/core/validation";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, can } from "@/lib/permissions";
 import { lockUnit, lockUnits, moveUnit } from "@/domain/stock/movements";
 import { parseScan } from "@/domain/contracts/delivery";
 import { transferMachine } from "./state";
@@ -41,14 +41,19 @@ async function transitLocation(tx: Tx) {
 
 type Place = { id: string; type: string; nameAr: string };
 
-/** The receiving side: the destination's branch manager, or the warehouse manager. */
+/**
+ * The receiving side: whoever receives transfers at that place (the showroom's manager), or the
+ * warehouse manager for the warehouse.
+ */
 export function isReceiverOf(actor: Actor, to: { id: string; type: string }) {
-  return to.type === "BRANCH" ? actor.role === "BRANCH_MANAGER" && actor.locationId === to.id : actor.role === "WAREHOUSE_MANAGER";
+  if (!can(actor, "transfer.receive")) return false;
+  return actor.locationId === to.id || (to.type !== "BRANCH" && actor.role === "WAREHOUSE_MANAGER");
 }
 
-/** The sending side: the warehouse manager (any place), or the branch manager of the place it leaves. */
+/** The sending side: the warehouse manager (any place), or whoever sends from the place it leaves. */
 export function isSenderOf(actor: Actor, from: { id: string }) {
-  return actor.role === "WAREHOUSE_MANAGER" || (actor.role === "BRANCH_MANAGER" && actor.locationId === from.id);
+  if (!can(actor, "transfer.manage")) return false;
+  return actor.role === "WAREHOUSE_MANAGER" || actor.locationId === from.id;
 }
 
 function assertSender(actor: Actor, from: Place) {
@@ -60,6 +65,7 @@ async function sendersOf(tx: Tx, t: { createdBy: string; fromLocation: Place }) 
   return [t.createdBy, ...(t.fromLocation.type === "BRANCH" ? await branchManagers(tx, t.fromLocation.id) : await warehouseManagers(tx))];
 }
 const others = (ids: string[], actor: Actor) => [...new Set(ids)].filter((id) => id !== actor.id);
+const approvers = (tx: Tx) => usersWithPermission(tx, "transfer.approve");
 
 /** "نيش لاتيه × 2، سرير آية" — what a transfer carries, for notifications. */
 async function summary(tx: Tx, transferId: string) {
@@ -91,9 +97,9 @@ async function pickFree(tx: Tx, fromLocationId: string, pieceSkuId: string, qty:
 }
 
 /**
- * R11 + owner 2026-12-15: the warehouse manager, or a branch manager from his own showroom, moves
- * pieces or full sets between showrooms and the warehouse. Unless the sender is also the receiver,
- * the receiving side is notified and accepts or rejects before anything leaves.
+ * R11 + owner 2026-12-15/16: the warehouse manager, or a branch manager from his own showroom, moves
+ * pieces or full sets between showrooms and the warehouse. Nothing leaves before the CEO
+ * (transfer.approve) accepts; the receiving side is told and confirms arrival.
  */
 export async function createTransfer(actor: Actor, raw: z.input<typeof createTransferSchema>) {
   assertCan(actor, "transfer.manage", "النقل لمدير المخزن ومديرين الفروع");
@@ -110,7 +116,7 @@ export async function createTransfer(actor: Actor, raw: z.input<typeof createTra
     }
     assertSender(actor, from);
     const reason = input.reason ?? (to.type === "BRANCH" ? "DISPLAY" : "REBALANCE");
-    const needsAcceptance = reason !== "DELIVERY" && !isReceiverOf(actor, to);
+    const needsAcceptance = reason !== "DELIVERY";
     if (needsAcceptance && !input.pieces.length && !input.scans.length) throw new DomainError("اختار القطع اللي هتتنقل");
     const t = await tx.transfer.create({
       data: {
@@ -142,10 +148,16 @@ export async function createTransfer(actor: Actor, raw: z.input<typeof createTra
     await audit(tx, actor, "transfer.create", "transfer", t.id, null, { ...t, scans: input.scans, pieces: input.pieces });
     if (needsAcceptance) {
       const sum = await summary(tx, t.id);
+      await notifyUsers(tx, others(await approvers(tx), actor), {
+        type: "transfer.approval",
+        titleAr: `نقل ${t.code}: ${sum.count} قطعة من ${from.nameAr} لـ ${to.nameAr}`,
+        bodyAr: `${sum.text} — وافق أو ارفض`,
+        link: `/transfers/${t.id}`,
+      });
       await notifyUsers(tx, others(await receiversOf(tx, to), actor), {
         type: "transfer.incoming",
         titleAr: `نقل ${t.code}: ${sum.count} قطعة جاية لك من ${from.nameAr}`,
-        bodyAr: `${sum.text} — وافق أو ارفض`,
+        bodyAr: `${sum.text} — مستني موافقة مدير الشركة`,
         link: `/transfers/${t.id}`,
       });
     }
@@ -191,7 +203,7 @@ export async function editTransferItems(
     const t = await lockTransfer(tx, input.transferId);
     assertSender(actor, t.fromLocation);
     if (t.status !== "DRAFT") throw new DomainError("التحويل ده اتبعت خلاص");
-    if (t.needsAcceptance) throw new DomainError(`القطع دي اتبعتت لـ ${t.toLocation.nameAr} يوافق عليها — لو عايز تغيّر، الغي النقل واعمل واحد جديد`);
+    if (t.needsAcceptance) throw new DomainError("القطع دي اتبعتت لمدير الشركة يوافق عليها — لو عايز تغيّر، الغي النقل واعمل واحد جديد");
     let serial: string | null = null;
     if (input.scan) serial = (await addUnit(tx, t.id, t.fromLocationId, input.scan)).serial;
     if (input.removeUnitId) {
@@ -214,7 +226,7 @@ export async function dispatchTransfer(actor: Actor, input: { requestId: string;
     const t = await lockTransfer(tx, input.transferId);
     assertSender(actor, t.fromLocation);
     transferMachine.assert(t.status, "DISPATCHED");
-    if (t.needsAcceptance && !t.acceptedAt) throw new DomainError(`مستني ${t.toLocation.nameAr} يوافق الأول`);
+    if (t.needsAcceptance && !t.acceptedAt) throw new DomainError("مستني موافقة مدير الشركة الأول");
     if (!t.items.length) throw new DomainError("التحويل فاضي — امسح القطع الأول");
     const transit = await transitLocation(tx);
     const units = await lockUnits(tx, t.items.map((i) => i.unitId));
@@ -249,20 +261,25 @@ function assertReceiver(actor: Actor, to: { id: string; type: string }) {
 /** A showroom gets the pieces on display; the warehouse (and delivery/return moves) in stock. */
 const arrivalStatus = (t: { reason: string }) => (t.reason === "DISPLAY" ? "ON_DISPLAY" : "IN_STOCK") as "ON_DISPLAY" | "IN_STOCK";
 
-/** Owner 2026-12-15: the receiving side accepts an incoming transfer before it leaves. */
+/** Owner 2026-12-16: the CEO (transfer.approve) accepts a transfer before anything leaves. */
 export async function acceptTransfer(actor: Actor, input: { requestId: string; transferId: string }) {
-  assertCan(actor, "transfer.receive");
+  assertCan(actor, "transfer.approve", "الموافقة على النقل لمدير الشركة");
   return idempotent(input.requestId, actor.id, "transfer.accept", async (tx) => {
     const t = await lockTransfer(tx, input.transferId);
-    assertReceiver(actor, t.toLocation);
     if (t.status !== "DRAFT" || !t.needsAcceptance || t.acceptedAt) throw new DomainError("النقل ده مش مستني موافقة");
     const now = new Date();
     await tx.transfer.update({ where: { id: t.id }, data: { acceptedAt: now, acceptedBy: actor.id } });
     await audit(tx, actor, "transfer.accept", "transfer", t.id, { acceptedAt: null }, { acceptedAt: now });
     await notifyUsers(tx, others(await sendersOf(tx, t), actor), {
       type: "transfer.accepted",
-      titleAr: `${t.toLocation.nameAr} وافق على النقل ${t.code}`,
-      bodyAr: `${t.items.length} قطعة — ابعتها ودوس "اتبعت"`,
+      titleAr: `مدير الشركة وافق على النقل ${t.code}`,
+      bodyAr: `${t.items.length} قطعة لـ ${t.toLocation.nameAr} — ابعتها ودوس "ابعت"`,
+      link: `/transfers/${t.id}`,
+    });
+    await notifyUsers(tx, others(await receiversOf(tx, t.toLocation), actor), {
+      type: "transfer.accepted",
+      titleAr: `النقل ${t.code} من ${t.fromLocation.nameAr} اتوافق عليه`,
+      bodyAr: `${t.items.length} قطعة جاية لك — استلمها لما توصل`,
       link: `/transfers/${t.id}`,
     });
     await emit(tx, { type: "transfer", ids: [t.id] });
@@ -270,22 +287,21 @@ export async function acceptTransfer(actor: Actor, input: { requestId: string; t
   });
 }
 
-/** The receiving side refuses: the transfer is cancelled with the reason and nothing moves. */
+/** The CEO refuses: the transfer is cancelled with the reason and nothing moves. */
 export async function rejectTransfer(actor: Actor, input: { requestId: string; transferId: string; reason: string }) {
-  assertCan(actor, "transfer.receive");
+  assertCan(actor, "transfer.approve", "الموافقة على النقل لمدير الشركة");
   const reason = z.string({ error: "اكتب سبب الرفض" }).trim().min(3, "اكتب سبب الرفض").max(300).parse(input.reason);
   return idempotent(input.requestId, actor.id, "transfer.reject", async (tx) => {
     const t = await lockTransfer(tx, input.transferId);
-    assertReceiver(actor, t.toLocation);
     if (t.status !== "DRAFT" || !t.needsAcceptance || t.acceptedAt) throw new DomainError("النقل ده مش مستني موافقة");
     transferMachine.assert(t.status, "CANCELLED");
     const now = new Date();
     await tx.transfer.update({ where: { id: t.id }, data: { status: "CANCELLED", rejectedAt: now, rejectedBy: actor.id, rejectReason: reason } });
     await audit(tx, actor, "transfer.reject", "transfer", t.id, { status: "DRAFT" }, { status: "CANCELLED", reason });
-    await notifyUsers(tx, others(await sendersOf(tx, t), actor), {
+    await notifyUsers(tx, others([...(await sendersOf(tx, t)), ...(await receiversOf(tx, t.toLocation))], actor), {
       type: "transfer.rejected",
-      titleAr: `${t.toLocation.nameAr} رفض النقل ${t.code}`,
-      bodyAr: `السبب: ${reason} — القطع فاضلة مكانها`,
+      titleAr: `مدير الشركة رفض النقل ${t.code}`,
+      bodyAr: `السبب: ${reason} — القطع فاضلة في ${t.fromLocation.nameAr}`,
       link: `/transfers/${t.id}`,
     });
     await emit(tx, { type: "transfer", ids: [t.id] });
@@ -389,7 +405,8 @@ export async function cancelTransfer(actor: Actor, input: { requestId: string; t
     await tx.transfer.update({ where: { id: t.id }, data: { status: "CANCELLED" } });
     await audit(tx, actor, "transfer.cancel", "transfer", t.id, { status: t.status }, { status: "CANCELLED" });
     if (t.needsAcceptance) {
-      await notifyUsers(tx, others(await receiversOf(tx, t.toLocation), actor), {
+      const waiting = !t.acceptedAt ? await approvers(tx) : [];
+      await notifyUsers(tx, others([...(await receiversOf(tx, t.toLocation)), ...waiting], actor), {
         type: "transfer.cancelled",
         titleAr: `النقل ${t.code} من ${t.fromLocation.nameAr} اتلغى`,
         bodyAr: "القطع مش جاية",

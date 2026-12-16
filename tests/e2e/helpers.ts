@@ -38,6 +38,8 @@ export async function confirm(page: Page, trigger: string | RegExp, confirmLabel
 /** Type a serial into the scanner's manual box and wait for the result. */
 export async function scan(page: Page, serial: string, ok = true) {
   const input = page.locator("#manual-scan");
+  // A refresh pushed by a live event can briefly mount the page twice; wait for it to settle.
+  await expect(input).toHaveCount(1);
   await input.fill(serial);
   await page.getByRole("button", { name: "سجّل", exact: true }).click();
   await expect(input).toHaveValue("");

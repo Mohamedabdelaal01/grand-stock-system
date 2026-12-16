@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FileText } from "lucide-react";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan, can } from "@/lib/permissions";
+import { actsAs, assertCan, can, roleFor } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { getProduction } from "@/domain/queries/production";
 import { isDomainError } from "@/domain/core/errors";
@@ -48,9 +48,10 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
     if (isDomainError(e)) notFound();
     throw e;
   }
-  const isFactory = actor.role === "FACTORY_MANAGER";
-  const isOwnBM = actor.role === "BRANCH_MANAGER" && actor.locationId === r.branchId;
-  const isWH = actor.role === "WAREHOUSE_MANAGER";
+  const isFactory = actsAs(actor, "production.advance", "FACTORY_MANAGER");
+  const cancelAs = roleFor(actor, "production.cancel");
+  const isOwnBM = cancelAs === "BRANCH_MANAGER" && actor.locationId === r.branchId;
+  const isWH = can(actor, "production.receive");
   const warehouses = isWH && r.status === "READY" ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
   const rest = r.contract && r.status !== "CANCELLED" ? await contractState(prisma, r.contract.id) : null;
   const backHref = isFactory ? "/factory/requests" : isWH ? "/warehouse" : "/production";
@@ -112,7 +113,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
 
       {rest ? (
         <Section title="باقي العقد">
-          <ContractRest state={rest} requestId={r.id} linkDivisionId={isFactory ? actor.factoryDivisionId ?? null : undefined} />
+          <ContractRest state={rest} requestId={r.id} linkDivisionId={actor.role === "FACTORY_MANAGER" ? actor.factoryDivisionId ?? null : undefined} />
         </Section>
       ) : null}
 
@@ -200,13 +201,13 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         </ol>
       </Section>
 
-      {(isOwnBM && r.status === "NEW") || (isFactory && (r.status === "NEW" || r.status === "IN_PROGRESS")) ? (
+      {(isOwnBM && r.status === "NEW") || (cancelAs === "FACTORY_MANAGER" && (r.status === "NEW" || r.status === "IN_PROGRESS")) ? (
         <div className="mt-8 border-t border-sand pt-4">
           <ConfirmAction
             label="الغي الطلب"
             variant="danger"
             title="تلغي طلب التصنيع؟"
-            description={isFactory ? "الفرع هيجيله إشعار بالسبب" : "المصنع هيجيله إشعار، والقطع هترجع ناقصة على العقد"}
+            description={cancelAs === "FACTORY_MANAGER" ? "الفرع هيجيله إشعار بالسبب" : "المصنع هيجيله إشعار، والقطع هترجع ناقصة على العقد"}
             confirmLabel="الغي"
             confirmVariant="dangerSolid"
             reason="required"

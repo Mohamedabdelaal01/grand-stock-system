@@ -11,12 +11,13 @@ import { acceptOfferAction, decideFarContractAction, decideReservationAction, di
 import { dayLabel } from "@/domain/contracts/dates";
 import { countdown, formatDate, timeAgo } from "@/lib/format";
 import { PendingSignups } from "@/components/domain/pending-signups";
+import { canUseInbox } from "@/lib/permissions";
 
 export const metadata = { title: "المطلوب مني" };
 
 export default async function InboxPage() {
   const actor = await requireActor();
-  if (actor.role !== "BRANCH_MANAGER" || !actor.locationId) redirect("/");
+  if (!canUseInbox(actor) || !actor.locationId) redirect("/");
   await expireOverdueFor(actor, actor.locationId);
   const i = await inboxItems(actor.id, actor.locationId);
   const total = i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length + i.signups.length + i.far.length;

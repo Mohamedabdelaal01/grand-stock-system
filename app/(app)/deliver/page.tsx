@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan } from "@/lib/permissions";
+import { actsAs, assertCan } from "@/lib/permissions";
 import { deliverableContracts } from "@/domain/queries/contracts";
 import { EmptyState, PageHeader, Code } from "@/components/domain/page";
 import { Input } from "@/components/ui/input";
@@ -28,7 +28,7 @@ export default async function DeliverPickPage({ searchParams }: { searchParams: 
         <EmptyState
           title={term ? "مفيش عقد بالرقم ده جاهز للتسليم" : "مفيش عقود جاهزة للتسليم"}
           hint={
-            actor.role === "WAREHOUSE_MANAGER"
+            actsAs(actor, "delivery.deliver", "WAREHOUSE_MANAGER")
               ? "العقد بيظهر هنا لما يكمل كله ويبقى كل قطعه متسكّنة في المخزن — العميل بيستلم العقد كامل مرة واحدة."
               : "العقد بيظهر هنا لما يكمل كله ويبقى كل قطعه متسكّنة في فرعك — العميل بيستلم العقد كامل مرة واحدة."
           }

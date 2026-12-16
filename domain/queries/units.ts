@@ -3,6 +3,7 @@ import type { Actor } from "@/domain/core/actor";
 import { NotFoundError } from "@/domain/core/errors";
 import { parseScan } from "@/domain/contracts/delivery";
 import { normalizeDigits } from "@/domain/core/validation";
+import { actsAs } from "@/lib/permissions";
 
 export const unitInclude = {
   location: true,
@@ -92,7 +93,7 @@ export async function contractDeliveryUnits(actor: Actor, contractId: string) {
     include: { unit: { include: unitInclude } },
   });
   const mine = (u: UnitRow) =>
-    actor.role === "WAREHOUSE_MANAGER" ? u.location.type === "WAREHOUSE" : u.locationId === actor.locationId;
+    actsAs(actor, "delivery.deliver", "WAREHOUSE_MANAGER") ? u.location.type === "WAREHOUSE" : u.locationId === actor.locationId;
   const rows = allocs.map((a) => ({
     id: a.unit.id,
     serial: a.unit.serial,
