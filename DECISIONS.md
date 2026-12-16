@@ -275,3 +275,10 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     customer gives back go through a return; when every piece came back with no replacement the
     contract ends CANCELLED ("اتلغى بعد التسليم", `assertCancelAfterReturns`). Money is outside
     the system.
+82. **One demo login for every role** (owner, 2026-12-16): the demo account `nour` (ADMIN,
+    password Demo@2026, made by the demo seed) gets a "جرّب كـ" bar above every page and can act
+    as any active user (any role, branch or factory division); "ارجع لحسابي" goes back. The
+    choice is a cookie with the target's id and everything done meanwhile is recorded as that
+    user. It works only for usernames in `DEMO_ROLE_SWITCH` and never when APP_URL is the
+    production domain (`lib/auth/switch.ts`). Nothing is ever deleted (no-delete rule): wrong
+    data is cancelled or voided instead (cancel contract/transfer, "الغي القطعة", deactivate user).

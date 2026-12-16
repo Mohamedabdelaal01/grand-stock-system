@@ -5,6 +5,7 @@ import { cache } from "react";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { SESSION_COOKIE, SESSION_DAYS, newToken, sessionCookieOptions, tokenHash } from "./tokens";
+import { SWITCH_COOKIE, canSwitch } from "./switch";
 
 const DAY = 86_400_000;
 
@@ -29,6 +30,7 @@ export async function destroySession() {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) await prisma.session.deleteMany({ where: { tokenHash: tokenHash(token) } });
   jar.delete(SESSION_COOKIE);
+  jar.delete(SWITCH_COOKIE);
 }
 
 export interface SessionUser {
@@ -42,6 +44,10 @@ export interface SessionUser {
   mustChangePassword: boolean;
   username: string;
   phone: string;
+  /** Demo: the logged-in tester may act as other users (lib/auth/switch.ts). */
+  canSwitch: boolean;
+  /** Demo: set while the tester acts as someone else — the tester's own name. */
+  actingFor: string | null;
 }
 
 /** Validate the session cookie (once per request). Sliding expiry: extended at most daily. */
@@ -57,8 +63,17 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (s.expiresAt.getTime() - Date.now() < (SESSION_DAYS - 1) * DAY) {
     await prisma.session.update({ where: { id: s.id }, data: { expiresAt: new Date(Date.now() + SESSION_DAYS * DAY) } });
   }
-  const u = s.user;
+  const real = s.user;
+  const switcher = canSwitch(real.username);
+  const asId = switcher ? jar.get(SWITCH_COOKIE)?.value : undefined;
+  const as =
+    asId && asId !== real.id && /^[0-9a-f-]{36}$/i.test(asId)
+      ? await prisma.user.findFirst({ where: { id: asId, isActive: true }, include: { location: true, factoryDivision: true } })
+      : null;
+  const u = as ?? real;
   return {
+    canSwitch: switcher,
+    actingFor: as ? real.nameAr : null,
     id: u.id,
     nameAr: u.nameAr,
     role: u.role,
@@ -66,7 +81,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     locationName: u.location?.nameAr ?? null,
     factoryDivisionId: u.factoryDivisionId,
     factoryDivisionName: u.factoryDivision?.nameAr ?? null,
-    mustChangePassword: u.mustChangePassword,
+    mustChangePassword: real.mustChangePassword,
     username: u.username,
     phone: u.phone,
   };
