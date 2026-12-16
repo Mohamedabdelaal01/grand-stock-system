@@ -60,7 +60,8 @@ async function contractWithHold(by: Actor = sales) {
   await addUnits(v.skus["كومود"]!.id, "WH1", 2);
   const res = await createContractRequest(by, { promisedDeliveryDate: inDays(30),
     requestId: rid(),
-    contractNumber: `W-${Date.now()}-${Math.floor(Math.random() * 1e4)}`,
+    // Letters break the digits: a long digit run can look like a phone and is masked ("-") on purpose.
+    contractNumber: `W-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4)}`,
     customerName: "مدام سعاد الخاصة",
     customerPhone: "01112345678",
     lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
