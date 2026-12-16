@@ -16,6 +16,7 @@ import { needsWhatsappPrompt, whatsappProblems } from "@/domain/queries/whatsapp
 import { waConfig } from "@/domain/notifications/whatsapp/config";
 import { WhatsappPrompt } from "@/components/domain/whatsapp-prompt";
 import { prisma } from "@/lib/db";
+import { RoleSwitcher } from "@/components/shell/role-switcher";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -29,6 +30,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Follow-up 03: ADMIN must decide each factory manager's division (or "الاتنين").
   const undecidedFactory =
     user.role === "ADMIN" ? await prisma.user.count({ where: { role: "FACTORY_MANAGER", isActive: true, factoryDivisionSetAt: null } }) : 0;
+  // Demo only: the tester's "جرّب كـ" list (every active user, by role).
+  const switchOptions = user.canSwitch
+    ? (
+        await prisma.user.findMany({
+          where: { isActive: true },
+          include: { location: true, factoryDivision: true },
+          orderBy: [{ role: "asc" }, { nameAr: "asc" }],
+        })
+      ).map((x) => ({
+        id: x.id,
+        group: ROLE_AR[x.role],
+        label: [x.nameAr, ...[x.location?.nameAr, x.factoryDivision?.nameAr].filter((p): p is string => !!p && !x.nameAr.includes(p))].join(" — "),
+      }))
+    : [];
   const badges: Record<string, number> = {};
   if (user.role === "BRANCH_MANAGER" && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
 
@@ -87,6 +102,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
             </div>
           </header>
+          {user.canSwitch ? <RoleSwitcher options={switchOptions} currentId={user.id} actingFor={user.actingFor} /> : null}
           {backup && backup.problems.length ? (
             <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
               <Link href="/backups" className="underline-offset-4 hover:underline">

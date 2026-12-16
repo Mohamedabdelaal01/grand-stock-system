@@ -14,6 +14,8 @@ export TZ=Africa/Cairo
 export ADMIN_NAME="أدمن" ADMIN_PHONE="01099999999" ADMIN_PASSWORD="Admin@2026" SEED_DEMO=true
 # WhatsApp with the log driver: deliveries are queued and checked, nothing leaves the machine.
 export WHATSAPP_ENABLED=true WHATSAPP_DRIVER=log
+# Demo role switcher: the "nour" tester can act as any user (lib/auth/switch.ts).
+export DEMO_ROLE_SWITCH=nour
 
 rm -rf "$STORAGE_LOCAL_DIR"
 psql "$BASE/postgres" -tAc "SELECT 1 FROM pg_database WHERE datname='$DB'" | grep -q 1 || psql "$BASE/postgres" -c "CREATE DATABASE \"$DB\"" >/dev/null

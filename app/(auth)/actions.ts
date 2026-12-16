@@ -6,6 +6,8 @@ import { clientIp, createSession, destroySession, getSessionUser } from "@/lib/a
 import { ROLE_HOME } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { safeNext } from "@/lib/auth/next";
+import { cookies } from "next/headers";
+import { SWITCH_COOKIE } from "@/lib/auth/switch";
 
 export type FormState = { error?: string } | null;
 
@@ -24,6 +26,7 @@ export async function loginAction(_prev: FormState, form: FormData): Promise<For
 export async function changePasswordAction(_prev: FormState, form: FormData): Promise<FormState> {
   const u = await getSessionUser();
   if (!u) redirect("/login");
+  if (u.actingFor) return { error: "ارجع لحسابك الأول (انت دلوقتي بتجرّب كحساب تاني)" };
   const current = String(form.get("current") ?? "");
   const next = String(form.get("next") ?? "");
   const confirm = String(form.get("confirm") ?? "");
@@ -36,4 +39,17 @@ export async function changePasswordAction(_prev: FormState, form: FormData): Pr
 export async function logoutAction() {
   await destroySession();
   redirect("/login");
+}
+
+/** Demo only: act as another user (or back to yourself with an empty id). See lib/auth/switch.ts. */
+export async function switchUserAction(form: FormData) {
+  const u = await getSessionUser();
+  if (!u) redirect("/login");
+  if (!u.canSwitch) redirect("/");
+  const target = form.get("back") ? "" : String(form.get("userId") ?? "");
+  const jar = await cookies();
+  const as = target ? await prisma.user.findFirst({ where: { id: target, isActive: true } }) : null;
+  if (as) jar.set(SWITCH_COOKIE, as.id, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" });
+  else jar.delete(SWITCH_COOKIE);
+  redirect(as ? ROLE_HOME[as.role] : "/");
 }
