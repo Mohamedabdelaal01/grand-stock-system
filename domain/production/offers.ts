@@ -9,6 +9,7 @@ import { branchManagers, factoryManagers, notifyUsers } from "@/domain/core/noti
 import { locationName } from "@/domain/notifications/facts";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import type { ReleasedUnit } from "@/domain/reservations/allocate";
+import { cairoToday } from "@/domain/contracts/dates";
 
 const MAX_OFFERS_PER_UNIT = 10;
 
@@ -29,6 +30,8 @@ export async function afterRelease(tx: Tx, _actor: Actor, released: ReleasedUnit
       WHERE l.piece_sku_id = ${unit.pieceSkuId}::uuid
         AND pr.purpose = 'CONTRACT' AND pr.status = 'NEW'
         AND l.qty - l.qty_received > 0
+        -- a far contract before its reserve day takes nothing from stock (owner 2026-12-16)
+        AND (c.reserve_from IS NULL OR c.far_reserved_at IS NOT NULL OR c.reserve_from <= ${cairoToday()}::date)
       ORDER BY pr.created_at, l.id
       LIMIT ${MAX_OFFERS_PER_UNIT}`;
     for (const line of lines) {

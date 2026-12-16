@@ -282,3 +282,19 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     user. It works only for usernames in `DEMO_ROLE_SWITCH` and never when APP_URL is the
     production domain (`lib/auth/switch.ts`). Nothing is ever deleted (no-delete rule): wrong
     data is cancelled or voided instead (cancel contract/transfer, "الغي القطعة", deactivate user).
+83. **Sales register themselves** (owner, 2026-12-16): `/signup` (link on the login page) takes
+    name, phone, username, password and branch, and makes a closed SALES account
+    (`signup_status` PENDING, `is_active` false). The branch's manager (or ADMIN) approves or
+    rejects with a reason in "المطلوب مني" / المستخدمين; the person learns the outcome when he
+    logs in with the right password. A rejected request may be sent again (same row reused).
+    3 requests per device per 10 minutes. Every other role is still made by ADMIN.
+84. **Far contracts go to the factory** (owner, 2026-12-16): a new contract whose promised date is
+    more than `farContractDays` (10) away holds nothing. After the branch manager approves it
+    (immediately when he registers it) every missing piece becomes an automatic CONTRACT request
+    (`is_auto`, no PDF, "مطلوب قبل" = promised − productionBufferDays) — even when the warehouse
+    has the piece, because making it takes about as long. Freed-stock offers skip it. On
+    `reserve_from` (promised − `farReserveDays`, 3) housekeeping reserves from free stock whatever
+    is still not delivered/held/reserved (source FAR_AUTO) and alerts the branch manager, sales,
+    warehouse and CEO about pieces nobody has. Factory output that arrives after the stock covered
+    the piece stays FREE (replenishes the warehouse). Rejected = a normal shortage handled by hand.
+    Moving the promised date moves `reserve_from`. Both numbers are admin settings (0 = off).

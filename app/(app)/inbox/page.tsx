@@ -7,8 +7,10 @@ import { EmptyState, PageHeader, Section, Code } from "@/components/domain/page"
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { Button } from "@/components/ui/button";
-import { acceptOfferAction, decideReservationAction, dismissOfferAction } from "@/app/actions/contracts";
+import { acceptOfferAction, decideFarContractAction, decideReservationAction, dismissOfferAction } from "@/app/actions/contracts";
+import { dayLabel } from "@/domain/contracts/dates";
 import { countdown, formatDate, timeAgo } from "@/lib/format";
+import { PendingSignups } from "@/components/domain/pending-signups";
 
 export const metadata = { title: "المطلوب مني" };
 
@@ -17,11 +19,13 @@ export default async function InboxPage() {
   if (actor.role !== "BRANCH_MANAGER" || !actor.locationId) redirect("/");
   await expireOverdueFor(actor, actor.locationId);
   const i = await inboxItems(actor.id, actor.locationId);
-  const total = i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length;
+  const total = i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length + i.signups.length + i.far.length;
   return (
     <>
       <PageHeader title="المطلوب مني" subtitle={total ? `${total} حاجة مستنياك` : undefined} action={<Button asChild variant="primary"><Link href="/production/new">طلب تصنيع جديد</Link></Button>} />
       {total === 0 ? <EmptyState title="مفيش حاجة مستنياك دلوقتي" hint="أول ما سيلز يسجل عقد أو قطعة تفضى هتظهر هنا." /> : null}
+
+      <PendingSignups users={i.signups} />
 
       {i.holds.length ? (
         <Section title="حجوزات مستنية موافقتك">
@@ -47,6 +51,34 @@ export default async function InboxPage() {
                 <div className="mt-2 flex flex-wrap gap-2">
                   <ConfirmAction label="وافق" variant="primary" title="توافق على الحجز؟" description={`${h.allocations.length} قطعة هتتسكّن على العقد ${h.contract.contractNumber}`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتسكّنت على العقد" />
                   <ConfirmAction label="ارفض" variant="danger" title="ترفض الحجز؟" description="القطع هترجع متاحة" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {i.far.length ? (
+        <Section title="عقود تسليمها بعيد مستنية موافقتك">
+          <ul className="space-y-2" data-testid="far-contracts">
+            {i.far.map((c) => (
+              <li key={c.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3">
+                <Link href={`/contracts/${c.id}`} className="font-bold underline-offset-4 hover:underline">
+                  عقد <Code>{c.contractNumber}</Code> — {c.customerName}
+                </Link>
+                <p className="text-[15px] text-ink-2">
+                  التسليم {c.promisedDeliveryDate ? dayLabel(c.promisedDeliveryDate) : ""} — مش ماسك حاجة من المخزن. لو وافقت القطع هتتبعت للمصنع، وهتتحجز أوتوماتيك يوم {c.reserveFrom ? dayLabel(c.reserveFrom) : ""}.
+                </p>
+                <ul className="mt-1 text-[15px]">
+                  {c.lines.map((l) => (
+                    <li key={l.id}>
+                      {l.variant.model.nameAr} {l.variant.finish.nameAr} — {l.kind === "SET" ? "طقم" : "قطعة"} × <span className="num">{l.qty}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <ConfirmAction label="وافق وابعت للمصنع" variant="primary" title="تبعت العقد للمصنع؟" description="هيتعمل طلب تصنيع أوتوماتيك لكل القطع" confirmLabel="ابعت للمصنع" action={decideFarContractAction} payload={{ contractId: c.id, approve: true }} success="اتبعت للمصنع" />
+                  <ConfirmAction label="ارفض" variant="danger" title="مش هتبعته للمصنع؟" description="السيلز هيشوف السبب" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideFarContractAction} payload={{ contractId: c.id, approve: false }} success="اترفض" />
                 </div>
               </li>
             ))}

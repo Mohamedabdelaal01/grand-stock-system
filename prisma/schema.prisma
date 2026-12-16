@@ -83,6 +83,13 @@ enum ReservationSource {
   MANAGER_DIRECT
   PRODUCTION_RECEIPT
   FREED_STOCK
+  FAR_AUTO
+}
+
+enum SignupStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum ReservationStatus {
@@ -262,6 +269,12 @@ model User {
   factoryDivisionId    String?          @map("factory_division_id") @db.Uuid
   /// Set when ADMIN chose the division (or "الاتنين"); null = still to be decided.
   factoryDivisionSetAt DateTime?        @map("factory_division_set_at") @db.Timestamptz(3)
+  /// Owner 2026-12-16: null = made by ADMIN; PENDING until the branch manager decides.
+  signupStatus         SignupStatus?    @map("signup_status")
+  signupBranchId       String?          @map("signup_branch_id") @db.Uuid
+  signupDecidedBy      String?          @map("signup_decided_by") @db.Uuid
+  signupDecidedAt      DateTime?        @map("signup_decided_at") @db.Timestamptz(3)
+  signupRejectReason   String?          @map("signup_reject_reason")
 
   location           Location?                 @relation(fields: [locationId], references: [id])
   factoryDivision    FactoryDivision?          @relation(fields: [factoryDivisionId], references: [id])
@@ -505,6 +518,13 @@ model Contract {
   datesGapKey          String?        @map("dates_gap_key")
   /// Follow-up 03 D: contract.ready_for_delivery already sent for the current readiness.
   readyNotifiedAt      DateTime?      @map("ready_notified_at") @db.Timestamptz(3)
+  /// Owner 2026-12-16 (far contract): reserve stock from this day (promised − farReserveDays).
+  reserveFrom          DateTime?      @map("reserve_from") @db.Date
+  farApprovedAt        DateTime?      @map("far_approved_at") @db.Timestamptz(3)
+  farRejectedAt        DateTime?      @map("far_rejected_at") @db.Timestamptz(3)
+  farDecidedBy         String?        @map("far_decided_by") @db.Uuid
+  farRejectReason      String?        @map("far_reject_reason")
+  farReservedAt        DateTime?      @map("far_reserved_at") @db.Timestamptz(3)
   createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -667,6 +687,8 @@ model ProductionRequest {
   receivedAt            DateTime?         @map("received_at") @db.Timestamptz(3)
   cancelledAt           DateTime?         @map("cancelled_at") @db.Timestamptz(3)
   reworkCount           Int               @default(0) @map("rework_count")
+  /// Made by the system for a far contract (no PDF).
+  isAuto                Boolean           @default(false) @map("is_auto")
   /// Follow-up 03: set on create from the model's category; never changes afterwards.
   divisionId            String            @map("division_id") @db.Uuid
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)

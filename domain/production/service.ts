@@ -19,6 +19,7 @@ import { cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { afterRelease, closeOffersForRequest } from "./offers";
+import type { ReleasedUnit } from "@/domain/reservations/allocate";
 import { assertCanCancelProduction, assertReworkFromReceipt, productionMachine } from "./state";
 import { linkPhotos, PHOTO_MAX_PER_ITEM } from "./attachments";
 import { REJECTION_REASON_AR, REJECTION_REASONS } from "./labels";
@@ -136,48 +137,88 @@ export async function createProductionRequest(actor: Actor, raw: ProductionReque
       await tx.attachment.update({ where: { id: att.id }, data: { linked: true } });
     }
 
-    const division = await divisionForVariant(tx, variant.id);
-    const pr = await tx.productionRequest.create({
-      data: {
-        code: await codes.production(tx),
-        divisionId: division.id,
-        branchId,
-        requestedBy: actor.id,
-        purpose: input.purpose,
-        contractId: contract?.id ?? null,
-        variantId: variant.id,
-        destinationLocationId: destinationId,
-        attachmentId: input.attachmentId ?? null,
-        notes: input.notes ?? null,
-        neededBy: input.neededBy ? new Date(`${input.neededBy}T00:00:00Z`) : null,
-        priority: input.urgent ? "URGENT" : "NORMAL",
-        clientRequestId: input.requestId,
-        lines: {
-          create: lines.map((l) => ({ pieceSkuId: l.pieceSkuId, qty: l.qty, requirementId: l.requirementId })),
-        },
-      },
+    return insertProductionRequest(tx, actor, {
+      branchId,
+      purpose: input.purpose,
+      contract,
+      variant,
+      destinationId,
+      attachmentId: input.attachmentId ?? null,
+      notes: input.notes ?? null,
+      neededBy: input.neededBy ?? null,
+      urgent: !!input.urgent,
+      clientRequestId: input.requestId,
+      lines,
+      isAuto: false,
     });
-    await audit(tx, actor, "production.create", "production_request", pr.id, null, { ...pr, lines });
-    const branch = await tx.location.findUnique({ where: { id: branchId } });
-    await notifyUsers(tx, await factoryManagers(tx, division.id), {
-      type: "production.new",
-      titleAr: `${input.urgent ? "عاجل: " : ""}طلب تصنيع ${pr.code}`,
-      bodyAr: `${variant.model.nameAr} ${variant.finish.nameAr} — ${branch?.nameAr ?? ""}${contract ? ` — عقد ${contract.contractNumber}` : input.purpose === "DISPLAY" ? " — للعرض" : " — للمخزون"}`,
-      link: `/production/${pr.id}`,
-      event: "production.new_request",
-      wa: {
-        params: [pr.code, branch?.nameAr, `${variant.model.nameAr} ${variant.finish.nameAr}`, input.neededBy ? cairoDay(new Date(`${input.neededBy}T12:00:00Z`)) : "مفيش ميعاد"],
-        path: `/production/${pr.id}`,
-        urgent: !!input.urgent,
-      },
-    });
-    await emit(tx, { type: "production", ids: [pr.id], branchId });
-    if (contract) {
-      await evaluateCoordination(tx, contract.id);
-      await emit(tx, { type: "contract", ids: [contract.id], branchId });
-    }
-    return { id: pr.id, code: pr.code, division: division.nameAr };
   });
+}
+
+/**
+ * Write one production request, notify the division's factory managers and re-check the
+ * contract's coordination. Shared by the manual form and far contracts (owner 2026-12-16).
+ */
+export async function insertProductionRequest(
+  tx: Tx,
+  actor: Actor,
+  a: {
+    branchId: string;
+    purpose: "CONTRACT" | "DISPLAY" | "STOCK";
+    contract: Contract | null;
+    variant: { id: string; model: { nameAr: string }; finish: { nameAr: string } };
+    destinationId: string;
+    attachmentId: string | null;
+    notes: string | null;
+    neededBy: string | null;
+    urgent: boolean;
+    clientRequestId: string;
+    lines: { pieceSkuId: string; qty: number; requirementId: string | null }[];
+    isAuto: boolean;
+  },
+) {
+  const { branchId, contract, variant, lines } = a;
+  const division = await divisionForVariant(tx, variant.id);
+  const pr = await tx.productionRequest.create({
+    data: {
+      code: await codes.production(tx),
+      divisionId: division.id,
+      branchId,
+      requestedBy: actor.id,
+      purpose: a.purpose,
+      contractId: contract?.id ?? null,
+      variantId: variant.id,
+      destinationLocationId: a.destinationId,
+      attachmentId: a.attachmentId,
+      notes: a.notes,
+      neededBy: a.neededBy ? new Date(`${a.neededBy}T00:00:00Z`) : null,
+      priority: a.urgent ? "URGENT" : "NORMAL",
+      clientRequestId: a.clientRequestId,
+      isAuto: a.isAuto,
+      lines: {
+        create: lines.map((l) => ({ pieceSkuId: l.pieceSkuId, qty: l.qty, requirementId: l.requirementId })),
+      },
+    },
+  });
+  await audit(tx, actor, "production.create", "production_request", pr.id, null, { ...pr, lines });
+  const branch = await tx.location.findUnique({ where: { id: branchId } });
+  await notifyUsers(tx, await factoryManagers(tx, division.id), {
+    type: "production.new",
+    titleAr: `${a.urgent ? "عاجل: " : ""}طلب تصنيع ${pr.code}`,
+    bodyAr: `${variant.model.nameAr} ${variant.finish.nameAr} — ${branch?.nameAr ?? ""}${contract ? ` — عقد ${contract.contractNumber}` : a.purpose === "DISPLAY" ? " — للعرض" : " — للمخزون"}`,
+    link: `/production/${pr.id}`,
+    event: "production.new_request",
+    wa: {
+      params: [pr.code, branch?.nameAr, `${variant.model.nameAr} ${variant.finish.nameAr}`, a.neededBy ? cairoDay(new Date(`${a.neededBy}T12:00:00Z`)) : "مفيش ميعاد"],
+      path: `/production/${pr.id}`,
+      urgent: a.urgent,
+    },
+  });
+  await emit(tx, { type: "production", ids: [pr.id], branchId });
+  if (contract) {
+    await evaluateCoordination(tx, contract.id);
+    await emit(tx, { type: "contract", ids: [contract.id], branchId });
+  }
+  return { id: pr.id, code: pr.code, division: division.nameAr };
 }
 
 async function lockRequest(tx: Tx, id: string) {
@@ -564,9 +605,16 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
       });
       reservationId = res.id;
       const units = await lockUnits(tx, created.map((c) => c.unitId));
+      const extras: ReleasedUnit[] = [];
       for (const u of units) {
         const c = created.find((x) => x.unitId === u.id)!;
         if (!c.line.requirementId) continue;
+        // A far contract may already have taken this piece from stock (owner 2026-12-16):
+        // what the contract no longer needs stays FREE and replenishes the warehouse.
+        if ((await requirementGap(tx, c.line.requirementId)) <= 0) {
+          extras.push({ unitId: u.id, pieceSkuId: c.line.pieceSkuId });
+          continue;
+        }
         await moveUnit(tx, actor, u, "RESERVE", {
           refType: "reservation",
           refId: res.id,
@@ -590,6 +638,7 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
       }
       await evaluateCoordination(tx, pr.contract.id, complete ? { readyDivisionId: pr.divisionId } : {});
       await emit(tx, { type: "contract", ids: [pr.contract.id], branchId: pr.contract.branchId });
+      if (extras.length) await afterRelease(tx, actor, extras);
     } else if (pr.purpose === "DISPLAY") {
       const t = await tx.transfer.create({
         data: {
@@ -650,4 +699,13 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
       transferId,
     };
   });
+}
+
+/** Pieces a requirement still needs on top of what is delivered or allocated (held/reserved). */
+export async function requirementGap(tx: Tx, requirementId: string): Promise<number> {
+  const [r] = await tx.$queryRaw<{ gap: number }[]>`
+    SELECT (r.qty_required - r.qty_delivered
+            - (SELECT count(*) FROM allocations a WHERE a.requirement_id = r.id AND a.is_active))::int AS gap
+    FROM contract_requirements r WHERE r.id = ${requirementId}::uuid`;
+  return r?.gap ?? 0;
 }

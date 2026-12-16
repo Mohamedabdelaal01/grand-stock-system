@@ -11,7 +11,7 @@ import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, Rewo
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
-import { cancelContractAction, cancelReservationAction, decideReservationAction } from "@/app/actions/contracts";
+import { cancelContractAction, cancelReservationAction, decideFarContractAction, decideReservationAction } from "@/app/actions/contracts";
 import { canRecordReturnOn, listReturns } from "@/domain/queries/returns";
 import { ReturnCard } from "@/components/domain/return-card";
 import { freeCounts } from "@/domain/reservations/allocate";
@@ -22,13 +22,13 @@ import { PromisedDateEdit } from "./promised-date";
 import { PartialApproval } from "./partial-approval";
 import { ContractTimeline } from "@/components/domain/contract-timeline";
 import { contractState } from "@/domain/contracts/readiness";
-import { cairoToday } from "@/domain/contracts/dates";
+import { cairoToday, dayLabel } from "@/domain/contracts/dates";
 import { countdown, formatDateTime } from "@/lib/format";
 import { TRAIL_LABEL, contractUnits } from "@/domain/queries/unit-trail";
 
 export const metadata = { title: "العقد" };
 
-const SOURCE_AR = { SALES_REQUEST: "طلب سيلز", MANAGER_DIRECT: "مدير الفرع", PRODUCTION_RECEIPT: "استلام من المصنع", FREED_STOCK: "من المخزون بدل التصنيع" } as const;
+const SOURCE_AR = { SALES_REQUEST: "طلب سيلز", MANAGER_DIRECT: "مدير الفرع", PRODUCTION_RECEIPT: "استلام من المصنع", FREED_STOCK: "من المخزون بدل التصنيع", FAR_AUTO: "حجز تلقائي قبل التسليم" } as const;
 
 export default async function ContractPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> }) {
   const actor = await requireActor();
@@ -121,6 +121,26 @@ export default async function ContractPage({ params, searchParams }: { params: P
           {c.cancelReason ? <p className="sm:col-span-3 text-danger">{c.status === "DELIVERED" ? "الباقي اتلغى" : "سبب الإلغاء"}: {c.cancelReason}</p> : null}
         </CardBody>
       </Card>
+
+      {open && c.reserveFrom && !c.farReservedAt ? (
+        <div className="mb-5 rounded-[10px] border border-transit bg-transit-tint px-3 py-3 text-[15px] text-transit" data-testid="far-banner">
+          <p className="font-medium">عقد تسليمه بعيد: مش ماسك حاجة من المخزن.</p>
+          <p>
+            {c.farRejectedAt
+              ? `مدير الفرع رفض بعته للمصنع: ${c.farRejectReason ?? ""}`
+              : c.farApprovedAt
+                ? `اتبعت للمصنع ${formatDateTime(c.farApprovedAt)}. `
+                : "مستني موافقة مدير الفرع عشان يتبعت للمصنع. "}
+            {!c.farRejectedAt ? `هيتحجزله أوتوماتيك يوم ${dayLabel(c.reserveFrom)} (اللي المصنع خلّصه، ولو ناقص حاجة من المخزن).` : null}
+          </p>
+          {isBM && !c.farApprovedAt && !c.farRejectedAt ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <ConfirmAction label="وافق وابعت للمصنع" variant="primary" title="تبعت العقد للمصنع؟" description="هيتعمل طلب تصنيع أوتوماتيك لكل القطع" confirmLabel="ابعت للمصنع" action={decideFarContractAction} payload={{ contractId: c.id, approve: true }} success="اتبعت للمصنع" />
+              <ConfirmAction label="ارفض" variant="danger" title="مش هتبعته للمصنع؟" description="السيلز هيشوف السبب" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideFarContractAction} payload={{ contractId: c.id, approve: false }} success="اترفض" />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {open && state ? (
         <div className="mb-5">

@@ -19,6 +19,7 @@ import { ModelImage } from "@/components/domain/model-image";
 import { ModelSearch } from "@/components/domain/model-search";
 import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
 import { cn } from "@/lib/utils";
+import { dayLabel } from "@/domain/contracts/dates";
 
 interface Line {
   variantId: string;
@@ -62,6 +63,7 @@ export function ContractWizard({
     [tree, colorVariants],
   );
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
+  const [far, setFar] = useState<{ reserveFrom: string; days: number } | null>(null);
 
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<ContractRequestResult | null>(null);
@@ -69,6 +71,7 @@ export function ContractWizard({
   const previewA = useAction(previewContractAction, {
     onSuccess: (d) => {
       setPreview(d.pieces);
+      setFar(d.far);
       setChanged(new Set());
     },
   });
@@ -76,7 +79,11 @@ export function ContractWizard({
     success: (r) =>
       r.changes.length
         ? ""
-        : r.reservationStatus === "PENDING"
+        : r.far
+          ? r.far.sentToFactory
+            ? "العقد اتسجل واتبعت للمصنع"
+            : "اتبعت لمدير الفرع عشان يبعته للمصنع"
+          : r.reservationStatus === "PENDING"
           ? "اتبعت لمدير الفرع"
           : r.reservationStatus === "APPROVED"
             ? "اتسكّنت على العقد"
@@ -91,7 +98,7 @@ export function ContractWizard({
   useEffect(() => {
     previewRef.current = preview;
   });
-  useLiveReview(step === 2 && !!preview && !result && !createA.pending, preview, lines, (next) => {
+  useLiveReview(step === 2 && !!preview && !far && !result && !createA.pending, preview, lines, (next) => {
     const prev = new Map((previewRef.current ?? []).map((p) => [p.key, p]));
     const moved = next.filter((p) => {
       const o = prev.get(p.key);
@@ -120,7 +127,7 @@ export function ContractWizard({
   async function goReview() {
     setPreview(null);
     setStep(2);
-    await previewA.run({ lines });
+    await previewA.run({ lines, promisedDeliveryDate: promised || null });
   }
 
   return (
@@ -211,6 +218,11 @@ export function ContractWizard({
               {promised ? <p className="text-ink-2">ميعاد التسليم: <bdi dir="ltr" className="num">{promised}</bdi></p> : null}
             </CardBody>
           </Card>
+          {far ? (
+            <p className="mb-3 rounded-[10px] border border-transit bg-transit-tint px-3 py-2 text-[15px] text-transit" data-testid="far-note">
+              ميعاد التسليم بعد أكتر من {far.days} يوم، فمش هيتمسك حاجة من المخزن. {isManager ? "القطع هتتبعت للمصنع على طول" : "بعد موافقة مدير الفرع القطع هتتبعت للمصنع"}، وهتتحجز للعقد أوتوماتيك يوم {dayLabel(far.reserveFrom)}.
+            </p>
+          ) : null}
           {!preview ? (
             <p role="status" className="text-ink-2">
               {previewA.error ?? "بنشوف المتاح..."}
@@ -238,7 +250,7 @@ export function ContractWizard({
                         موجود {p.willHold} — {isManager ? "هيتسكّن على العقد" : "هيتمسك لحد موافقة مدير الفرع"}
                       </ToneBadge>
                     ) : null}
-                    {p.short > 0 ? <ToneBadge tone="prod">ناقص {p.short} — مدير الفرع هيطلب تصنيعه</ToneBadge> : null}
+                    {p.short > 0 ? <ToneBadge tone="prod">{far ? `${p.short} — هيتعمل في المصنع` : `ناقص ${p.short} — مدير الفرع هيطلب تصنيعه`}</ToneBadge> : null}
                   </div>
                 </li>
               ))}
@@ -265,7 +277,7 @@ export function ContractWizard({
                 })
               }
             >
-              {createA.pending ? "بيتسجل..." : isManager ? "سجّل العقد" : "ابعت لمدير الفرع"}
+              {createA.pending ? "بيتسجل..." : isManager ? (far ? "سجّل وابعت للمصنع" : "سجّل العقد") : "ابعت لمدير الفرع"}
             </Button>
           </div>
           {createA.error ? (

@@ -2,6 +2,7 @@
 
 import { act } from "@/lib/action";
 import { saveLocation, saveSettings, saveUser } from "@/domain/admin/service";
+import { decideSignup } from "@/domain/admin/signup";
 import { createVariant, saveCategory, saveFinish, saveModel, savePieceType, setVariantPieces } from "@/domain/catalog/service";
 import type { z } from "zod";
 import type { locationSchema, settingsSchema, userSchema } from "@/domain/admin/service";
@@ -82,4 +83,8 @@ export async function runDomainCheckAction(input: R) {
     const { runDomainCheckNow } = await import("@/domain/site/status");
     return runDomainCheckNow(a);
   }, ["/admin/settings", "layout"]);
+}
+
+export async function decideSignupAction(input: { requestId: string; userId: string; approve: boolean; reason?: string }) {
+  return act((a) => decideSignup(a, input));
 }

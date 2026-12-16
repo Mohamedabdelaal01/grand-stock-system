@@ -6,10 +6,11 @@ import { cancelContract, cancelReservation, createContractRequest, decideReserva
 import type { ContractRequestInput } from "@/domain/contracts/schema";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
+import { decideFarContract } from "@/domain/contracts/far";
 import { resolveColorVariants } from "@/domain/catalog/colors";
 import type { ColorPart } from "@/domain/catalog/color-spec";
 
-export async function previewContractAction(input: Pick<ContractRequestInput, "lines"> & { requestId: string }) {
+export async function previewContractAction(input: Pick<ContractRequestInput, "lines"> & { requestId: string; promisedDeliveryDate?: string | null }) {
   return act((a) => previewContract(prisma, a, input), []);
 }
 /** Contract, production and opening-balance forms: the model in the typed colours, created on first use. */
@@ -45,4 +46,7 @@ export async function dismissOfferAction(input: { requestId: string; offerId: st
 }
 export async function updatePromisedDateAction(input: { requestId: string; contractId: string; date: string; reason: string }) {
   return act((a) => updatePromisedDate(a, input));
+}
+export async function decideFarContractAction(input: { requestId: string; contractId: string; approve: boolean; reason?: string }) {
+  return act((a) => decideFarContract(a, input));
 }
