@@ -84,6 +84,7 @@ enum ReservationSource {
   PRODUCTION_RECEIPT
   FREED_STOCK
   FAR_AUTO
+  DISPLAY_BORROW
 }
 
 enum SignupStatus {
@@ -229,6 +230,7 @@ model Location {
   units            StockUnit[]
   contracts        Contract[]          @relation("ContractBranch")
   reservations     Reservation[]       @relation("ReservationBranch")
+  borrowApprovals  Reservation[]       @relation("ReservationApprover")
   prodRequests     ProductionRequest[] @relation("PrqBranch")
   prodDestinations ProductionRequest[] @relation("PrqDestination")
   transfersFrom    Transfer[]          @relation("TransferFrom")
@@ -529,6 +531,8 @@ model Contract {
   farDecidedBy         String?        @map("far_decided_by") @db.Uuid
   farRejectReason      String?        @map("far_reject_reason")
   farReservedAt        DateTime?      @map("far_reserved_at") @db.Timestamptz(3)
+  /// Owner 2026-12-17: the branch manager agreed that missing pieces go to the factory automatically.
+  shortagesApprovedAt  DateTime?      @map("shortages_approved_at") @db.Timestamptz(3)
   createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -599,12 +603,17 @@ model Reservation {
   decidedAt       DateTime?         @map("decided_at") @db.Timestamptz(3)
   reason          String?
   clientRequestId String            @unique @map("client_request_id") @db.Uuid
+  /// Owner 2026-12-17: DISPLAY_BORROW only — the showroom whose manager decides (where the set is shown).
+  approverLocationId String?        @map("approver_location_id") @db.Uuid
   createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   contract    Contract     @relation(fields: [contractId], references: [id])
   branch      Location     @relation("ReservationBranch", fields: [branchId], references: [id])
+  approverLocation Location? @relation("ReservationApprover", fields: [approverLocationId], references: [id])
   allocations Allocation[]
+
+  @@index([approverLocationId, status])
 
   @@index([status, holdExpiresAt])
   @@index([contractId])
@@ -693,6 +702,8 @@ model ProductionRequest {
   reworkCount           Int               @default(0) @map("rework_count")
   /// Made by the system for a far contract (no PDF).
   isAuto                Boolean           @default(false) @map("is_auto")
+  /// Owner 2026-12-17: made by the factory from "نواقص مخزون" (completes broken sets in the warehouse).
+  isRestock             Boolean           @default(false) @map("is_restock")
   /// Follow-up 03: set on create from the model's category; never changes afterwards.
   divisionId            String            @map("division_id") @db.Uuid
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)

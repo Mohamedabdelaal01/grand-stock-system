@@ -9,10 +9,12 @@ export async function inboxItems(userId: string, branchId: string) {
   const settings = await getSettings(prisma);
   const [holds, shortRows, offers, transfers, aging, returns, signups, far] = await Promise.all([
     prisma.reservation.findMany({
-      where: { branchId, status: "PENDING" },
+      // Owner 2026-12-17: plus other branches asking for a set displayed here (DISPLAY_BORROW).
+      where: { status: "PENDING", OR: [{ branchId, approverLocationId: null }, { approverLocationId: branchId }] },
       orderBy: { holdExpiresAt: "asc" },
       include: {
         contract: true,
+        branch: { select: { nameAr: true } },
         allocations: {
           where: { isActive: true },
           include: { unit: { include: { location: true, pieceSku: { include: { pieceType: true, variant: { include: { model: true, finish: true } } } } } } },

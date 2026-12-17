@@ -180,7 +180,7 @@ export async function getContract(actor: Actor, id: string) {
     include: {
       branch: true,
       lines: { include: { variant: { include: { model: true, finish: true } }, pieceSku: { include: { pieceType: true } } }, orderBy: { createdAt: "asc" } },
-      reservations: { orderBy: { createdAt: "desc" }, include: { allocations: { where: { isActive: true } } } },
+      reservations: { orderBy: { createdAt: "desc" }, include: { allocations: { where: { isActive: true } }, approverLocation: { select: { nameAr: true } } } },
       prodRequests: { orderBy: { createdAt: "desc" }, include: { variant: { include: { model: true, finish: true } }, lines: { include: { pieceSku: { include: { pieceType: true } } } } } },
     },
   });

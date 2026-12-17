@@ -235,6 +235,14 @@ export async function seedDemo() {
   const shortLines = async (contractId: string) =>
     (await requirementStatus(prisma, [contractId])).filter((r) => r.qtyShort > 0).map((r) => ({ pieceSkuId: r.pieceSkuId, qty: r.qtyShort, requirementId: r.requirementId }));
   const produceFor = async (branch: string, contractId: string, code: string, notes: string, urgent = false) => {
+    // Owner 2026-12-17: the manager's approval already sent the missing pieces (automatic request).
+    const auto = await prisma.productionRequest.findFirst({ where: { contractId, variantId: variant[code]!.id, isAuto: true } });
+    if (auto) {
+      return prisma.productionRequest.update({
+        where: { id: auto.id },
+        data: { notes: notes || auto.notes, priority: urgent ? "URGENT" : "NORMAL", neededBy: new Date(Date.now() + 21 * 86_400_000) },
+      });
+    }
     const lines = await shortLines(contractId);
     return createProductionRequest(bm[branch]!, {
       requestId: rid(), purpose: "CONTRACT", contractId, variantId: variant[code]!.id, attachmentId: await pdf(branch, `contract-${code}`),
@@ -367,6 +375,8 @@ export async function seedDemo() {
   // ---- follow-up 03: contracts shared between the two factory divisions ----
   // Each needs an upholstery part (UPH) and a wood part (WOOD) that are not in stock.
   const produceVariant = async (branch: string, contractId: string, code: string) => {
+    const auto = await prisma.productionRequest.findFirst({ where: { contractId, variantId: variant[code]!.id, isAuto: true } });
+    if (auto) return auto;
     const skus = new Set(Object.values(variant[code]!.skus));
     const lines = (await shortLines(contractId)).filter((l) => skus.has(l.pieceSkuId));
     return createProductionRequest(bm[branch]!, {

@@ -1,6 +1,7 @@
 "use server";
 
 import { act } from "@/lib/action";
+import { createRestockRequest } from "@/domain/production/restock";
 import type { z } from "zod";
 import {
   advanceProduction,
@@ -26,4 +27,7 @@ export async function cancelProductionAction(input: { requestId: string; product
 }
 export async function receiveProductionAction(input: z.input<typeof receiptSchema>) {
   return act((a) => receiveProduction(a, input));
+}
+export async function createRestockAction(input: { requestId: string; variantId: string }) {
+  return act((a) => createRestockRequest(a, input));
 }

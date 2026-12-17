@@ -75,7 +75,7 @@ test("branch manager moves a piece to another showroom: the CEO accepts, sender 
   const pending = ceo.getByTestId("transfers-awaiting").locator(`a[href="${new URL(url).pathname}"]`);
   await expect(pending).toBeVisible();
   await ceo.goto(url);
-  await expect(ceo.getByTestId("transfer-incoming")).toBeVisible();
+  await expect(ceo.getByTestId("transfer-incoming").first()).toBeVisible();
   await ceo.getByRole("button", { name: "وافق", exact: true }).click();
   await ceo.getByRole("dialog").getByRole("button", { name: "وافق", exact: true }).click();
   await expect(ceo.getByText("اتوافق — لسه ما اتبعتش")).toBeVisible();

@@ -12,6 +12,7 @@ const EXPECT: Partial<Record<(typeof ACTIONS)[number], Role[]>> = {
   "contract.cancel": ["BRANCH_MANAGER"],
   "production.create": ["BRANCH_MANAGER"],
   "production.advance": ["FACTORY_MANAGER"],
+  "production.restock": ["FACTORY_MANAGER"],
   "production.receive": ["WAREHOUSE_MANAGER"],
   "transfer.manage": ["WAREHOUSE_MANAGER", "BRANCH_MANAGER"],
   // Owner 2026-12-16: the CEO approves every transfer between showrooms and the warehouse.

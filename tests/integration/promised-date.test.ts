@@ -4,6 +4,7 @@ import type { Actor } from "@/domain/core/actor";
 import { createContractRequest, updatePromisedDate } from "@/domain/contracts/service";
 import { advanceProduction, createProductionRequest, setFactoryInfo } from "@/domain/production/service";
 import { contractState } from "@/domain/contracts/readiness";
+import { fillShortageFromStock } from "@/domain/returns/service";
 import { addDays, cairoToday, defaultNeededBy, dayLabel, daysBetween } from "@/domain/contracts/dates";
 import { addUnits, inDays, makePdf, makeUser, makeVariant, reqStatus, rid, withSetting } from "../helpers/fixtures";
 
@@ -82,11 +83,15 @@ describe("follow-up 03 B: promised delivery date on the contract", () => {
 describe("follow-up 03 B: expected complete date", () => {
   it("is today for reserved pieces, the latest factory date otherwise, and flags lateness", async () => {
     const bed = await makeVariant([["سرير", 1], ["كومود", 1]]);
-    await addUnits(bed.skus["سرير"]!.id, "WH1", 1);
-    const c = await createContractRequest(manager, {
+    // A sales contract that held nothing (its shortages are not approved yet), then the manager
+    // reserves the bed from stock: one piece reserved, one still to be ordered.
+    const c = await createContractRequest(sales, {
       requestId: rid(), contractNumber: number(), customerName: "عميل", customerPhone: phone, promisedDeliveryDate: inDays(7),
       lines: [{ variantId: bed.variant.id, kind: "SET", qty: 1 }],
     });
+    await addUnits(bed.skus["سرير"]!.id, "WH1", 1);
+    const bedReq = (await reqStatus(c.contractId)).find((x) => x.pieceSkuId === bed.skus["سرير"]!.id)!;
+    await fillShortageFromStock(manager, { requestId: rid(), contractId: c.contractId, requirementId: bedReq.requirementId });
     let s = (await contractState(prisma, c.contractId))!;
     expect(s.reserved).toBe(1);
     expect(s.short).toBe(1);

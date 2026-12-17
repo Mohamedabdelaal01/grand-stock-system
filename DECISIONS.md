@@ -315,3 +315,25 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     production, returns, transfers, counts, reports, audit) and approval notifications follow the
     same rules. ADMIN can't turn off his own users page. Every change is audited
     ("user.permissions") and works from the account's next page.
+87. **Display pieces** (owner, 2026-12-17): a contract may take display pieces from its OWN showroom
+    freely, even when the warehouse has them ("من المعروض"). Another showroom's display is never
+    taken piece by piece, because the showroom must not keep a broken set. Only its WHOLE
+    displayed set may be taken, only for a full-set line that free stock can't give, and only after
+    that showroom's manager approves: the review step offers "معروض <فرع>" per line; the set is
+    HELD under its own reservation (source DISPLAY_BORROW, `approver_location_id`) that appears in
+    that manager's "المطلوب مني" and expires like any hold. On approval it is reserved on the
+    contract and a DELIVERY draft transfer to the contract's branch is opened for him to send
+    (no CEO step: the showroom's manager already decided). Refused, expired or cancelled → the set
+    stays on display and the branch is told; if the contract's shortages were already approved the
+    pieces go to the factory (88).
+88. **Shortages go to the factory on their own** (owner, 2026-12-17): when the branch manager
+    approves a contract's held pieces, or registers the contract himself, every missing piece
+    becomes an automatic CONTRACT request (`is_auto`, like 84), one per model.
+    `contracts.shortages_approved_at` remembers the agreement. A sales contract that holds nothing
+    waits in "المطلوب مني" for "ابعت النواقص للمصنع" (also on the contract page). The PDF form stays
+    for requests the manager wants to describe himself.
+89. **نواقص مخزون** (owner, 2026-12-17): the factory's "المطلوب" page lists, per division, standard
+    models whose pieces in the main warehouse no longer make whole sets: sets = the most-present
+    piece's count, missing = what each piece lacks for that many sets minus what open STOCK
+    requests to the warehouse already bring (manual ones included). The division's manager presses
+    "صنّع" (never automatic) → a STOCK request to the warehouse (`is_restock`), received like any.

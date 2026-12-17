@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addContractLine, deliverWhole, factoryMakesReady, go, login, PDF, sql, uniq, inDays, warehouseReceives } from "./helpers";
+import { addContractLine, deliverWhole, factoryMakesReady, go, login, sql, uniq, inDays, warehouseReceives } from "./helpers";
 
 /**
  * Follow-up 03 E2E (mobile): a contract with a living room and a bedroom, both short → two
@@ -31,19 +31,17 @@ async function addSet(page: Page, v: V) {
   await addContractLine(page, { modelId: v.model_id, variantId: v.variant_id, qty: 1 });
 }
 
-async function orderFromFactory(bm: Page, contractId: string, v: V, division: string) {
-  await go(bm, `/production/new?contract=${contractId}&variant=${v.variant_id}`, 'input[aria-label="ملف PDF"]');
-  await expect(bm.getByTestId("routed-to")).toContainText(division);
-  await bm.locator('input[aria-label="ملف PDF"]').setInputFiles(PDF);
-  await expect(bm.getByText(PDF.name)).toBeVisible();
-  await bm.getByRole("button", { name: "إرسال للمصنع" }).click();
-  await expect(bm).toHaveURL(/\/production\/[0-9a-f-]{36}/);
-  const id = bm.url().match(/production\/([0-9a-f-]{36})/)![1]!;
-  const [row] = await sql<{ code: string; division: string }>(
-    `SELECT pr.code, d.code division FROM production_requests pr JOIN factory_divisions d ON d.id = pr.division_id WHERE pr.id = $1`,
-    [id],
+/** Owner 2026-12-17: the manager's own contract sends its missing pieces to the factory by itself. */
+async function autoRequest(bm: Page, contractId: string, v: V, division: string) {
+  const [row] = await sql<{ id: string; code: string; division: string }>(
+    `SELECT pr.id, pr.code, d.code division FROM production_requests pr JOIN factory_divisions d ON d.id = pr.division_id
+      WHERE pr.contract_id = $1 AND pr.variant_id = $2 AND pr.is_auto`,
+    [contractId, v.variant_id],
   );
-  return { id, code: row!.code, division: row!.division };
+  expect(row, "automatic request for the missing model").toBeTruthy();
+  await go(bm, `/production/${row!.id}`, "h1");
+  await expect(bm.getByText(division).first()).toBeVisible();
+  return row!;
 }
 
 test("two divisions, one contract, one delivery", async ({ browser }) => {
@@ -65,15 +63,15 @@ test("two divisions, one contract, one delivery", async ({ browser }) => {
   await expect(bm).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
   const contractId = bm.url().match(/contracts\/([0-9a-f-]{36})/)![1]!;
 
-  const up = await orderFromFactory(bm, contractId, living, "الانتريهات والركنات");
-  const wd = await orderFromFactory(bm, contractId, bedroom, "غرف النوم والسفرة والشبابي");
+  const up = await autoRequest(bm, contractId, living, "الانتريهات والركنات");
+  const wd = await autoRequest(bm, contractId, bedroom, "غرف النوم والسفرة والشبابي");
   expect([up.division, wd.division]).toEqual(["UPH", "WOOD"]);
 
   // Each division manager sees only his own request.
   const uph = await login(browser, "factory.uph");
   await uph.goto(`/production/${wd.id}`);
   await expect(uph.getByRole("button", { name: "ابدأ التصنيع" })).toHaveCount(0);
-  await factoryMakesReady(uph, up.id, true);
+  await factoryMakesReady(uph, up.id, false);
   const wh = await login(browser, "warehouse");
   await warehouseReceives(wh, up.code);
 
@@ -93,7 +91,7 @@ test("two divisions, one contract, one delivery", async ({ browser }) => {
   await expect(wh.locator("#manual-scan")).toHaveCount(0);
 
   // Wood finishes; the warehouse receives; the whole contract goes out at once.
-  await factoryMakesReady(wood, wd.id, true);
+  await factoryMakesReady(wood, wd.id, false);
   await warehouseReceives(wh, wd.code);
   await bm.goto(`/contracts/${contractId}`);
   await expect(bm.getByRole("link", { name: "سلّم للعميل" })).toHaveCount(0); // the warehouse delivers

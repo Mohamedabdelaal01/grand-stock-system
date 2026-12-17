@@ -21,7 +21,7 @@ export function FillFromStock({ contractId, requirementId, inStock, onDisplay, d
       {displayAllowed && onDisplay > 0 ? (
         <label className="flex min-h-10 items-center gap-2 text-[15px]">
           <input type="checkbox" checked={fromDisplay} onChange={(e) => setFromDisplay(e.target.checked)} className="size-5 accent-[#1C1917]" />
-          من المعروض ({onDisplay})
+          من معروض فرعك ({onDisplay})
         </label>
       ) : null}
       <Button size="sm" variant="primary" disabled={!available || a.pending} onClick={() => a.run({ contractId, requirementId, fromDisplay })}>

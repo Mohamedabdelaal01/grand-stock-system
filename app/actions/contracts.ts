@@ -7,6 +7,7 @@ import type { ContractRequestInput } from "@/domain/contracts/schema";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
 import { decideFarContract } from "@/domain/contracts/far";
+import { sendContractShortages } from "@/domain/contracts/shortages";
 import { resolveColorVariants } from "@/domain/catalog/colors";
 import type { ColorPart } from "@/domain/catalog/color-spec";
 
@@ -49,4 +50,7 @@ export async function updatePromisedDateAction(input: { requestId: string; contr
 }
 export async function decideFarContractAction(input: { requestId: string; contractId: string; approve: boolean; reason?: string }) {
   return act((a) => decideFarContract(a, input));
+}
+export async function sendShortagesAction(input: { requestId: string; contractId: string }) {
+  return act((a) => sendContractShortages(a, input));
 }

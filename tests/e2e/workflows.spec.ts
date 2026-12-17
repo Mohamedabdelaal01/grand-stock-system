@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { confirm, deliverWhole, factoryMakesReady, go, login, PDF, scan, sql, uniq, inDays, warehouseReceives } from "./helpers";
+import { confirm, deliverWhole, factoryMakesReady, go, login, scan, sql, uniq, inDays, warehouseReceives } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -88,7 +88,7 @@ test("(a) sales registers a contract → warehouse sees the hold live → branch
   expect(row!.status).toBe("DELIVERED");
 });
 
-test("(b) missing nightstands → manager orders from the factory with a PDF → factory makes it → warehouse receives → contract is ready", async ({ browser }) => {
+test("(b) missing nightstands → go to the factory on their own → factory makes it → warehouse receives → contract is ready", async ({ browser }) => {
   const [p] = await sql<VariantRow & { piece_sku_id: string; free: string }>(
     `SELECT v.id variant_id, m.id model_id, m.category_id, m.name_ar model, f.name_ar finish, ps.id piece_sku_id,
             (SELECT count(*) FROM stock_units u JOIN locations l ON l.id = u.location_id
@@ -111,22 +111,14 @@ test("(b) missing nightstands → manager orders from the factory with a PDF →
   const contractId = await finishContract(bm, "سجّل العقد");
   await expect(bm.getByText("جاهز للتسليم")).toHaveCount(0);
 
-  await go(bm, "/production/new", 'input[aria-label="ملف PDF"]');
-  await bm.locator("label").filter({ hasText: /^لعقد$/ }).click();
-  await bm.locator("#contract").selectOption(contractId);
-  const cv = bm.locator("#cvariant");
-  if ((await cv.inputValue()) !== p!.variant_id) await cv.selectOption(p!.variant_id);
-  const q = bm.locator('input[id^="q-"]').first();
-  await q.fill("2");
-  await bm.locator('input[aria-label="ملف PDF"]').setInputFiles(PDF);
-  await expect(bm.getByText(PDF.name)).toBeVisible();
-  await bm.getByRole("button", { name: "إرسال للمصنع" }).click();
-  await expect(bm).toHaveURL(/\/production\/[0-9a-f-]{36}/);
-  const requestId = bm.url().match(/production\/([0-9a-f-]{36})/)![1]!;
+  // Owner 2026-12-17: the two missing pieces went to the factory on their own.
+  const [auto] = await sql<{ id: string }>(`SELECT id FROM production_requests WHERE contract_id = $1 AND is_auto`, [contractId]);
+  expect(auto).toBeTruthy();
+  const requestId = auto!.id;
   const [req] = await sql<{ code: string }>(`SELECT code FROM production_requests WHERE id = $1`, [requestId]);
 
   const factory = await login(browser, "factory");
-  await factoryMakesReady(factory, requestId, true);
+  await factoryMakesReady(factory, requestId, false);
 
   const wh = await login(browser, "warehouse");
   await warehouseReceives(wh, req!.code);
