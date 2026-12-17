@@ -34,10 +34,12 @@ export const PARTIAL_APPROVAL_HOURS = 48;
 
 export interface DeliveryPlan {
   state: ContractState;
-  /** Units the warehouse must scan, all of them, before "سلّم". */
+  /** Units this actor must scan, all of them, before "سلّم" (the ones at his place). */
   units: ReservedUnit[];
   locationId: string;
   locationName: string;
+  /** DECISIONS 93: the contract's other places and how many pieces each still hands over. */
+  others: { locationName: string; count: number }[];
   /** Set when the delivery runs under the branch manager's partial-delivery exception. */
   approvalId: string | null;
 }
@@ -55,8 +57,10 @@ export async function activeApproval(db: Db, contractId: string, now = new Date(
 
 /**
  * D3: what this actor may deliver on this contract right now. Without an exception the contract
- * must be ready (D1) and every remaining unit is delivered at once, from one place. Throws with
- * the exact missing parts otherwise.
+ * must be ready as a whole (D1). DECISIONS 93: its pieces may sit in more than one place (the
+ * warehouse, another showroom's display); each place hands over every piece it holds at once —
+ * the warehouse its own, a branch manager those in his showroom. Throws with the exact missing
+ * parts otherwise.
  */
 export async function deliveryPlan(db: Db, actor: Actor, contractId: string, now = new Date()): Promise<DeliveryPlan> {
   const contract = await db.contract.findUnique({ where: { id: contractId }, select: { id: true, status: true } });
@@ -64,26 +68,39 @@ export async function deliveryPlan(db: Db, actor: Actor, contractId: string, now
   if (contract.status !== "OPEN") throw new DomainError("العقد ده مقفول");
   const state = (await contractState(db, contractId))!;
   const approval = state.ready ? null : await activeApproval(db, contractId, now);
-  let units: ReservedUnit[];
+  let all: ReservedUnit[];
   if (state.ready) {
-    units = state.units;
+    all = state.units;
   } else if (approval) {
     const allowed = new Set(approval.unitIds);
-    units = state.units.filter((u) => allowed.has(u.unitId));
-    if (!units.length) throw new DomainError("قطع الموافقة على التسليم الجزئي مبقتش متسكّنة على العقد", "APPROVAL_EMPTY");
-    if (units.some((u) => u.status === "IN_TRANSIT")) throw new DomainError("في قطعة من الموافقة لسه في الطريق — استلمها الأول", "IN_TRANSIT");
-    if (new Set(units.map((u) => u.locationId)).size > 1) throw new DomainError("قطع الموافقة في أكتر من مكان — حوّلها لمكان واحد الأول", "MULTI_LOCATION");
+    all = state.units.filter((u) => allowed.has(u.unitId));
+    if (!all.length) throw new DomainError("قطع الموافقة على التسليم الجزئي مبقتش متسكّنة على العقد", "APPROVAL_EMPTY");
+    if (all.some((u) => u.status === "IN_TRANSIT")) throw new DomainError("في قطعة من الموافقة لسه في الطريق — استلمها الأول", "IN_TRANSIT");
+    if (new Set(all.map((u) => u.locationId)).size > 1) throw new DomainError("قطع الموافقة في أكتر من مكان — حوّلها لمكان واحد الأول", "MULTI_LOCATION");
   } else {
     throw new DomainError(`العقد لسه مش جاهز للتسليم — العميل بيستلم العقد كامل مرة واحدة: ${state.waits.join("، ")}`, "CONTRACT_NOT_READY");
   }
+  const isWarehouse = actsAs(actor, "delivery.deliver", "WAREHOUSE_MANAGER");
+  const isBranch = !isWarehouse && actsAs(actor, "delivery.deliver", "BRANCH_MANAGER");
+  const atMyPlace = (u: ReservedUnit) =>
+    isWarehouse ? u.locationType === "WAREHOUSE" : isBranch ? u.locationId === actor.locationId : u.locationId === all[0]!.locationId;
+  const units = all.filter(atMyPlace);
+  if (!units.length) {
+    const where = [...new Set(all.map((u) => u.locationName))].join(" و");
+    if (isWarehouse) throw new ForbiddenError(`مفيش قطع للعقد ده في المخزن — القطع في ${where} ومدير الفرع هناك هو اللي يسلّمها`);
+    throw new ForbiddenError(`مفيش قطع للعقد ده في فرعك — القطع في ${where}`);
+  }
   const first = units[0]!;
-  if (actsAs(actor, "delivery.deliver", "WAREHOUSE_MANAGER") && first.locationType !== "WAREHOUSE") {
-    throw new ForbiddenError(`القطع في ${first.locationName} — مدير الفرع هو اللي يسلّمها`);
-  }
-  if (actsAs(actor, "delivery.deliver", "BRANCH_MANAGER") && first.locationId !== actor.locationId) {
-    throw new ForbiddenError(`القطع في ${first.locationName} مش في فرعك`);
-  }
-  return { state, units, locationId: first.locationId, locationName: first.locationName, approvalId: approval?.id ?? null };
+  const others = new Map<string, number>();
+  for (const u of all) if (!atMyPlace(u)) others.set(u.locationName, (others.get(u.locationName) ?? 0) + 1);
+  return {
+    state,
+    units,
+    locationId: first.locationId,
+    locationName: first.locationName,
+    others: [...others].map(([locationName, count]) => ({ locationName, count })),
+    approvalId: approval?.id ?? null,
+  };
 }
 
 /** Resolves a scan to a unit row (serial, QR token or old URL label). */
@@ -158,13 +175,19 @@ export async function deliverContract(actor: Actor, raw: z.input<typeof deliverS
     const done = reqs.every((r) => r.qtyDelivered >= r.qtyRequired);
     const delivered = reqs.reduce((s, r) => s + r.qtyDelivered, 0);
     const required = reqs.reduce((s, r) => s + r.qtyRequired, 0);
+    // DECISIONS 93: one place handed over its part of a ready contract; the others still owe theirs.
+    const placePart = !done && !plan.approvalId && plan.others.length > 0;
     await tx.contract.update({
       where: { id: contract.id },
-      data: done ? { status: "DELIVERED", deliveredAt: new Date(), readyNotifiedAt: null } : { readyNotifiedAt: null },
+      data: done ? { status: "DELIVERED", deliveredAt: new Date(), readyNotifiedAt: null } : placePart ? {} : { readyNotifiedAt: null },
     });
     await notifyUsers(tx, [contract.salesUserId, ...(await branchManagers(tx, contract.branchId))], {
       type: "contract.delivered",
-      titleAr: done ? `عقد ${contract.contractNumber} اتسلّم بالكامل` : `اتسلّم جزء من عقد ${contract.contractNumber} (موافقة تسليم جزئي)`,
+      titleAr: done
+        ? `عقد ${contract.contractNumber} اتسلّم بالكامل`
+        : placePart
+          ? `${plan.locationName} سلّم القطع اللي عنده من عقد ${contract.contractNumber} — الباقي من ${plan.others.map((o) => o.locationName).join(" و")}`
+          : `اتسلّم جزء من عقد ${contract.contractNumber} (موافقة تسليم جزئي)`,
       bodyAr: `${plan.units.length} قطعة — ${contract.customerName}`,
       link: `/contracts/${contract.id}`,
       event: "contract.delivered",

@@ -50,16 +50,16 @@ export default async function DashboardPage() {
       </div>
 
       {borrows.length ? (
-        <Section title={`أطقم معروضة مستنية موافقتك (${borrows.length})`}>
+        <Section title={`قطع معروضة مستنية موافقتك (${borrows.length})`}>
           <ul className="space-y-2">
             {borrows.map((h) => (
               <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-request">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-bold">{h.branch.nameAr} عايز الطقم المعروض في {h.approverLocation?.nameAr}</p>
+                  <p className="font-bold">{h.branch.nameAr} عايز قطع من المعروض في {h.approverLocation?.nameAr}</p>
                   <ToneBadge tone="held">{countdown(h.holdExpiresAt)}</ToneBadge>
                 </div>
                 <p className="text-[15px] text-ink-2">
-                  عقد <Code>{h.contract.contractNumber}</Code> — {h.contract.customerName} — {h.salesName} — المخزن مفيهوش الطقم ده
+                  عقد <Code>{h.contract.contractNumber}</Code> — {h.contract.customerName} — {h.salesName}
                 </p>
                 <ul className="mt-1 text-[15px]">
                   {h.allocations.map((a) => (
@@ -69,8 +69,8 @@ export default async function DashboardPage() {
                   ))}
                 </ul>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <ConfirmAction label="وافق" variant="primary" title="يتباع الطقم المعروض؟" description={`${h.allocations.length} قطعة هتتحجز على عقد ${h.contract.contractNumber}، وهيتعمل تحويل من ${h.approverLocation?.nameAr} لـ${h.branch.nameAr}`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتحجز — والتحويل اتعمل" />
-                  <ConfirmAction label="ارفض" variant="danger" title="الطقم يفضل معروض؟" description="الطقم هيفضل في المعرض، والقطع هتروح المصنع للعقد" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
+                  <ConfirmAction label="وافق" variant="primary" title="تتباع القطع المعروضة؟" description={`${h.allocations.length} قطعة هتتحجز على عقد ${h.contract.contractNumber}، والعميل هيستلمها من ${h.approverLocation?.nameAr}`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتحجزت على العقد" />
+                  <ConfirmAction label="ارفض" variant="danger" title="القطع تفضل معروضة؟" description="القطع هتفضل في المعرض، والعقد هيطلبها من المصنع" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
                 </div>
               </li>
             ))}

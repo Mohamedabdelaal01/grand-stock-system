@@ -29,10 +29,11 @@ import {
   afterBorrowReleased,
   borrowOptions,
   createBorrowReservation,
+  displayPiecesElsewhere,
   holdBorrowedUnits,
+  lockDisplayPieces,
   lockDisplaySet,
   notifyBorrowRequested,
-  stockFullSets,
   type BorrowOption,
 } from "@/domain/reservations/borrow";
 
@@ -48,16 +49,19 @@ export interface PreviewPiece {
   willHold: number;
   short: number;
   fromDisplay: boolean;
-  /** Showroom whose displayed set this piece comes from (its manager approves), when borrowed. */
+  /** Other showroom whose display this piece comes from (the CEO approves), when borrowed. */
   borrowFrom: string | null;
   /** Of willHold, how many come from that showroom's display. */
   borrowed: number;
 }
 
-/** A SET line that stock can't give whole, and the showrooms that display one whole set of it. */
+/**
+ * A line and the other showrooms it may take display pieces from (DECISIONS 93): for a SET line
+ * the showrooms that display one whole set, for a PIECE line those that display the piece (`n`).
+ */
 export interface PreviewBorrow {
   lineIndex: number;
-  options: BorrowOption[];
+  options: (BorrowOption & { n?: number })[];
 }
 
 async function loadVariants(db: Db, variantIds: string[]) {
@@ -100,12 +104,17 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
       setPieces: v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })),
     });
     let borrowFrom: string | null = null;
-    if (line.kind === "SET" && !line.fromDisplay && !reserveFrom && branchId) {
-      const options = await borrowOptions(db, v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })), line.qty, branchId);
+    let borrowN = 0;
+    if (!line.fromDisplay && !reserveFrom && branchId) {
+      const options: PreviewBorrow["options"] =
+        line.kind === "SET"
+          ? await borrowOptions(db, v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })), branchId)
+          : ((await displayPiecesElsewhere(db, [line.pieceSkuId!], branchId)).get(line.pieceSkuId!) ?? []);
       if (options.length) borrow.push({ lineIndex: i, options });
       const picked = line.borrowFrom ? options.find((o) => o.locationId === line.borrowFrom) : undefined;
       if (picked) {
         borrowFrom = picked.locationId;
+        borrowN = Math.min(line.qty, picked.n ?? line.qty);
         borrowNames.set(picked.locationId, picked.name);
       }
     }
@@ -125,7 +134,7 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
         short: 0,
         fromDisplay: line.fromDisplay && settings.displayUnitsReservable,
         borrowFrom: borrowFrom ? borrowNames.get(borrowFrom)! : null,
-        borrowed: borrowFrom ? ps.qtyPerSet : 0,
+        borrowed: borrowFrom ? (line.kind === "SET" ? ps.qtyPerSet : borrowN) : 0,
       });
     }
   }
@@ -323,7 +332,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       });
       const setPieces = v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet }));
       const expanded = expandLine({ kind: line.kind, qty: line.qty, pieceSkuId: line.pieceSkuId, setPieces });
-      // Owner 2026-12-17: another showroom's displayed set, whole, only when stock can't give it.
+      // DECISIONS 93: pieces or a whole set from another showroom's display, the CEO decides.
       let borrowed: Map<string, LockedUnit[]> | null = null;
       let borrowRes: { id: string } | null = null;
       let borrowFromName = "";
@@ -332,15 +341,18 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         if (line.borrowFrom === branchId) throw new DomainError("ده معرض فرعك — علّم \"من المعروض\" بدل كده");
         const from = await tx.location.findUnique({ where: { id: line.borrowFrom } });
         if (!from || from.type !== "BRANCH" || !from.isActive) throw new DomainError("اختار فرع صحيح");
-        if ((await stockFullSets(tx, setPieces)) >= line.qty) {
-          throw new DomainError("المخزن فيه الطقم ده — خده من المخزن مش من معرض فرع تاني", "STOCK_HAS_SET");
-        }
         borrowFromName = from.nameAr;
-        borrowed = await lockDisplaySet(tx, setPieces, from.id, from.nameAr);
+        if (line.kind === "SET") borrowed = await lockDisplaySet(tx, setPieces, from.id, from.nameAr);
+        else {
+          const got = await lockDisplayPieces(tx, line.pieceSkuId!, line.qty, from.id);
+          if (!got.length) throw new DomainError(`القطعة المعروضة في ${from.nameAr} اتاخدت — ارجع للمراجعة`, "BORROW_GONE", 409);
+          borrowed = new Map([[line.pieceSkuId!, got]]);
+        }
         const existingBorrow = borrowReservations.get(from.id);
         borrowRes = existingBorrow ?? (await createBorrowReservation(tx, { contractId, branchId, requestedBy: actor.id, fromLocationId: from.id, holdHours: settings.approvalHoldHours }));
         if (!existingBorrow) borrowReservations.set(from.id, { id: borrowRes.id, name: from.nameAr, models: [] });
-        borrowReservations.get(from.id)!.models.push(`${v.model.nameAr} ${v.finish.nameAr}`);
+        const what = line.kind === "SET" ? "طقم" : v.pieces.find((p) => p.id === line.pieceSkuId)?.pieceType.nameAr ?? "";
+        borrowReservations.get(from.id)!.models.push(`${what} ${v.model.nameAr} ${v.finish.nameAr}`);
       }
       for (const e of expanded) {
         const req = await tx.contractRequirement.create({
@@ -422,8 +434,8 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       } else if (heldBorrowed) {
         await notifyUsers(tx, managers, {
           type: "borrow.waiting",
-          titleAr: `عقد ${contractNo} مستني موافقة مدير الشركة على الطقم المعروض في ${[...borrowReservations.values()].map((b) => b.name).join(" و")}`,
-          bodyAr: `${actor.nameAr} طلب الطقم المعروض هناك لأن المخزن مفيهوش`,
+          titleAr: `عقد ${contractNo} مستني موافقة مدير الشركة على القطع المعروضة في ${[...borrowReservations.values()].map((b) => b.name).join(" و")}`,
+          bodyAr: `${actor.nameAr} طلب ${[...borrowReservations.values()].flatMap((b) => b.models).join("، ")} من المعروض هناك`,
           link,
         });
       }
@@ -507,7 +519,7 @@ export async function decideReservation(
     const r = await lockReservation(tx, input.reservationId);
     // Owner 2026-12-17: another showroom's displayed set is decided by the CEO (borrow.decide).
     const borrow = r.source === "DISPLAY_BORROW" && r.approverLocationId ? { ...r, approverLocationId: r.approverLocationId } : null;
-    if (borrow) assertCan(actor, "borrow.decide", "الموافقة على الطقم المعروض في فرع تاني لمدير الشركة");
+    if (borrow) assertCan(actor, "borrow.decide", "الموافقة على القطع المعروضة في فرع تاني لمدير الشركة");
     else {
       assertCan(actor, "reservation.decide", "الموافقة لمدير الفرع بس");
       assertOwnBranch(actor, r.branchId, "الحجز ده مش في فرعك");
@@ -709,7 +721,7 @@ export async function cancelReservation(
       const ceo = r.status === "PENDING" ? await usersWithPermission(tx, "borrow.decide") : [];
       await notifyUsers(tx, [...showroom, ...ceo], {
         type: "borrow.cancelled",
-        titleAr: `اتلغى طلب الطقم المعروض في ${await locationName(tx, r.approverLocationId)} (عقد ${r.contract.contractNumber})`,
+        titleAr: `اتلغى طلب القطع المعروضة في ${await locationName(tx, r.approverLocationId)} (عقد ${r.contract.contractNumber})`,
         bodyAr: "القطع رجعت معروضة زي ما هي",
         link: `/contracts/${r.contractId}`,
       });

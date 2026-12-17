@@ -11,7 +11,9 @@ import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, Rewo
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
-import { cancelContractAction, cancelReservationAction, decideFarContractAction, decideReservationAction, sendShortagesAction } from "@/app/actions/contracts";
+import { borrowShortageAction, cancelContractAction, cancelReservationAction, decideFarContractAction, decideReservationAction, sendShortagesAction } from "@/app/actions/contracts";
+import { displayPiecesElsewhere, type PieceBorrowOption } from "@/domain/reservations/borrow";
+import { isDeferred } from "@/domain/contracts/far";
 import { canRecordReturnOn, listReturns } from "@/domain/queries/returns";
 import { ReturnCard } from "@/components/domain/return-card";
 import { freeCounts } from "@/domain/reservations/allocate";
@@ -28,7 +30,7 @@ import { TRAIL_LABEL, contractUnits } from "@/domain/queries/unit-trail";
 
 export const metadata = { title: "العقد" };
 
-const SOURCE_AR = { SALES_REQUEST: "طلب سيلز", MANAGER_DIRECT: "مدير الفرع", PRODUCTION_RECEIPT: "استلام من المصنع", FREED_STOCK: "من المخزون بدل التصنيع", FAR_AUTO: "حجز تلقائي قبل التسليم", DISPLAY_BORROW: "طقم معروض من فرع تاني" } as const;
+const SOURCE_AR = { SALES_REQUEST: "طلب سيلز", MANAGER_DIRECT: "مدير الفرع", PRODUCTION_RECEIPT: "استلام من المصنع", FREED_STOCK: "من المخزون بدل التصنيع", FAR_AUTO: "حجز تلقائي قبل التسليم", DISPLAY_BORROW: "معروض في فرع تاني" } as const;
 
 export default async function ContractPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> }) {
   const actor = await requireActor();
@@ -48,13 +50,16 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const open = c.status === "OPEN";
   const shortVariants = [...new Map(c.pieces.filter((p) => p.qtyShort > 0).map((p) => [p.variantId, p])).values()];
   const shortPieces = c.pieces.filter((p) => p.qtyShort > 0);
-  const [returns, canReturn, free, settings, state, trail] = await Promise.all([
+  // DECISIONS 93: other showrooms that display the short pieces (the CEO approves taking them).
+  const canBorrow = open && bm("shortage.fillFromStock") && !isDeferred(c);
+  const [returns, canReturn, free, settings, state, trail, elsewhere] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
     open && bm("shortage.fillFromStock") ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
     getSettings(prisma),
     contractState(prisma, c.id),
     contractUnits(c.id),
+    canBorrow ? displayPiecesElsewhere(prisma, shortPieces.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, PieceBorrowOption[]>()),
   ]);
   // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
   const partlyDelivered = trail.some((u) => u.state === "DELIVERED" || u.state === "RETURNED");
@@ -66,12 +71,14 @@ export default async function ContractPage({ params, searchParams }: { params: P
   });
   const now = new Date();
   const activeApproval = settings.partialDeliveryException ? approvals.find((a) => !a.usedAt && a.expiresAt > now) : undefined;
-  // D3: delivery opens for the whole contract only (or under an active partial approval), by
-  // whoever holds the place where all the units are.
-  const where = state?.units.find((u) => u.status !== "IN_TRANSIT");
+  // D3 + DECISIONS 93: delivery opens once the whole contract is ready (or under an active partial
+  // approval); each place hands over the pieces it holds (warehouse, or a showroom's manager).
+  const placed = state?.units.filter((u) => u.status !== "IN_TRANSIT") ?? [];
   const deliverAs = roleFor(actor, "delivery.deliver");
-  const holdsPlace =
-    !!where && (deliverAs === "WAREHOUSE_MANAGER" ? where.locationType === "WAREHOUSE" : bm("delivery.deliver") && where.locationId === actor.locationId);
+  const holdsPlace = placed.some((u) =>
+    deliverAs === "WAREHOUSE_MANAGER" ? u.locationType === "WAREHOUSE" : deliverAs === "BRANCH_MANAGER" && u.locationId === actor.locationId,
+  );
+  const places = [...placed.reduce((m, u) => m.set(u.locationName, (m.get(u.locationName) ?? 0) + 1), new Map<string, number>())];
   const canDeliver = open && holdsPlace && (!!state?.ready || !!activeApproval);
   const canApprovePartial =
     settings.partialDeliveryException && open && bm("delivery.partialApprove") && !!state && !state.ready && !activeApproval && state.units.some((u) => u.status !== "IN_TRANSIT");
@@ -145,6 +152,12 @@ export default async function ContractPage({ params, searchParams }: { params: P
         </div>
       ) : null}
 
+      {open && places.length > 1 && (state?.ready || activeApproval) ? (
+        <p className="mb-5 rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]" data-testid="delivery-places">
+          العميل بيستلم من {places.length} أماكن: {places.map(([name, n]) => `${name} (${n} قطعة)`).join("، ")}. كل مكان بيسلّم القطع اللي عنده.
+        </p>
+      ) : null}
+
       {open && state ? (
         <div className="mb-5">
           <ContractTimeline
@@ -205,6 +218,32 @@ export default async function ContractPage({ params, searchParams }: { params: P
                     </Button>
                   ) : null}
                 </div>
+                {(() => {
+                  // A showroom that displays every short piece of this model: take them all at once.
+                  const mine = shortPieces.filter((x) => x.variantId === v.variantId);
+                  if (mine.length < 2) return null;
+                  const all = (elsewhere.get(mine[0]!.pieceSkuId) ?? []).filter((o) =>
+                    mine.every((x) => (elsewhere.get(x.pieceSkuId) ?? []).some((e) => e.locationId === o.locationId && e.n >= x.qtyShort)),
+                  );
+                  return all.length ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[15px]" data-testid="borrow-all">
+                      <span className="text-ink-2">كل الناقص من معرض:</span>
+                      {all.map((o) => (
+                        <ConfirmAction
+                          key={o.locationId}
+                          size="sm"
+                          label={o.name}
+                          title={`تاخد كل الناقص من معروض ${o.name}؟`}
+                          description={`${mine.map((x) => `${x.pieceName} × ${x.qtyShort}`).join("، ")} — هتتمسك لحد ما مدير الشركة يوافق، والعميل هيستلمها من ${o.name}`}
+                          confirmLabel="امسكها"
+                          action={borrowShortageAction}
+                          payload={{ contractId: c.id, fromLocationId: o.locationId, requirementIds: mine.map((x) => x.requirementId) }}
+                          success="اتمسكت — مستنية موافقة مدير الشركة"
+                        />
+                      ))}
+                    </div>
+                  ) : null;
+                })()}
                 <ul className="mt-2 space-y-2">
                   {shortPieces
                     .filter((x) => x.variantId === v.variantId)
@@ -224,6 +263,24 @@ export default async function ContractPage({ params, searchParams }: { params: P
                               onDisplay={f.onDisplay}
                               displayAllowed={settings.displayUnitsReservable}
                             />
+                          ) : null}
+                          {(elsewhere.get(x.pieceSkuId) ?? []).length ? (
+                            <div className="flex w-full flex-wrap items-center gap-2 text-[15px]" data-testid="borrow-piece">
+                              <span className="text-ink-2">من معرض تاني:</span>
+                              {elsewhere.get(x.pieceSkuId)!.map((o) => (
+                                <ConfirmAction
+                                  key={o.locationId}
+                                  size="sm"
+                                  label={`${o.name} (${o.n})`}
+                                  title={`تاخد ${x.pieceName} من معروض ${o.name}؟`}
+                                  description={`${Math.min(o.n, x.qtyShort)} قطعة هتتمسك لحد ما مدير الشركة يوافق، والعميل هيستلمها من ${o.name}`}
+                                  confirmLabel="امسكها"
+                                  action={borrowShortageAction}
+                                  payload={{ contractId: c.id, fromLocationId: o.locationId, requirementIds: [x.requirementId] }}
+                                  success="اتمسكت — مستنية موافقة مدير الشركة"
+                                />
+                              ))}
+                            </div>
                           ) : null}
                         </li>
                       );
@@ -256,7 +313,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
               <li key={r.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p>
-                    <Code>{r.code}</Code> — {r.approverLocation ? `طقم معروض في ${r.approverLocation.nameAr}` : SOURCE_AR[r.source]} — {c.userName(r.requestedBy)}
+                    <Code>{r.code}</Code> — {r.approverLocation ? `معروض في ${r.approverLocation.nameAr}` : SOURCE_AR[r.source]} — {c.userName(r.requestedBy)}
                   </p>
                   <ReservationBadge status={r.status} />
                 </div>

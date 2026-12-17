@@ -284,8 +284,10 @@ export function ContractWizard({
                 return (
                   <div key={b.lineIndex} className="mt-3 rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-options">
                     <p className="font-medium">{describeLine(fullTree, line)}</p>
-                    <p className="text-[15px] text-ink-2">المخزن مفيهوش الطقم ده كامل. تقدر تاخد الطقم المعروض كله من فرع تاني، بعد موافقة مدير الشركة:</p>
-                    <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="الطقم المعروض">
+                    <p className="text-[15px] text-ink-2">
+                      {line.kind === "SET" ? "تقدر تاخد الطقم المعروض كله من فرع تاني" : "تقدر تاخد القطعة من المعروض في فرع تاني"}، بعد موافقة مدير الشركة. العميل هيستلمها من هناك:
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="من معرض تاني">
                       {b.options.map((o) => (
                         <Button
                           key={o.locationId}
@@ -296,7 +298,7 @@ export function ContractWizard({
                           disabled={previewA.pending}
                           onClick={() => chooseBorrow(b.lineIndex, o.locationId)}
                         >
-                          معروض {o.name}
+                          معروض {o.name}{o.n !== undefined ? ` (${o.n})` : ""}
                         </Button>
                       ))}
                       <Button
@@ -307,7 +309,7 @@ export function ContractWizard({
                         disabled={previewA.pending}
                         onClick={() => chooseBorrow(b.lineIndex, null)}
                       >
-                        لا، يتعمل في المصنع
+                        لا، من المخزن أو المصنع
                       </Button>
                     </div>
                   </div>

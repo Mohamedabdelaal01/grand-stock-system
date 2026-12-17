@@ -51,8 +51,14 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
           {plan ? (
             <>
               <p className="mb-3 text-[15px] text-ink-2">
-                {plan.approvalId ? "تسليم جزئي بموافقة مدير الفرع" : "العقد جاهز كله"} — كل القطع في {plan.locationName}. امسح كل قطعة وهي خارجة، وبعدين اضغط سلّم.
+                {plan.approvalId ? "تسليم جزئي بموافقة مدير الفرع" : "العقد جاهز كله"} —{" "}
+                {plan.others.length ? `سلّم القطع اللي في ${plan.locationName} (${plan.units.length})` : `كل القطع في ${plan.locationName}`}. امسح كل قطعة وهي خارجة، وبعدين اضغط سلّم.
               </p>
+              {plan.others.length ? (
+                <p className="mb-3 rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]" data-testid="delivery-others">
+                  الباقي بيتسلّم من مكانه: {plan.others.map((o) => `${o.locationName} (${o.count} قطعة)`).join("، ")}.
+                </p>
+              ) : null}
               <DeliverScanner contractId={c.id} units={plan.units.map((u) => ({ unitId: u.unitId, serial: u.serial, piece: u.piece }))} partial={!!plan.approvalId} />
             </>
           ) : refusal ? (

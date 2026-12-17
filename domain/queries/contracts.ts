@@ -218,8 +218,8 @@ export async function deliverableContracts(actor: Actor, q?: string) {
     e.units++;
     map.set(c.id, e);
   }
-  // Follow-up 03 D3: only contracts that are ready as a whole (all in one place, nothing in
-  // transit), or that carry the branch manager's partial-delivery approval.
+  // Follow-up 03 D3: only contracts that are ready as a whole (nothing in transit; DECISIONS 93:
+  // each place lists its own part), or that carry the branch manager's partial-delivery approval.
   const states = await contractStates(prisma, [...map.keys()]);
   const settings = await getSettings(prisma);
   const approvals = settings.partialDeliveryException
@@ -228,7 +228,7 @@ export async function deliverableContracts(actor: Actor, q?: string) {
   const out = [];
   for (const e of map.values()) {
     const s = states.get(e.id);
-    if (s?.ready && s.units.length === e.units) out.push(e);
+    if (s?.ready) out.push(e);
     else if (approvals.has(e.id)) out.push({ ...e, partial: true });
   }
   return out;
