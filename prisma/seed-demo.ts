@@ -98,7 +98,7 @@ async function makeUser(nameAr: string, username: string, role: Actor["role"], l
 /** One test account per role and location (password Demo@2026); existing ones are reused. */
 async function demoUsers(warehouseId: string, branches: { id: string; code: string; nameAr: string }[]) {
   const admin = await makeUser("أدمن تجريبي", "demo.admin", "ADMIN", null);
-  // Owner 2026-12-16: one tester who can act as every user (DEMO_ROLE_SWITCH=nour on the demo).
+  // Owner 2026-12-16: one tester who can act as every user (ROLE_SWITCH_USERS=nour; DECISIONS 82, 91).
   await makeUser("نور (تجربة كل الأدوار)", "nour", "ADMIN", null);
   const ceo = await makeUser("مدير الشركة", "ceo", "CEO", null);
   const wm = await makeUser("مدير المخزن", "warehouse", "WAREHOUSE_MANAGER", warehouseId);

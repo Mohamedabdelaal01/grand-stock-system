@@ -31,29 +31,7 @@ export default async function InboxPage() {
       {i.holds.length ? (
         <Section title="حجوزات مستنية موافقتك">
           <ul className="space-y-2">
-            {i.holds.map((h) =>
-              h.approverLocationId === actor.locationId ? (
-                <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-request">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-bold">{h.branch.nameAr} عايز الطقم المعروض عندك</p>
-                    <ToneBadge tone="held">{countdown(h.holdExpiresAt)}</ToneBadge>
-                  </div>
-                  <p className="text-[15px] text-ink-2">
-                    عقد <Code>{h.contract.contractNumber}</Code> — {h.salesName} — المخزن مفيهوش الطقم ده
-                  </p>
-                  <ul className="mt-1 text-[15px]">
-                    {h.allocations.map((a) => (
-                      <li key={a.id}>
-                        <Code>{a.unit.serial}</Code> {a.unit.pieceSku.pieceType.nameAr} {a.unit.pieceSku.variant.model.nameAr} {a.unit.pieceSku.variant.finish.nameAr}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <ConfirmAction label="وافق" variant="primary" title="تدي الطقم المعروض؟" description={`${h.allocations.length} قطعة هتتحجز على عقد ${h.contract.contractNumber}، وهيتعمل تحويل لـ${h.branch.nameAr} تبعته`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتحجز — ابعت التحويل" />
-                    <ConfirmAction label="ارفض" variant="danger" title="مش هتدي الطقم؟" description="الطقم هيفضل معروض عندك، والفرع التاني هيعرف السبب" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
-                  </div>
-                </li>
-              ) : (
+            {i.holds.map((h) => (
               <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Link href={`/contracts/${h.contractId}`} className="font-bold underline-offset-4 hover:underline">
@@ -76,8 +54,7 @@ export default async function InboxPage() {
                   <ConfirmAction label="ارفض" variant="danger" title="ترفض الحجز؟" description="القطع هترجع متاحة" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
                 </div>
               </li>
-              ),
-            )}
+            ))}
           </ul>
         </Section>
       ) : null}

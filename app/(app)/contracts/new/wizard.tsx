@@ -261,7 +261,7 @@ export function ContractWizard({
                     {p.borrowFrom ? <span className="text-ink-2"> (معروض {p.borrowFrom})</span> : null}
                   </p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    {p.borrowed > 0 ? <ToneBadge tone="held">{p.borrowed} من معروض {p.borrowFrom} — لحد موافقة مدير {p.borrowFrom}</ToneBadge> : null}
+                    {p.borrowed > 0 ? <ToneBadge tone="held">{p.borrowed} من معروض {p.borrowFrom} — لحد موافقة مدير الشركة</ToneBadge> : null}
                     {p.willHold - p.borrowed > 0 ? (
                       <ToneBadge tone="held">
                         موجود {p.willHold - p.borrowed} — {isManager ? "هيتسكّن على العقد" : "هيتمسك لحد موافقة مدير الفرع"}
@@ -284,7 +284,7 @@ export function ContractWizard({
                 return (
                   <div key={b.lineIndex} className="mt-3 rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-options">
                     <p className="font-medium">{describeLine(fullTree, line)}</p>
-                    <p className="text-[15px] text-ink-2">المخزن مفيهوش الطقم ده كامل. تقدر تاخد الطقم المعروض كله من فرع تاني، بعد موافقة مدير الفرع ده:</p>
+                    <p className="text-[15px] text-ink-2">المخزن مفيهوش الطقم ده كامل. تقدر تاخد الطقم المعروض كله من فرع تاني، بعد موافقة مدير الشركة:</p>
                     <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="الطقم المعروض">
                       {b.options.map((o) => (
                         <Button

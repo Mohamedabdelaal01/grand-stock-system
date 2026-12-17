@@ -14,6 +14,7 @@ const ACTION_AR: Record<string, string> = {
   "production.contract_cancelled": "طلب تصنيع اتأثر بإلغاء عقد", "production.info": "حدّث معاد المصنع", "production.in_progress": "بدأ التصنيع",
   "production.ready": "علّم الطلب جاهز", "attachment.upload": "رفع ملف PDF", "count.open": "رجّع جرد للعدّ", "count.cancelled": "لغى جرد",
   "export.full": "نزّل نسخة كاملة Excel", "export.report": "نزّل تقرير", "backup.manual": "طلب نسخة احتياطية", "auth.login": "دخل", "auth.password": "غيّر الباسورد",
+  "auth.act_as": "بدأ يشتغل مكان حساب تاني", "auth.act_as_end": "رجع لحسابه",
 };
 export const actionLabel = (a: string) =>
   ACTION_AR[a] ?? (a.startsWith("unit.") ? "غيّر حالة قطعة" : a.startsWith("catalog") || /^(category|model|finish|variant|piece_type)\./.test(a) ? "عدّل الكتالوج" : a);
@@ -22,7 +23,7 @@ export const actionLabel = (a: string) =>
 export async function listAudit(actor: Actor, opts: { userId?: string; entity?: string; q?: string; before?: bigint; take?: number } = {}) {
   assertCan(actor, "audit.view");
   const and: Prisma.AuditLogWhereInput[] = [];
-  if (opts.userId) and.push({ userId: opts.userId });
+  if (opts.userId) and.push({ OR: [{ userId: opts.userId }, { actingUserId: opts.userId }] });
   if (opts.entity) and.push({ entityType: opts.entity });
   if (opts.q) and.push({ OR: [{ entityId: opts.q }, { action: { contains: opts.q } }] });
   if (opts.before) and.push({ id: { lt: opts.before } });
@@ -41,9 +42,16 @@ export async function listAudit(actor: Actor, opts: { userId?: string; entity?: 
   }
   const take = opts.take ?? 100;
   const rows = await prisma.auditLog.findMany({ where: { AND: and }, orderBy: { id: "desc" }, take });
-  const users = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.userId).filter((x): x is string => !!x))] } }, select: { id: true, nameAr: true } });
+  const ids = rows.flatMap((r) => [r.userId, r.actingUserId]).filter((x): x is string => !!x);
+  const users = await prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, nameAr: true } });
+  const nameOf = (id: string) => users.find((u) => u.id === id)?.nameAr ?? "";
   return {
-    rows: rows.map((r) => ({ ...r, userName: r.userId ? users.find((u) => u.id === r.userId)?.nameAr ?? "" : "السيستم" })),
+    rows: rows.map((r) => ({
+      ...r,
+      userName: r.userId ? nameOf(r.userId) : "السيستم",
+      /** Owner 2026-12-17: who really did it while acting as `userName` (lib/auth/switch.ts). */
+      actingName: r.actingUserId ? nameOf(r.actingUserId) : null,
+    })),
     nextBefore: rows.length === take ? rows[rows.length - 1]!.id : null,
   };
 }

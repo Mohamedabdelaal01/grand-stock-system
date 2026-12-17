@@ -8,13 +8,16 @@ import { getBackupStatus } from "@/domain/backup/status";
 import { whatsappCeoCard } from "@/domain/queries/whatsapp";
 import { factoryByDivision, recentPartialApprovals } from "@/domain/queries/factory-dashboard";
 import { dayLabel } from "@/domain/contracts/dates";
-import { transfersAwaitingApproval } from "@/domain/queries/ops";
+import { borrowsAwaitingApproval, transfersAwaitingApproval } from "@/domain/queries/ops";
+import { ConfirmAction } from "@/components/domain/confirm-action";
+import { ToneBadge } from "@/components/domain/status-badge";
+import { decideReservationAction } from "@/app/actions/contracts";
 import { Code, PageHeader, Section, Stat } from "@/components/domain/page";
 import { BackupCard } from "@/components/domain/backup-card";
 import { Table, THead, TH, TR, TD } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { STATUS_AR } from "@/domain/stock/state";
-import { formatNumber } from "@/lib/format";
+import { countdown, formatNumber } from "@/lib/format";
 import { can } from "@/lib/permissions";
 
 export const metadata = { title: "اللوحة" };
@@ -29,8 +32,8 @@ function N({ v, href }: { v: number; href: string }) {
 export default async function DashboardPage() {
   const actor = await requireActor();
   if (!can(actor, "dashboard.view")) redirect("/");
-  const [d, backup, quality, returns, wa, factory, partials, transfers] = await Promise.all([
-    ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(), transfersAwaitingApproval(actor),
+  const [d, backup, quality, returns, wa, factory, partials, transfers, borrows] = await Promise.all([
+    ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(), transfersAwaitingApproval(actor), borrowsAwaitingApproval(actor),
   ]);
   const now = new Date();
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
@@ -45,6 +48,35 @@ export default async function DashboardPage() {
         <Stat label="دقة الجرد" value={pct} hint={`${formatNumber(d.countSessions)} جلسة في 90 يوم`} href="/counts" />
         <Stat label="مخزون أقدم من 90 يوم" value={formatNumber(d.agedTotal)} hint="متاح ومش متسكّن" href="/units?aged=1" />
       </div>
+
+      {borrows.length ? (
+        <Section title={`أطقم معروضة مستنية موافقتك (${borrows.length})`}>
+          <ul className="space-y-2">
+            {borrows.map((h) => (
+              <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-request">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold">{h.branch.nameAr} عايز الطقم المعروض في {h.approverLocation?.nameAr}</p>
+                  <ToneBadge tone="held">{countdown(h.holdExpiresAt)}</ToneBadge>
+                </div>
+                <p className="text-[15px] text-ink-2">
+                  عقد <Code>{h.contract.contractNumber}</Code> — {h.contract.customerName} — {h.salesName} — المخزن مفيهوش الطقم ده
+                </p>
+                <ul className="mt-1 text-[15px]">
+                  {h.allocations.map((a) => (
+                    <li key={a.id}>
+                      <Code>{a.unit.serial}</Code> {a.unit.pieceSku.pieceType.nameAr} {a.unit.pieceSku.variant.model.nameAr} {a.unit.pieceSku.variant.finish.nameAr}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <ConfirmAction label="وافق" variant="primary" title="يتباع الطقم المعروض؟" description={`${h.allocations.length} قطعة هتتحجز على عقد ${h.contract.contractNumber}، وهيتعمل تحويل من ${h.approverLocation?.nameAr} لـ${h.branch.nameAr}`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتحجز — والتحويل اتعمل" />
+                  <ConfirmAction label="ارفض" variant="danger" title="الطقم يفضل معروض؟" description="الطقم هيفضل في المعرض، والقطع هتروح المصنع للعقد" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       {transfers.length ? (
         <Section title={`نقل مستني موافقتك (${transfers.length})`}>
@@ -61,7 +93,7 @@ export default async function DashboardPage() {
         </Section>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div>
           <Section title="القطع حسب المكان والحالة">
             <div className="overflow-x-auto rounded-[10px] border border-sand bg-surface">

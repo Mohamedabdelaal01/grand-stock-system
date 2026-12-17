@@ -10,7 +10,7 @@ import { cairoTime, firstName, locationName } from "@/domain/notifications/facts
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { evaluateCoordination } from "@/domain/factory/coordination";
 import { getSettings } from "@/domain/core/settings";
-import { actsAs, assertCan, assertOwnBranch } from "@/lib/permissions";
+import { actsAs, assertCan, assertOwnBranch, can } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import { freeCounts, pickFreeUnits, releaseAllocation, type ReleasedUnit } from "@/domain/reservations/allocate";
 import type { LockedUnit } from "@/domain/stock/movements";
@@ -372,7 +372,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       }
     }
     for (const [fromId, b] of borrowReservations) {
-      await notifyBorrowRequested(tx, { fromLocationId: fromId, branchName: branch.nameAr, contractNumber: input.contractNumber, models: b.models.join("، "), holdHours: settings.approvalHoldHours });
+      await notifyBorrowRequested(tx, { fromLocationId: fromId, fromName: b.name, branchName: branch.nameAr, contractNumber: input.contractNumber, models: b.models.join("، "), holdHours: settings.approvalHoldHours });
     }
     const changes = diffSnapshot(input.snapshot, pieces);
 
@@ -422,7 +422,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       } else if (heldBorrowed) {
         await notifyUsers(tx, managers, {
           type: "borrow.waiting",
-          titleAr: `عقد ${contractNo} مستني موافقة ${[...borrowReservations.values()].map((b) => `مدير ${b.name}`).join(" و")}`,
+          titleAr: `عقد ${contractNo} مستني موافقة مدير الشركة على الطقم المعروض في ${[...borrowReservations.values()].map((b) => b.name).join(" و")}`,
           bodyAr: `${actor.nameAr} طلب الطقم المعروض هناك لأن المخزن مفيهوش`,
           link,
         });
@@ -498,16 +498,20 @@ export async function decideReservation(
   actor: Actor,
   input: { requestId: string; reservationId: string; approve: boolean; reason?: string | null },
 ) {
-  assertCan(actor, "reservation.decide", "الموافقة لمدير الفرع بس");
+  if (!can(actor, "reservation.decide") && !can(actor, "borrow.decide")) throw new ForbiddenError("الموافقة لمدير الفرع بس");
   if (!input.approve && (!input.reason || input.reason.trim().length < 3)) {
     throw new DomainError("اكتب سبب الرفض", "REASON_REQUIRED");
   }
   const released: ReleasedUnit[] = [];
   const result = await idempotent(input.requestId, actor.id, "reservation.decide", async (tx) => {
     const r = await lockReservation(tx, input.reservationId);
-    // Owner 2026-12-17: a borrowed display set is decided by the showroom that shows it.
+    // Owner 2026-12-17: another showroom's displayed set is decided by the CEO (borrow.decide).
     const borrow = r.source === "DISPLAY_BORROW" && r.approverLocationId ? { ...r, approverLocationId: r.approverLocationId } : null;
-    assertOwnBranch(actor, borrow ? borrow.approverLocationId : r.branchId, borrow ? "الطقم ده مش معروض في فرعك" : "الحجز ده مش في فرعك");
+    if (borrow) assertCan(actor, "borrow.decide", "الموافقة على الطقم المعروض في فرع تاني لمدير الشركة");
+    else {
+      assertCan(actor, "reservation.decide", "الموافقة لمدير الفرع بس");
+      assertOwnBranch(actor, r.branchId, "الحجز ده مش في فرعك");
+    }
     if (r.status !== "PENDING") {
       throw new DomainError(
         r.status === "EXPIRED" ? "المهلة خلصت والقطع اتفكت" : "الحجز ده اتاخد فيه قرار قبل كده",
@@ -617,7 +621,7 @@ async function expireOne(tx: Tx, actor: Actor, reservationId: string): Promise<R
   await tx.reservation.update({ where: { id: r.id }, data: { status: "EXPIRED", decidedAt: new Date() } });
   await audit(tx, actor, "reservation.expire", "reservation", r.id, { status: "PENDING" }, { status: "EXPIRED" });
   if (r.source === "DISPLAY_BORROW") {
-    await afterBorrowReleased(tx, actor, r, "مدير الفرع اللي عارضه ما ردّش في الوقت");
+    await afterBorrowReleased(tx, actor, r, "مدير الشركة ما ردّش في الوقت");
     await emit(tx, { type: "reservation", ids: [r.contractId], branchId: r.branchId });
     return released;
   }
@@ -701,11 +705,13 @@ export async function cancelReservation(
     });
     await audit(tx, actor, "reservation.cancel", "reservation", r.id, { status: r.status }, { status: "CANCELLED", reason: input.reason });
     if (r.source === "DISPLAY_BORROW" && r.approverLocationId) {
-      await notifyUsers(tx, await usersWithPermission(tx, "reservation.decide", r.approverLocationId), {
+      const showroom = await usersWithPermission(tx, "reservation.decide", r.approverLocationId);
+      const ceo = r.status === "PENDING" ? await usersWithPermission(tx, "borrow.decide") : [];
+      await notifyUsers(tx, [...showroom, ...ceo], {
         type: "borrow.cancelled",
-        titleAr: `فرع تاني لغى طلب الطقم المعروض عندك (عقد ${r.contract.contractNumber})`,
-        bodyAr: "القطع رجعت معروضة عندك زي ما هي",
-        link: "/inbox",
+        titleAr: `اتلغى طلب الطقم المعروض في ${await locationName(tx, r.approverLocationId)} (عقد ${r.contract.contractNumber})`,
+        bodyAr: "القطع رجعت معروضة زي ما هي",
+        link: `/contracts/${r.contractId}`,
       });
     }
     const notifyIds = !asManager ? await branchManagers(tx, r.branchId) : [r.requestedBy];

@@ -67,7 +67,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             return (
               <li key={String(r.id)} className="rounded-[10px] border border-sand bg-surface px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p><span className="font-bold">{r.userName}</span> {actionLabel(r.action)}{href ? <> — <Link href={href} className="underline underline-offset-4">افتح</Link></> : null}</p>
+                  <p>{r.actingName ? <><span className="font-bold">{r.actingName}</span> مكان </> : null}<span className="font-bold">{r.userName}</span> {actionLabel(r.action)}{href ? <> — <Link href={href} className="underline underline-offset-4">افتح</Link></> : null}</p>
                   <span className="text-[14px] text-ink-3">{formatDateTime(r.createdAt)}</span>
                 </div>
                 {r.after || r.before ? (

@@ -5,14 +5,18 @@ import { switchUserAction } from "@/app/(auth)/actions";
 
 type Option = { id: string; label: string; group: string };
 
-/** Demo only: a bar that lets the tester act as any user (one login for every role and branch). */
-export function RoleSwitcher({ options, currentId, actingFor }: { options: Option[]; currentId: string; actingFor: string | null }) {
+/**
+ * A bar to act as another account (lib/auth/switch.ts): the tester as anyone ("جرّب كـ"), the CEO
+ * as a branch manager ("اشتغل مكان"). Everything done meanwhile is recorded with the real person.
+ */
+export function RoleSwitcher({ options, currentId, actingFor, scope }: { options: Option[]; currentId: string; actingFor: string | null; scope: "all" | "branch-managers" }) {
+  const verb = scope === "all" ? "جرّب كـ" : "اشتغل مكان";
   const form = useRef<HTMLFormElement>(null);
   const groups = [...new Set(options.map((o) => o.group))];
   return (
     <form ref={form} action={switchUserAction} className="no-print flex flex-wrap items-center gap-2 border-b border-transit bg-transit-tint px-4 py-2 text-[15px] text-transit" data-testid="role-switcher">
       <label htmlFor="act-as" className="font-medium">
-        {actingFor ? `${actingFor} بيجرّب كـ:` : "جرّب كـ:"}
+        {actingFor ? `${actingFor} شغال مكان:` : `${verb}:`}
       </label>
       <select
         id="act-as"

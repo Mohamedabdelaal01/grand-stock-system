@@ -26,6 +26,7 @@ export async function audit(
       before: toJson(before),
       after: toJson(after),
       ip: actor.ip ?? null,
+      actingUserId: actor.realId ?? null,
     },
   });
 }

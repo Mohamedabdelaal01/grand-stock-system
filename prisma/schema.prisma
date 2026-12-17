@@ -976,10 +976,13 @@ model AuditLog {
   before     Json?
   after      Json?
   ip         String?
+  /// Owner 2026-12-17: the real person when someone acted as `userId` (lib/auth/switch.ts).
+  actingUserId String? @map("acting_user_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([entityType, entityId])
   @@index([createdAt])
+  @@index([actingUserId])
   @@map("audit_logs")
 }
 

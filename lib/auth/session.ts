@@ -5,7 +5,7 @@ import { cache } from "react";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { SESSION_COOKIE, SESSION_DAYS, newToken, sessionCookieOptions, tokenHash } from "./tokens";
-import { SWITCH_COOKIE, canSwitch } from "./switch";
+import { SWITCH_COOKIE, mayActAs, switchScope, type SwitchScope } from "./switch";
 
 const DAY = 86_400_000;
 
@@ -44,10 +44,12 @@ export interface SessionUser {
   mustChangePassword: boolean;
   username: string;
   phone: string;
-  /** Demo: the logged-in tester may act as other users (lib/auth/switch.ts). */
+  /** The logged-in person may act as other users (lib/auth/switch.ts): whom. */
+  switchScope: SwitchScope | null;
   canSwitch: boolean;
-  /** Demo: set while the tester acts as someone else — the tester's own name. */
+  /** Set while acting as someone else — the real person's own name and id. */
   actingFor: string | null;
+  realId: string | null;
   /** Admin "الصلاحيات": tasks given on top of the role, and tasks turned off. */
   grants: string[];
   denies: string[];
@@ -67,16 +69,19 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     await prisma.session.update({ where: { id: s.id }, data: { expiresAt: new Date(Date.now() + SESSION_DAYS * DAY) } });
   }
   const real = s.user;
-  const switcher = canSwitch(real.username);
-  const asId = switcher ? jar.get(SWITCH_COOKIE)?.value : undefined;
-  const as =
+  const scope = switchScope(real);
+  const asId = scope ? jar.get(SWITCH_COOKIE)?.value : undefined;
+  const target =
     asId && asId !== real.id && /^[0-9a-f-]{36}$/i.test(asId)
       ? await prisma.user.findFirst({ where: { id: asId, isActive: true }, include: { location: true, factoryDivision: true } })
       : null;
+  const as = target && mayActAs(scope, target) ? target : null;
   const u = as ?? real;
   return {
-    canSwitch: switcher,
+    switchScope: scope,
+    canSwitch: !!scope,
     actingFor: as ? real.nameAr : null,
+    realId: as ? real.id : null,
     id: u.id,
     nameAr: u.nameAr,
     role: u.role,
@@ -99,7 +104,7 @@ export async function getActor(): Promise<Actor | null> {
 }
 
 async function actorOf(u: SessionUser): Promise<Actor> {
-  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId, grants: u.grants, denies: u.denies, ip: await clientIp() };
+  return { id: u.id, role: u.role, locationId: u.locationId, nameAr: u.nameAr, factoryDivisionId: u.factoryDivisionId, grants: u.grants, denies: u.denies, ip: await clientIp(), realId: u.realId };
 }
 
 /** For pages: redirect to login (or to the forced password change). */

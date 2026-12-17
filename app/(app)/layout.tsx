@@ -29,11 +29,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Follow-up 03: ADMIN must decide each factory manager's division (or "الاتنين").
   const undecidedFactory =
     can(user, "admin.users") ? await prisma.user.count({ where: { role: "FACTORY_MANAGER", isActive: true, factoryDivisionSetAt: null } }) : 0;
-  // Demo only: the tester's "جرّب كـ" list (every active user, by role).
-  const switchOptions = user.canSwitch
+  // "جرّب كـ" / "اشتغل مكان": every active user for the tester, branch managers for the CEO.
+  const switchOptions = user.switchScope
     ? (
         await prisma.user.findMany({
-          where: { isActive: true },
+          where: { isActive: true, ...(user.switchScope === "branch-managers" ? { role: "BRANCH_MANAGER" as const } : {}) },
           include: { location: true, factoryDivision: true },
           orderBy: [{ role: "asc" }, { nameAr: "asc" }],
         })
@@ -49,6 +49,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     const waiting = await prisma.transfer.count({ where: { status: "DRAFT", needsAcceptance: true, acceptedAt: null } });
     badges["/dashboard"] = waiting;
     badges["/transfers"] = waiting;
+  }
+  if (can(user, "borrow.decide")) {
+    badges["/dashboard"] = (badges["/dashboard"] ?? 0) + (await prisma.reservation.count({ where: { status: "PENDING", source: "DISPLAY_BORROW", holdExpiresAt: { gt: new Date() } } }));
   }
 
   return (
@@ -106,7 +109,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
             </div>
           </header>
-          {user.canSwitch ? <RoleSwitcher options={switchOptions} currentId={user.id} actingFor={user.actingFor} /> : null}
+          {user.switchScope ? <RoleSwitcher options={switchOptions} currentId={user.id} actingFor={user.actingFor} scope={user.switchScope} /> : null}
           {backup && backup.problems.length ? (
             <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
               <Link href="/backups" className="underline-offset-4 hover:underline">

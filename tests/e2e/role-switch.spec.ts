@@ -11,7 +11,7 @@ test("nour tries every role from one login, and goes back", async ({ browser }) 
   expect(id).toBeTruthy();
   await page.locator("#act-as").selectOption(id!);
   await expect(page).toHaveURL(/\/inbox/);
-  await expect(page.getByTestId("role-switcher")).toContainText("بيجرّب كـ:");
+  await expect(page.getByTestId("role-switcher")).toContainText("شغال مكان:");
 
   // a sales person → stock
   const sid = await page.locator("#act-as optgroup[label='سيلز'] option").first().getAttribute("value");
@@ -30,4 +30,22 @@ test("other accounts don't see the switcher", async ({ browser }) => {
   const page = await login(browser, "demo.admin");
   await page.goto("/admin");
   await expect(page.getByTestId("role-switcher")).toHaveCount(0);
+});
+
+test("the CEO works in place of a branch manager; the log names the CEO", async ({ browser }) => {
+  const page = await login(browser, "ceo");
+  const bar = page.getByTestId("role-switcher");
+  await expect(bar).toContainText("اشتغل مكان:");
+  // only branch managers are offered
+  const groups = await page.locator("#act-as optgroup").evaluateAll((gs) => gs.map((g) => g.getAttribute("label")));
+  expect(groups).toEqual(["مدير فرع"]);
+  const id = await page.locator("#act-as optgroup[label='مدير فرع'] option").first().getAttribute("value");
+  await page.locator("#act-as").selectOption(id!);
+  await expect(page).toHaveURL(/\/inbox/);
+  await expect(page.getByTestId("role-switcher")).toContainText("شغال مكان:");
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/03-ceo-as-branch-manager.png` });
+  await page.getByRole("button", { name: "ارجع لحسابي" }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+  await page.goto("/audit");
+  await expect(page.getByText("بدأ يشتغل مكان حساب تاني").first()).toBeVisible();
 });

@@ -75,7 +75,7 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
   const out = new Map<string, ContractState>();
   const ids = [...new Set(contractIds)];
   if (!ids.length) return out;
-  const [contracts, reqs, allocs, requests] = await Promise.all([
+  const [contracts, reqs, allocs, requests, borrowHolds] = await Promise.all([
     db.contract.findMany({ where: { id: { in: ids } }, select: { id: true, contractNumber: true, branchId: true, promisedDeliveryDate: true } }),
     requirementStatus(db, ids),
     db.allocation.findMany({
@@ -100,6 +100,11 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
         lines: { select: { qty: true, qtyReceived: true, pieceSku: { select: { pieceType: { select: { nameAr: true } } } } } },
       },
       orderBy: { createdAt: "asc" },
+    }),
+    // Owner 2026-12-17: held pieces of another showroom's displayed set wait for the CEO.
+    db.allocation.findMany({
+      where: { isActive: true, reservation: { contractId: { in: ids }, status: "PENDING", source: "DISPLAY_BORROW" } },
+      select: { reservation: { select: { contractId: true } } },
     }),
   ]);
 
@@ -150,7 +155,9 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
       else if (d.missingDate) waits.push(`مستني ${d.name} — لسه مستني تاريخ من المصنع`);
       else waits.push(`مستني ${d.name} — متوقع ${dayLabel(d.expected!)}`);
     }
-    if (held) waits.push(`مستني موافقة مدير الفرع (${held} قطعة)`);
+    const borrowHeld = borrowHolds.filter((a) => a.reservation.contractId === c.id).length;
+    if (held - borrowHeld > 0) waits.push(`مستني موافقة مدير الفرع (${held - borrowHeld} قطعة)`);
+    if (borrowHeld) waits.push(`مستني موافقة مدير الشركة على الطقم المعروض (${borrowHeld} قطعة)`);
     if (short) waits.push(`ناقص ${short} قطعة — محتاج طلب تصنيع`);
     if (inTransit) waits.push(`${inTransit} قطعة في الطريق — لازم تتستلم الأول`);
     if (locationIds.length > 1) {
