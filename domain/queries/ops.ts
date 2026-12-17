@@ -26,6 +26,27 @@ export async function transfersAwaitingApproval(actor: Actor) {
   });
 }
 
+/** Owner 2026-12-17: a branch asking for another showroom's displayed set waits for the CEO. */
+export async function borrowsAwaitingApproval(actor: Actor) {
+  if (!can(actor, "borrow.decide")) return [];
+  const rows = await prisma.reservation.findMany({
+    where: { status: "PENDING", source: "DISPLAY_BORROW", holdExpiresAt: { gt: new Date() } },
+    include: {
+      contract: { select: { contractNumber: true, customerName: true } },
+      branch: { select: { nameAr: true } },
+      approverLocation: { select: { nameAr: true } },
+      allocations: {
+        where: { isActive: true },
+        include: { unit: { include: { pieceSku: { include: { pieceType: true, variant: { include: { model: true, finish: true } } } } } } },
+      },
+    },
+    orderBy: { holdExpiresAt: "asc" },
+    take: 50,
+  });
+  const users = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, nameAr: true } });
+  return rows.map((r) => ({ ...r, salesName: users.find((u) => u.id === r.requestedBy)?.nameAr ?? "" }));
+}
+
 export async function listTransfers(actor: Actor, opts: { status?: string } = {}) {
   const where: Prisma.TransferWhereInput = { AND: [scopeTransfers(actor), opts.status ? { status: opts.status as Prisma.TransferWhereInput["status"] } : {}] };
   const rows = await prisma.transfer.findMany({

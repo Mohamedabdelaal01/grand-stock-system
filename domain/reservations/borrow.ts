@@ -1,9 +1,10 @@
 /**
  * Owner 2026-12-17: display pieces of ANOTHER showroom are never taken one by one (the showroom
  * must not be left with a broken set). A contract may take that showroom's whole displayed set,
- * only when stock (the warehouse) can't give the set, and only after that showroom's manager
- * approves. The set is HELD under its own DISPLAY_BORROW reservation, decided by the manager of
- * `approverLocationId` through the normal decideReservation; it expires like any hold.
+ * only when stock (the warehouse) can't give the set, and only after the CEO approves (owner
+ * 2026-12-17, later the same day: the CEO decides, not that showroom's manager, who is only told).
+ * The set is HELD under its own DISPLAY_BORROW reservation; `approverLocationId` is the showroom
+ * that shows it. Decided through decideReservation (task borrow.decide); expires like any hold.
  */
 import type { Db, Tx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
@@ -116,19 +117,30 @@ export async function holdBorrowedUnits(tx: Tx, actor: Actor, reservationId: str
   }
 }
 
-/** Tell the showroom's manager that a branch asks for the set on display. */
-export async function notifyBorrowRequested(tx: Tx, a: { fromLocationId: string; branchName: string; contractNumber: string; models: string; holdHours: number }) {
-  await notifyUsers(tx, await usersWithPermission(tx, "reservation.decide", a.fromLocationId), {
+/** Ask the CEO; tell the showroom's manager that his displayed set may leave. */
+export async function notifyBorrowRequested(tx: Tx, a: { fromLocationId: string; fromName: string; branchName: string; contractNumber: string; models: string; holdHours: number }) {
+  await notifyUsers(tx, await usersWithPermission(tx, "borrow.decide"), {
     type: "borrow.pending",
-    titleAr: `${a.branchName} عايز الطقم المعروض عندك`,
+    titleAr: `${a.branchName} عايز الطقم المعروض في ${a.fromName}`,
     bodyAr: `${a.models} — عقد ${a.contractNumber}. وافق أو ارفض قبل ${a.holdHours} ساعة`,
-    link: "/inbox",
+    link: "/dashboard",
+  });
+  await notifyUsers(tx, await showroomManagers(tx, a.fromLocationId), {
+    type: "borrow.asked",
+    titleAr: `${a.branchName} طالب الطقم المعروض عندك`,
+    bodyAr: `${a.models} — عقد ${a.contractNumber}. مستني موافقة مدير الشركة`,
+    link: "/notifications",
   });
 }
 
+/** The managers of the showroom that displays the set. */
+export function showroomManagers(tx: Tx, locationId: string) {
+  return usersWithPermission(tx, "reservation.decide", locationId);
+}
+
 /**
- * After the showroom's manager approved: the set is the contract's; open a draft transfer from the
- * showroom to the contract's branch (a delivery move, so nobody else has to approve it).
+ * After the CEO approved: the set is the contract's; open a draft transfer from the showroom to the
+ * contract's branch (a delivery move, so nobody has to approve it again). The showroom sends it.
  */
 export async function afterBorrowApproved(
   tx: Tx,
@@ -155,13 +167,13 @@ export async function afterBorrowApproved(
   const link = `/contracts/${r.contractId}`;
   await notifyUsers(tx, [r.requestedBy, ...(await usersWithPermission(tx, "reservation.decide", r.branchId))], {
     type: "borrow.approved",
-    titleAr: `مدير ${from.nameAr} وافق — الطقم المعروض اتحجز على عقد ${r.contract.contractNumber}`,
+    titleAr: `مدير الشركة وافق — الطقم المعروض في ${from.nameAr} اتحجز على عقد ${r.contract.contractNumber}`,
     bodyAr: `${r.allocations.length} قطعة هتيجي من ${from.nameAr} (تحويل ${t.code})`,
     link,
   });
-  await notifyUsers(tx, [actor.id], {
+  await notifyUsers(tx, await showroomManagers(tx, from.id), {
     type: "borrow.transfer",
-    titleAr: `ابعت الطقم لـ${to.nameAr}`,
+    titleAr: `مدير الشركة وافق — ابعت الطقم المعروض لـ${to.nameAr}`,
     bodyAr: `تحويل ${t.code} جاهز — ${r.allocations.length} قطعة لعقد ${r.contract.contractNumber}`,
     link: `/transfers/${t.id}`,
   });
@@ -184,4 +196,12 @@ export async function afterBorrowReleased(
     bodyAr: `${why}${sent.length ? " — القطع اتبعتت للمصنع" : ""}`,
     link: `/contracts/${r.contractId}`,
   });
+  if (from) {
+    await notifyUsers(tx, await showroomManagers(tx, from.id), {
+      type: "borrow.stays",
+      titleAr: `الطقم المعروض عندك فاضل معروض (عقد ${r.contract.contractNumber})`,
+      bodyAr: why,
+      link: "/notifications",
+    });
+  }
 }

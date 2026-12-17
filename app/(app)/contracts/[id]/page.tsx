@@ -264,7 +264,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   {r.allocations.length} قطعة شغالة — {formatDateTime(r.createdAt)}
                   {r.status === "PENDING" && r.holdExpiresAt ? ` — ${countdown(r.holdExpiresAt)}` : ""}
                   {r.reason ? ` — ${r.reason}` : ""}
-                  {r.status === "PENDING" && r.approverLocation ? ` — مستني موافقة مدير ${r.approverLocation.nameAr}` : ""}
+                  {r.status === "PENDING" && r.approverLocation ? ` — مستني موافقة مدير الشركة` : ""}
                 </p>
                 {open ? (
                   <div className="mt-2 flex flex-wrap gap-2">

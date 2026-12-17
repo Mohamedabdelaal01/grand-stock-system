@@ -5,9 +5,10 @@ import { cancelReservation, createContractRequest, decideReservation, expireHold
 import { sendContractShortages } from "@/domain/contracts/shortages";
 import { createRestockRequest, restockNeeds, restockPlan } from "@/domain/production/restock";
 import { inboxItems } from "@/domain/queries/inbox";
+import { borrowsAwaitingApproval } from "@/domain/queries/ops";
 import { addUnits, division, inDays, loc, makeUser, makeVariant, reqStatus, rid, unitStates } from "../helpers/fixtures";
 
-let sales: Actor, bm: Actor, ainBm: Actor, hlwBm: Actor, wood: Actor, uph: Actor, chief: Actor;
+let sales: Actor, bm: Actor, ainBm: Actor, hlwBm: Actor, wood: Actor, uph: Actor, chief: Actor, ceo: Actor;
 
 beforeAll(async () => {
   sales = await makeUser("SALES", "MAD");
@@ -17,6 +18,7 @@ beforeAll(async () => {
   wood = await makeUser("FACTORY_MANAGER", undefined, "WOOD");
   uph = await makeUser("FACTORY_MANAGER", undefined, "UPH");
   chief = await makeUser("FACTORY_MANAGER");
+  ceo = await makeUser("CEO");
 });
 
 const number = (p: string) => `${p}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e5)}`;
@@ -60,7 +62,7 @@ describe("display pieces (owner 2026-12-17)", () => {
     ).rejects.toThrow(/المخزن فيه الطقم/);
   });
 
-  it("the whole displayed set of another showroom, approved by its manager → reserved + delivery transfer to the contract's branch", async () => {
+  it("the whole displayed set of another showroom, approved by the CEO → reserved + delivery transfer to the contract's branch", async () => {
     const v = await makeVariant([["سرير", 1], ["كومود", 2]]);
     await addUnits(v.skus["كومود"]!.id, "WH1", 1); // stock can't make a set
     const ain = await loc("AIN");
@@ -79,15 +81,20 @@ describe("display pieces (owner 2026-12-17)", () => {
     expect((await unitStates(shown)).every((u) => u.commitment === "HELD" && u.status === "ON_DISPLAY")).toBe(true);
     const res = await prisma.reservation.findFirstOrThrow({ where: { contractId: c.contractId } });
     expect(res).toMatchObject({ source: "DISPLAY_BORROW", status: "PENDING", approverLocationId: ain.id });
-    expect((await notes(ainBm.id, "borrow.pending")).at(-1)?.bodyAr).toContain(no);
-    expect((await notes(bm.id, "borrow.waiting")).at(-1)?.titleAr).toContain(no);
+    expect((await notes(ceo.id, "borrow.pending")).at(-1)?.bodyAr).toContain(no);
+    expect((await notes(ainBm.id, "borrow.asked")).at(-1)?.bodyAr).toContain(no);
+    expect((await notes(bm.id, "borrow.waiting")).at(-1)?.titleAr).toMatch(/مدير الشركة/);
 
-    // Only the showroom that displays it decides; it is in its inbox, not the contract branch's.
-    expect((await inboxItems(ainBm.id, ain.id)).holds.map((h) => h.id)).toContain(res.id);
+    // Owner 2026-12-17: only the CEO decides; neither branch manager sees it in "المطلوب مني".
+    expect((await borrowsAwaitingApproval(ceo)).map((h) => h.id)).toContain(res.id);
+    expect(await borrowsAwaitingApproval(ainBm)).toEqual([]);
+    expect((await inboxItems(ainBm.id, ain.id)).holds.map((h) => h.id)).not.toContain(res.id);
     expect((await inboxItems(bm.id, (await loc("MAD")).id)).holds.map((h) => h.id)).not.toContain(res.id);
-    await expect(decideReservation(bm, { requestId: rid(), reservationId: res.id, approve: true })).rejects.toThrow(/مش معروض في فرعك/);
+    await expect(decideReservation(ainBm, { requestId: rid(), reservationId: res.id, approve: true })).rejects.toThrow(/لمدير الشركة/);
+    await expect(decideReservation(bm, { requestId: rid(), reservationId: res.id, approve: true })).rejects.toThrow(/لمدير الشركة/);
 
-    await decideReservation(ainBm, { requestId: rid(), reservationId: res.id, approve: true });
+    await decideReservation(ceo, { requestId: rid(), reservationId: res.id, approve: true });
+    expect((await notes(ainBm.id, "borrow.transfer")).at(-1)?.bodyAr).toContain(no);
     expect((await unitStates(shown)).every((u) => u.commitment === "RESERVED")).toBe(true);
     const t = await prisma.transfer.findFirstOrThrow({ where: { items: { some: { unitId: shown[0]! } } }, include: { items: true } });
     expect(t).toMatchObject({ reason: "DELIVERY", status: "DRAFT", needsAcceptance: false, fromLocationId: ain.id, toLocationId: (await loc("MAD")).id });
@@ -107,14 +114,15 @@ describe("display pieces (owner 2026-12-17)", () => {
     const res = await prisma.reservation.findFirstOrThrow({ where: { contractId: c.contractId, source: "DISPLAY_BORROW" } });
 
     await expect(decideReservation(hlwBm, { requestId: rid(), reservationId: res.id, approve: false, reason: "لا" })).rejects.toThrow();
-    await decideReservation(ainBm, { requestId: rid(), reservationId: res.id, approve: false, reason: "عايزينه للعرض" });
+    await decideReservation(ceo, { requestId: rid(), reservationId: res.id, approve: false, reason: "عايزينه للعرض" });
+    expect((await notes(ainBm.id, "borrow.stays")).at(-1)?.bodyAr).toContain("عايزينه للعرض");
     expect((await unitStates(shown)).every((u) => u.commitment === "FREE" && u.status === "ON_DISPLAY")).toBe(true);
     const auto = await autoRequests(c.contractId);
     expect(totalQty(auto)).toBe(3);
     expect((await notes(bm.id, "borrow.released")).at(-1)?.bodyAr).toContain("اتبعتت للمصنع");
   });
 
-  it("an unanswered borrow expires like any hold; cancelling it tells the showroom", async () => {
+  it("an unanswered borrow expires like any hold; cancelling it tells the showroom and the CEO", async () => {
     const v = await makeVariant([["سرير", 1]]);
     const ain = await loc("AIN");
     await addUnits(v.skus["سرير"]!.id, "AIN", 2, "ON_DISPLAY");
@@ -131,6 +139,7 @@ describe("display pieces (owner 2026-12-17)", () => {
     const rb = await prisma.reservation.findFirstOrThrow({ where: { contractId: b.contractId } });
     await cancelReservation(sales, { requestId: rid(), reservationId: rb.id });
     expect((await notes(ainBm.id, "borrow.cancelled")).length).toBeGreaterThan(0);
+    expect((await notes(ceo.id, "borrow.cancelled")).length).toBeGreaterThan(0);
   });
 });
 
@@ -204,5 +213,19 @@ describe("نواقص مخزون (owner 2026-12-17)", () => {
     await prisma.finish.update({ where: { id: v.finish.id }, data: { code: `C-${v.finish.code}` } });
     await addUnits(v.skus["سرير"]!.id, "WH1", 1);
     expect((await restockNeeds(null)).some((r) => r.variantId === v.variant.id)).toBe(false);
+  });
+});
+
+describe("acting as someone else is recorded with the real person (owner 2026-12-17)", () => {
+  it("the CEO acting as a branch manager: the audit row is the manager's, with the CEO in acting_user_id", async () => {
+    const v = await makeVariant([["سرير", 1]]);
+    await addUnits(v.skus["سرير"]!.id, "WH1", 1);
+    const c = await createContractRequest(sales, { requestId: rid(), contractNumber: number("ACT"), ...customer, lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }] });
+    const asBm: Actor = { ...bm, realId: ceo.id };
+    await decideReservation(asBm, { requestId: rid(), reservationId: c.reservationId!, approve: true });
+    const row = await prisma.auditLog.findFirstOrThrow({ where: { action: "reservation.approve", entityId: c.reservationId! } });
+    expect(row).toMatchObject({ userId: bm.id, actingUserId: ceo.id });
+    const plain = await prisma.auditLog.findFirstOrThrow({ where: { action: "contract.request", entityId: c.contractId } });
+    expect(plain.actingUserId).toBeNull();
   });
 });

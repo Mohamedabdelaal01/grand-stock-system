@@ -279,8 +279,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     password Demo@2026, made by the demo seed) gets a "جرّب كـ" bar above every page and can act
     as any active user (any role, branch or factory division); "ارجع لحسابي" goes back. The
     choice is a cookie with the target's id and everything done meanwhile is recorded as that
-    user. It works only for usernames in `DEMO_ROLE_SWITCH` and never when APP_URL is the
-    production domain (`lib/auth/switch.ts`). Nothing is ever deleted (no-delete rule): wrong
+    user. It works only for usernames in `DEMO_ROLE_SWITCH` (production too since 91). Nothing is ever deleted (no-delete rule): wrong
     data is cancelled or voided instead (cancel contract/transfer, "الغي القطعة", deactivate user).
 83. **Sales register themselves** (owner, 2026-12-16): `/signup` (link on the login page) takes
     name, phone, username, password and branch, and makes a closed SALES account
@@ -337,3 +336,19 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     piece's count, missing = what each piece lacks for that many sets minus what open STOCK
     requests to the warehouse already bring (manual ones included). The division's manager presses
     "صنّع" (never automatic) → a STOCK request to the warehouse (`is_restock`), received like any.
+90. **The CEO decides borrowed display sets** (owner, 2026-12-17, replaces "that showroom's
+    manager approves" in 87): a branch asking for another showroom's whole displayed set waits for
+    the CEO (task `borrow.decide`), on his dashboard ("أطقم معروضة مستنية موافقتك", counted in the
+    اللوحة badge). That showroom's manager no longer sees it in "المطلوب مني": he is told when it
+    is asked for, refused, expired or cancelled, and on approval he gets the delivery transfer to
+    send (no second CEO step: needsAcceptance false). The housekeeping reminder goes to the CEO.
+91. **Acting in place of another account** (owner, 2026-12-17): the CEO gets an "اشتغل مكان" bar
+    listing branch managers only, and acts as one fully (his inbox, approvals, production
+    requests). The tester account of 82 now works on production too: env `ROLE_SWITCH_USERS`
+    (old name `DEMO_ROLE_SWITCH` still read), and only for an ADMIN account, so a self-registered
+    sales user with the same username gets nothing. The allowed target is re-checked on every
+    request, not only when switching. Every audit row written while acting keeps the account
+    acted as in `user_id` and the real person in `audit_logs.acting_user_id`; starting and ending
+    are audited (`auth.act_as`, `auth.act_as_end`), and the log reads "X مكان Y". On production
+    the owner creates the `nour` account himself (Admin → المستخدمين, role ADMIN) so its password
+    is his alone.

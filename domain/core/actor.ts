@@ -13,6 +13,8 @@ export interface Actor {
   grants?: readonly string[];
   /** Tasks of its role that ADMIN turned off for this account. */
   denies?: readonly string[];
+  /** Set while someone acts as this account (lib/auth/switch.ts): the real person's id. */
+  realId?: string | null;
 }
 
 /** System actor used by jobs (housekeeping, backup). */

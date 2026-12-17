@@ -51,7 +51,7 @@ async function addOpening(page: Page, v: V, qty: (p: { id: string; qty: number }
   await expect(page.getByRole("status").filter({ hasText: /اتسجل|اتضاف/ }).first()).toBeVisible();
 }
 
-test("another showroom's whole displayed set: offered only when stock can't give it, its manager approves", async ({ browser }) => {
+test("another showroom's whole displayed set: offered only when stock can't give it, the CEO approves", async ({ browser }) => {
   const [v] = await emptyWoodVariants(1);
   const ain = await login(browser, "bm.ain");
   await addOpening(ain, v!, (p) => p.qty); // one whole set on display in عين شمس
@@ -79,11 +79,18 @@ test("another showroom's whole displayed set: offered only when stock can't give
   await expect(sales).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
   const contractId = sales.url().match(/contracts\/([0-9a-f-]{36})/)![1]!;
 
+  // Owner 2026-12-17: the CEO decides, from his dashboard; the showroom's manager is only told.
   await ain.goto("/inbox");
-  const card = ain.getByTestId("borrow-request").filter({ hasText: cn });
-  await expect(card).toContainText("عايز الطقم المعروض عندك");
-  await shot(ain, "02-showroom-inbox");
-  await confirm(ain, "وافق", "وافق", card);
+  await expect(ain.getByTestId("borrow-request")).toHaveCount(0);
+  const ceo = await login(browser, "ceo");
+  await ceo.goto("/dashboard");
+  const card = ceo.getByTestId("borrow-request").filter({ hasText: cn });
+  await expect(card).toContainText("عايز الطقم المعروض في فرع عين شمس");
+  // The dashboard must fit the phone's width (its wide tables scroll inside their own box).
+  expect(await ceo.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && window.innerWidth < 500)).toBe(true);
+  await card.scrollIntoViewIfNeeded();
+  if (SHOTS) await ceo.screenshot({ path: `${SHOTS}/02-ceo-dashboard.png` }); // the dashboard is long: this screen only
+  await confirm(ceo, "وافق", "وافق", card);
 
   const [res] = await sql<{ status: string }>(`SELECT status::text FROM reservations WHERE contract_id = $1 AND source = 'DISPLAY_BORROW'`, [contractId]);
   expect(res!.status).toBe("APPROVED");

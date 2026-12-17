@@ -39,6 +39,7 @@ export const ACTIONS = [
   "transfer.receive",
   "transfer.view",
   "transfer.approve",
+  "borrow.decide",
   "count.scan",
   "count.manage",
   "count.approve",
@@ -106,6 +107,7 @@ export const ACTION_AR: Record<Action, { label: string; group: string }> = {
   "transfer.manage": { label: "يعمل نقل ويبعته", group: "النقل" },
   "transfer.receive": { label: "يستلم النقل اللي جاي له", group: "النقل" },
   "transfer.approve": { label: "يوافق أو يرفض النقل", group: "النقل" },
+  "borrow.decide": { label: "يوافق أو يرفض بيع طقم معروض في فرع تاني", group: "النقل" },
   "count.scan": { label: "يعدّ في الجرد", group: "الجرد" },
   "count.manage": { label: "يفتح جلسات الجرد", group: "الجرد" },
   "count.approve": { label: "يعتمد الجرد", group: "الجرد" },
@@ -154,6 +156,8 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "transfer.view": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "CEO"),
   /** Owner 2026-12-16: every move between showrooms and the warehouse waits for the CEO. */
   "transfer.approve": R("CEO"),
+  /** Owner 2026-12-17: a branch selling another showroom's displayed set waits for the CEO. */
+  "borrow.decide": R("CEO"),
   "count.scan": R("WAREHOUSE_MANAGER", "COUNTER"),
   "count.manage": R("WAREHOUSE_MANAGER"),
   "count.approve": R("WAREHOUSE_MANAGER", "CEO"),

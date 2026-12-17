@@ -1,6 +1,6 @@
 import { prisma, withTx } from "@/lib/db";
 import { SYSTEM_ACTOR } from "@/domain/core/actor";
-import { branchManagers, notifyUsers } from "@/domain/core/notify";
+import { branchManagers, notifyUsers, usersWithPermission } from "@/domain/core/notify";
 import { getSettings } from "@/domain/core/settings";
 import { expireHolds } from "@/domain/contracts/service";
 import { storage } from "@/lib/storage";
@@ -37,13 +37,15 @@ export async function housekeeping(now = new Date()) {
     await withTx(async (tx) => {
       const claimed = await tx.reservation.updateMany({ where: { id: r.id, reminderSentAt: null, status: "PENDING" }, data: { reminderSentAt: now } });
       if (!claimed.count) return;
-      await notifyUsers(tx, await branchManagers(tx, r.approverLocationId ?? r.branchId), {
+      // Owner 2026-12-17: another showroom's displayed set waits for the CEO.
+      const borrow = r.source === "DISPLAY_BORROW";
+      await notifyUsers(tx, borrow ? await usersWithPermission(tx, "borrow.decide") : await branchManagers(tx, r.branchId), {
         type: "reservation.reminder",
         titleAr: `الحجز على عقد ${r.contract.contractNumber} هيخلص ${countdown(r.holdExpiresAt!, now)}`,
         bodyAr: `${r.contract.customerName} — وافق أو ارفض قبل ما القطع ترجع متاحة`,
-        link: "/inbox",
+        link: borrow ? "/dashboard" : "/inbox",
         event: "contract.hold_reminder",
-        wa: { params: [r.contract.contractNumber, countdown(r.holdExpiresAt!, now).replace(/^فاضل\s+/, "")], path: "inbox" },
+        wa: { params: [r.contract.contractNumber, countdown(r.holdExpiresAt!, now).replace(/^فاضل\s+/, "")], path: borrow ? "dashboard" : "inbox" },
       });
     });
   }

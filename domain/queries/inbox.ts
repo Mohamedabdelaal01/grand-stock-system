@@ -9,8 +9,8 @@ export async function inboxItems(userId: string, branchId: string) {
   const settings = await getSettings(prisma);
   const [holds, shortRows, offers, transfers, aging, returns, signups, far] = await Promise.all([
     prisma.reservation.findMany({
-      // Owner 2026-12-17: plus other branches asking for a set displayed here (DISPLAY_BORROW).
-      where: { status: "PENDING", OR: [{ branchId, approverLocationId: null }, { approverLocationId: branchId }] },
+      // Owner 2026-12-17: a borrowed display set (DISPLAY_BORROW) waits for the CEO, not here.
+      where: { status: "PENDING", branchId, approverLocationId: null },
       orderBy: { holdExpiresAt: "asc" },
       include: {
         contract: true,
