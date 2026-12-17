@@ -103,7 +103,9 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Templates live in code (`lib/notifications/whatsapp/templates.ts`) and must pass the linter
   test. An approved template is never edited: wording changes are a new `_v2`.
 - The worker is the only sender (`domain/notifications/whatsapp/worker.ts`); the webhook only
-  records statuses and the وقف / شغّل words. Opt-in is the user's own act; ADMIN can't do it.
+  records statuses and the وقف / شغّل words. ADMIN decides who gets WhatsApp
+  (`users.whatsapp_allowed`, `setWhatsappAllowed`); the person can only stop it (وقف / settings), and
+  ADMIN can't undo their stop. Sending needs allowed AND opt-in AND no opt-out (DECISIONS 92).
 - `pnpm wa:templates:sync` refuses until APP_URL is the production domain and domain:check
   passes. No override flag. Never log the access token (`redact()`).
 

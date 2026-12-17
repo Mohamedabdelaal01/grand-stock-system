@@ -11,8 +11,9 @@ import { waConfig } from "./whatsapp/config";
 import { syncGate, syncTemplates, type SyncReport } from "./whatsapp/sync";
 
 /**
- * Follow-up 02, Section 8: a person's own WhatsApp choices. Opting in is always the person's own
- * act (ADMIN cannot opt anyone in). Every change is audited.
+ * Follow-up 02, Section 8: a person's own WhatsApp choices. Owner 2026-12-17: ADMIN decides who
+ * gets WhatsApp at all (`setWhatsappAllowed`); the person can always stop it and, while ADMIN
+ * keeps it on, start it again. Every change is audited.
  */
 const TEST_EVERY_MS = 5 * 60_000;
 
@@ -34,7 +35,8 @@ export const optInSchema = z.object({
 export async function setWhatsappOptIn(actor: Actor, raw: z.input<typeof optInSchema>) {
   const input = optInSchema.parse(raw);
   return idempotent(input.requestId, actor.id, "whatsapp.opt", async (tx) => {
-    const u = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { whatsappOptIn: true, whatsappPhone: true } });
+    const u = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { whatsappOptIn: true, whatsappPhone: true, whatsappAllowed: true } });
+    if (input.optIn && !u.whatsappAllowed) throw new DomainError("الإدارة هي اللي بتشغّل واتساب للحسابات — كلّم الأدمن", "WA_NOT_ALLOWED");
     const now = new Date();
     const phone = input.whatsappPhone === undefined ? u.whatsappPhone : input.whatsappPhone || null;
     await tx.user.update({
@@ -49,13 +51,44 @@ export async function setWhatsappOptIn(actor: Actor, raw: z.input<typeof optInSc
   });
 }
 
-/** "لا" on the first-login card: remember the answer, change nothing else. */
-export async function dismissWhatsappPrompt(actor: Actor) {
-  await withTx(async (tx) => {
-    await tx.user.update({ where: { id: actor.id }, data: { whatsappPromptedAt: new Date() } });
-    await audit(tx, actor, "whatsapp.prompt_declined", "user", actor.id, null, { whatsappOptIn: false });
+export const allowSchema = z.object({
+  requestId: requestIdSchema,
+  userId: z.string().uuid(),
+  allowed: z.boolean(),
+  /** Optional: the WhatsApp number to use. Empty = the login phone; undefined = keep. */
+  whatsappPhone: z.union([phoneSchema, z.literal("")]).optional(),
+});
+
+/**
+ * Owner 2026-12-17: ADMIN turns WhatsApp on or off for an account. Turning it on starts the
+ * messages at once, unless the person said «وقف» (Meta's rule: that stays until they start it again).
+ */
+export async function setWhatsappAllowed(actor: Actor, raw: z.input<typeof allowSchema>) {
+  assertCan(actor, "admin.settings");
+  const input = allowSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "whatsapp.allow", async (tx) => {
+    const u = await tx.user.findUnique({
+      where: { id: input.userId },
+      select: { id: true, isActive: true, whatsappAllowed: true, whatsappOptIn: true, whatsappOptOutAt: true, whatsappPhone: true },
+    });
+    if (!u) throw new NotFoundError("الحساب مش موجود");
+    if (input.allowed && !u.isActive) throw new DomainError("الحساب ده موقوف");
+    const now = new Date();
+    const phone = input.whatsappPhone === undefined ? u.whatsappPhone : input.whatsappPhone || null;
+    const stoppedByThem = !!u.whatsappOptOutAt;
+    await tx.user.update({
+      where: { id: u.id },
+      data: {
+        whatsappAllowed: input.allowed,
+        whatsappAllowedAt: now,
+        whatsappPhone: phone,
+        ...(input.allowed && !stoppedByThem ? { whatsappOptIn: true, whatsappOptInAt: now, whatsappPromptedAt: now } : {}),
+      },
+    });
+    await audit(tx, actor, input.allowed ? "whatsapp.allow" : "whatsapp.disallow", "user", u.id, { whatsappAllowed: u.whatsappAllowed, whatsappPhone: u.whatsappPhone }, { whatsappAllowed: input.allowed, whatsappPhone: phone });
+    const testQueued = input.allowed && !u.whatsappAllowed && !stoppedByThem ? await queueTest(tx, u.id, now) : false;
+    return { allowed: input.allowed, stoppedByThem, testQueued };
   });
-  return { ok: true };
 }
 
 export const prefSchema = z.object({ requestId: requestIdSchema, event: z.enum(EVENT_KEYS as [EventKey, ...EventKey[]]), on: z.boolean() });
@@ -90,7 +123,8 @@ export async function setCeoMode(actor: Actor, raw: z.input<typeof ceoModeSchema
 
 export async function sendTestMessage(actor: Actor, input: { requestId: string }) {
   return idempotent(input.requestId, actor.id, "whatsapp.test", async (tx) => {
-    const u = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { whatsappOptIn: true } });
+    const u = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { whatsappOptIn: true, whatsappAllowed: true } });
+    if (!u.whatsappAllowed) throw new DomainError("الإدارة لسه مشغّلتش واتساب لحسابك");
     if (!u.whatsappOptIn) throw new DomainError("شغّل إشعارات واتساب الأول");
     if (!waConfig().enabled) throw new DomainError("إشعارات واتساب لسه مش شغالة في السيستم");
     const recent = await tx.whatsappDelivery.count({ where: { userId: actor.id, templateName: "grand_test_v1", createdAt: { gte: new Date(Date.now() - TEST_EVERY_MS) } } });

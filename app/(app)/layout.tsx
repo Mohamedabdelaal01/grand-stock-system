@@ -12,9 +12,7 @@ import { BottomTabs, SidebarLinks } from "@/components/shell/nav-links";
 import { BellLink } from "@/components/shell/bell";
 import { logoutAction } from "@/app/(auth)/actions";
 import { inboxCount } from "@/domain/queries/inbox";
-import { needsWhatsappPrompt, whatsappProblems } from "@/domain/queries/whatsapp";
-import { waConfig } from "@/domain/notifications/whatsapp/config";
-import { WhatsappPrompt } from "@/components/domain/whatsapp-prompt";
+import { whatsappProblems } from "@/domain/queries/whatsapp";
 import { prisma } from "@/lib/db";
 import { RoleSwitcher } from "@/components/shell/role-switcher";
 
@@ -25,7 +23,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const backup = showBanner ? await getBackupStatus() : null;
   const domain = showBanner ? await domainStatus() : null;
   const wa = showBanner ? await whatsappProblems() : [];
-  const askWhatsapp = await needsWhatsappPrompt(user.id);
   // Follow-up 03: ADMIN must decide each factory manager's division (or "الاتنين").
   const undecidedFactory =
     can(user, "admin.users") ? await prisma.user.count({ where: { role: "FACTORY_MANAGER", isActive: true, factoryDivisionSetAt: null } }) : 0;
@@ -139,7 +136,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           ) : null}
           <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-4 lg:px-8 lg:pb-10 lg:pt-6">
-            {askWhatsapp ? <WhatsappPrompt phone={user.phone} enabled={waConfig().enabled} /> : null}
             {children}
           </main>
         </div>

@@ -25,6 +25,7 @@ export const DELIVERY_STATUS_AR: Record<string, string> = {
 };
 export const SKIP_REASON_AR: Record<string, string> = {
   opted_out: "الشخص وقف الإشعارات",
+  not_allowed: "الأدمن مش مشغّل واتساب للحساب ده",
   user_inactive: "المستخدم متوقف",
   invalid_phone: "الرقم مش صحيح",
   monthly_limit: "الحد الشهري خلص",
@@ -42,7 +43,7 @@ export const TEMPLATE_STATUS_AR: Record<string, string> = {
 export async function myNotificationSettings(userId: string, role: Role) {
   const u = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { phone: true, whatsappPhone: true, whatsappOptIn: true, whatsappOptInAt: true, whatsappOptOutAt: true, ceoWhatsappMode: true },
+    select: { phone: true, whatsappPhone: true, whatsappAllowed: true, whatsappOptIn: true, whatsappOptInAt: true, whatsappOptOutAt: true, ceoWhatsappMode: true },
   });
   const prefs = new Map((await prisma.notificationPref.findMany({ where: { userId } })).map((p) => [p.eventType, p.whatsapp]));
   const cfg = waConfig();
@@ -54,7 +55,9 @@ export async function myNotificationSettings(userId: string, role: Role) {
   const effectivePhone = u.whatsappPhone ?? u.phone;
   return {
     enabled: cfg.enabled,
-    optIn: u.whatsappOptIn,
+    /** Owner 2026-12-17: ADMIN decides who gets WhatsApp; the person can only stop/restart it. */
+    allowed: u.whatsappAllowed,
+    optIn: u.whatsappAllowed && u.whatsappOptIn && !u.whatsappOptOutAt,
     phone: u.phone,
     whatsappPhone: u.whatsappPhone,
     phoneValid: !!normalizeWaPhone(effectivePhone),
@@ -63,12 +66,6 @@ export async function myNotificationSettings(userId: string, role: Role) {
     quietHours: cfg.quietHours,
     summaryTime: cfg.dailySummaryTime,
   };
-}
-
-/** Show the one-time card when the person was never asked and has not opted in. */
-export async function needsWhatsappPrompt(userId: string) {
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { whatsappPromptedAt: true, whatsappOptIn: true } });
-  return !!u && !u.whatsappPromptedAt && !u.whatsappOptIn;
 }
 
 async function workerStatus(now: Date) {
@@ -114,7 +111,7 @@ export async function whatsappAdminView(filter: DeliveryFilter = {}, now = new D
     prisma.whatsappDelivery.count({ where }),
     monthUsage(prisma, now),
     prisma.whatsappDelivery.groupBy({ by: ["status"], where: { createdAt: { gte: today } }, _count: { _all: true } }),
-    prisma.user.findMany({ where: { isActive: true }, select: { id: true, nameAr: true, role: true, phone: true, whatsappPhone: true, whatsappOptIn: true }, orderBy: { nameAr: "asc" } }),
+    prisma.user.findMany({ where: { isActive: true }, select: { id: true, nameAr: true, role: true, phone: true, whatsappPhone: true, whatsappAllowed: true, whatsappOptIn: true, whatsappOptOutAt: true, location: { select: { nameAr: true } } }, orderBy: [{ role: "asc" }, { nameAr: "asc" }] }),
     whatsappProblems(now),
   ]);
   const known = new Map(templates.map((t) => [t.name, t]));
@@ -146,8 +143,19 @@ export async function whatsappAdminView(filter: DeliveryFilter = {}, now = new D
     })),
     page,
     pages: Math.max(1, Math.ceil(total / PAGE)),
-    notOptedIn: users.filter((u) => !u.whatsappOptIn).map((u) => ({ id: u.id, nameAr: u.nameAr, role: u.role })),
-    invalidNumbers: users.filter((u) => u.whatsappOptIn && !normalizeWaPhone(u.whatsappPhone ?? u.phone)).map((u) => ({ id: u.id, nameAr: u.nameAr, role: u.role, phone: u.whatsappPhone ?? u.phone })),
+    /** Owner 2026-12-17: every active account with ADMIN's WhatsApp switch. */
+    recipients: users.map((u) => ({
+      id: u.id,
+      nameAr: u.nameAr,
+      role: u.role,
+      place: u.location?.nameAr ?? null,
+      phone: u.phone,
+      whatsappPhone: u.whatsappPhone,
+      allowed: u.whatsappAllowed,
+      stoppedByThem: !!u.whatsappOptOutAt,
+      phoneValid: !!normalizeWaPhone(u.whatsappPhone ?? u.phone),
+    })),
+    invalidNumbers: users.filter((u) => u.whatsappAllowed && !normalizeWaPhone(u.whatsappPhone ?? u.phone)).map((u) => ({ id: u.id, nameAr: u.nameAr, role: u.role, phone: u.whatsappPhone ?? u.phone })),
   };
 }
 
@@ -169,7 +177,7 @@ export async function whatsappCeoCard(now = new Date()) {
     monthUsage(prisma, now),
     prisma.whatsappDelivery.count({ where: { sentAt: { gte: today } } }),
     prisma.whatsappDelivery.count({ where: { status: "FAILED", createdAt: { gte: today } } }),
-    prisma.user.count({ where: { isActive: true, whatsappOptIn: true } }),
+    prisma.user.count({ where: { isActive: true, whatsappAllowed: true, whatsappOptIn: true, whatsappOptOutAt: null } }),
     prisma.user.count({ where: { isActive: true } }),
   ]);
   return { enabled: cfg.enabled, used, limit: cfg.monthlyLimit, estCostUsd: Math.round(used * cfg.estCostUsd * 100) / 100, sentToday, failedToday, optedIn, active };

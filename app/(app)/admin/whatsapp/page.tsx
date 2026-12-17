@@ -8,7 +8,7 @@ import { Table, THead, TH, TR, TD } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { ResendButton, SyncTemplatesButton } from "./controls";
+import { RecipientList, ResendButton, SyncTemplatesButton } from "./controls";
 
 export const metadata = { title: "واتساب" };
 
@@ -123,13 +123,14 @@ export default async function WhatsappAdminPage({ searchParams }: { searchParams
         ) : null}
       </Section>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Section title={`ما شغّلوش واتساب (${formatNumber(v.notOptedIn.length)})`}>
-          <ul className="rounded-[10px] border border-sand bg-surface text-[15px]">
-            {v.notOptedIn.length ? v.notOptedIn.map((u) => <li key={u.id} className="border-b border-sand px-4 py-2 last:border-b-0">{u.nameAr} <span className="text-ink-2">— {ROLE_AR[u.role]}</span></li>) : <li className="px-4 py-3 text-ink-2">الكل شغّلها</li>}
-          </ul>
-          <p className="mt-2 text-[14px] text-ink-2">التشغيل بيكون من الشخص نفسه بس، من إعدادات الإشعارات عنده.</p>
-        </Section>
+      <Section title={`مين يستلم واتساب (${formatNumber(v.recipients.filter((u) => u.allowed).length)} من ${formatNumber(v.recipients.length)})`}>
+        <p className="mb-2 text-[15px] text-ink-2">
+          انت اللي بتحدد. الحساب المقفول بيشوف إشعاراته جوه السيستم بس. لو حد كتب «وقف» على واتساب الرسايل بتقف عنده لحد ما يرجّعها هو (قاعدة ميتا).
+        </p>
+        <RecipientList users={v.recipients} />
+      </Section>
+
+      <div className="grid gap-6">
         <Section title={`أرقام مش صحيحة (${formatNumber(v.invalidNumbers.length)})`}>
           <ul className="rounded-[10px] border border-sand bg-surface text-[15px]">
             {v.invalidNumbers.length ? v.invalidNumbers.map((u) => (

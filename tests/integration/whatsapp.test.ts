@@ -26,7 +26,7 @@ let sales: Actor, manager: Actor, wh: Actor, factory: Actor, ceo: Actor, quietMa
 const prev = process.env.WHATSAPP_ENABLED;
 
 async function optIn(a: Actor, extra: Record<string, unknown> = {}) {
-  await prisma.user.update({ where: { id: a.id }, data: { whatsappOptIn: true, whatsappOptInAt: new Date(), ...extra } });
+  await prisma.user.update({ where: { id: a.id }, data: { whatsappAllowed: true, whatsappOptIn: true, whatsappOptInAt: new Date(), ...extra } });
 }
 
 /** A config with quiet hours off and the env's other defaults, so tests do not depend on the clock. */
@@ -451,21 +451,48 @@ describe("durability", () => {
 });
 
 describe("settings (Section 8)", () => {
-  it("opting in is the person's own act, audited, and queues one test message", async () => {
-    const { setWhatsappOptIn, dismissWhatsappPrompt } = await import("@/domain/notifications/prefs");
+  it("ADMIN decides who gets WhatsApp (owner 2026-12-17); the person can stop it and, while allowed, restart it", async () => {
+    const { setWhatsappOptIn, setWhatsappAllowed } = await import("@/domain/notifications/prefs");
+    const admin = await makeUser("ADMIN");
     const u = await makeUser("SALES", "FSL");
-    await setWhatsappOptIn(u, { requestId: rid(), optIn: true });
-    const row = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
-    expect(row).toMatchObject({ whatsappOptIn: true, whatsappOptOutAt: null });
-    expect(row.whatsappPromptedAt).not.toBeNull();
+    // Nobody can turn it on for themselves.
+    await expect(setWhatsappOptIn(u, { requestId: rid(), optIn: true })).rejects.toThrow(/الإدارة/);
+    await expect(setWhatsappAllowed(u, { requestId: rid(), userId: u.id, allowed: true })).rejects.toThrow();
+    // ADMIN turns it on: messages start at once, with one test message.
+    const r = await setWhatsappAllowed(admin, { requestId: rid(), userId: u.id, allowed: true });
+    expect(r).toMatchObject({ allowed: true, stoppedByThem: false });
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).toMatchObject({ whatsappAllowed: true, whatsappOptIn: true, whatsappOptOutAt: null });
     expect(await prisma.whatsappDelivery.count({ where: { userId: u.id, templateName: "grand_test_v1" } })).toBe(1);
-    expect(await prisma.auditLog.count({ where: { entityId: u.id, action: "whatsapp.opt_in" } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { entityId: u.id, action: "whatsapp.allow" } })).toBe(1);
+    // The person stops it; ADMIN switching off and on again does not override their «وقف».
     await setWhatsappOptIn(u, { requestId: rid(), optIn: false });
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).whatsappOptIn).toBe(false);
+    await setWhatsappAllowed(admin, { requestId: rid(), userId: u.id, allowed: false });
+    const again = await setWhatsappAllowed(admin, { requestId: rid(), userId: u.id, allowed: true });
+    expect(again.stoppedByThem).toBe(true);
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).toMatchObject({ whatsappOptIn: false });
+    // They may restart it themselves while ADMIN keeps it on.
+    await setWhatsappOptIn(u, { requestId: rid(), optIn: true });
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).toMatchObject({ whatsappOptIn: true, whatsappOptOutAt: null });
     await expect(setWhatsappOptIn(u, { requestId: rid(), optIn: true, whatsappPhone: "0223456789" })).rejects.toThrow();
-    const v = await makeUser("SALES", "FSL");
-    await dismissWhatsappPrompt(v);
-    expect(await prisma.user.findUniqueOrThrow({ where: { id: v.id } })).toMatchObject({ whatsappOptIn: false });
+    // ADMIN sets the number too.
+    await setWhatsappAllowed(admin, { requestId: rid(), userId: u.id, allowed: true, whatsappPhone: "01098765432" });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).whatsappPhone).toBe("01098765432");
+  });
+
+  it("an account ADMIN did not turn on gets nothing, even after saying «شغّل»", async () => {
+    const u = await makeUser("BRANCH_MANAGER", "FSL");
+    await prisma.user.update({ where: { id: u.id }, data: { whatsappOptIn: true } }); // e.g. opted in before the rule
+    const { notifyUsers } = await import("@/domain/core/notify");
+    const { withTx } = await import("@/lib/db");
+    process.env.WHATSAPP_ENABLED = "true";
+    await withTx((tx) => notifyUsers(tx, [u.id], { type: "x", titleAr: "تجربة", bodyAr: "-", link: "/inbox", event: "contract.hold_pending_approval", wa: { params: ["1", "س", 1, "10:00"], path: "inbox" } }));
+    expect(await prisma.whatsappDelivery.count({ where: { userId: u.id } })).toBe(0);
+    const phone = (await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).phone.replace(/^0/, "20");
+    const { handleWebhook, REPLY_NOT_ALLOWED } = await import("@/domain/notifications/whatsapp/webhook");
+    const r = await handleWebhook({ entry: [{ changes: [{ field: "messages", value: { messages: [{ id: `in.${rid()}`, from: phone, type: "text", text: { body: "شغّل" } }] } }] }] });
+    expect(r.replies).toEqual([{ to: phone, text: REPLY_NOT_ALLOWED }]);
+    await withTx((tx) => notifyUsers(tx, [u.id], { type: "x", titleAr: "تجربة", bodyAr: "-", link: "/inbox", event: "contract.hold_pending_approval", wa: { params: ["1", "س", 1, "10:00"], path: "inbox" } }));
+    expect(await prisma.whatsappDelivery.count({ where: { userId: u.id } })).toBe(0);
   });
 
   it("event switches only for the role's events; CEO mode only for the CEO", async () => {
@@ -483,7 +510,7 @@ describe("settings (Section 8)", () => {
   it("test messages are limited to one per 5 minutes", async () => {
     const { sendTestMessage } = await import("@/domain/notifications/prefs");
     const u = await makeUser("SALES", "FSL");
-    await expect(sendTestMessage(u, { requestId: rid() })).rejects.toThrow(/شغّل/);
+    await expect(sendTestMessage(u, { requestId: rid() })).rejects.toThrow(/الإدارة/);
     await optIn(u);
     await sendTestMessage(u, { requestId: rid() });
     await expect(sendTestMessage(u, { requestId: rid() })).rejects.toThrow(/5 دقايق/);
@@ -500,7 +527,7 @@ describe("settings (Section 8)", () => {
   });
 
   it("the admin view and banner read the state", async () => {
-    const { whatsappAdminView, whatsappProblems, myNotificationSettings, needsWhatsappPrompt } = await import("@/domain/queries/whatsapp");
+    const { whatsappAdminView, whatsappProblems, myNotificationSettings } = await import("@/domain/queries/whatsapp");
     const v = await whatsappAdminView({ status: "SENT" });
     expect(v.deliveries.every((d) => d.status === "SENT")).toBe(true);
     expect(v.templates.length).toBeGreaterThan(30);
@@ -510,6 +537,8 @@ describe("settings (Section 8)", () => {
     expect(s.events.find((e) => e.key === "contract.hold_reminder")?.on).toBe(false);
     expect(s.events.find((e) => e.key === "summary.daily")?.on).toBe(false);
     const fresh = await makeUser("COUNTER", "WH1");
-    expect(await needsWhatsappPrompt(fresh.id)).toBe(true);
+    const v2 = await whatsappAdminView({});
+    expect(v2.recipients.find((r) => r.id === fresh.id)).toMatchObject({ allowed: false, stoppedByThem: false });
+    expect((await myNotificationSettings(fresh.id, "COUNTER")).allowed).toBe(false);
   });
 });
