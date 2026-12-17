@@ -33,7 +33,7 @@ export default async function DashboardPage() {
   const actor = await requireActor();
   if (!can(actor, "dashboard.view")) redirect("/");
   const [d, backup, quality, returns, wa, factory, partials, transfers, borrows] = await Promise.all([
-    ceoDashboard(actor), getBackupStatus(), qualitySummary(actor), returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(), transfersAwaitingApproval(actor), borrowsAwaitingApproval(actor),
+    ceoDashboard(actor), getBackupStatus(), can(actor, "quality.view") ? qualitySummary(actor) : null, returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(), transfersAwaitingApproval(actor), borrowsAwaitingApproval(actor),
   ]);
   const now = new Date();
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
@@ -259,6 +259,7 @@ export default async function DashboardPage() {
               ) : null}
             </div>
           </Section>
+          {quality ? (
           <Section title="جودة المصنع" action={<Link href="/quality" className="text-[15px] underline underline-offset-4">التفاصيل</Link>}>
             <div className="rounded-[10px] border border-sand bg-surface p-4">
               <p className="mb-2">
@@ -290,6 +291,7 @@ export default async function DashboardPage() {
               ) : <p className="text-ink-2">مفيش قطع اترفضت الشهر ده.</p>}
             </div>
           </Section>
+          ) : null}
           <Section title="طلبات التصنيع حسب الموديل">
             {d.prodByModel.length ? (
               <ul className="space-y-1">

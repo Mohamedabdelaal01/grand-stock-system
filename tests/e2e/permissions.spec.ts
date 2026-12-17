@@ -31,3 +31,15 @@ test("admin gives a salesman the branch manager's approval after a warning; his 
   await admin.getByRole("button", { name: "احفظ (1 تغيير)" }).click();
   await expect(admin.getByText("زيادة عن دوره")).toHaveCount(0);
 });
+
+test("an account given the company dashboard but not factory quality still opens the dashboard", async ({ browser }) => {
+  await sql(`UPDATE users SET perm_denies = array_append(perm_denies, 'quality.view') WHERE username = 'ceo' AND NOT ('quality.view' = ANY(perm_denies))`);
+  try {
+    const page = await login(browser, "ceo");
+    await page.goto("/dashboard");
+    await expect(page.getByRole("heading", { name: "اللوحة", level: 1 })).toBeVisible();
+    await expect(page.getByText("جودة المصنع")).toHaveCount(0);
+  } finally {
+    await sql(`UPDATE users SET perm_denies = array_remove(perm_denies, 'quality.view') WHERE username = 'ceo'`);
+  }
+});
