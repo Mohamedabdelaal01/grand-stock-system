@@ -88,9 +88,34 @@ test("notification settings and the admin WhatsApp page open", async ({ browser 
   await expect(admin.getByRole("button", { name: "زامن القوالب" })).toBeVisible();
   await expect(admin.getByText("أرقام مش صحيحة (1)")).toBeVisible();
 
-  // The person who was never asked sees the first-login card.
-  const fresh = await login(browser, "sales.hlw");
-  await expect(fresh.getByRole("heading", { name: "تستلم إشعارات السيستم على واتساب؟" })).toBeVisible();
-  await fresh.getByRole("button", { name: "لا", exact: true }).click();
-  await expect(fresh.getByRole("heading", { name: "تستلم إشعارات السيستم على واتساب؟" })).toHaveCount(0);
+  // DECISIONS 92: ADMIN decides who gets WhatsApp. sales.hlw is off; the person can't turn it on.
+  const hlw = await login(browser, "sales.hlw");
+  await hlw.goto("/me/notifications");
+  await expect(hlw.getByText("الإدارة لسه مشغّلتهاش لحسابك")).toBeVisible();
+
+  const [u] = await sql<{ id: string; name_ar: string }>(`SELECT id, name_ar FROM users WHERE username = 'sales.hlw'`);
+  await admin.locator("#wa-who").fill(u!.name_ar);
+  const sw = admin.getByRole("switch", { name: `يستلم واتساب: ${u!.name_ar}` });
+  await expect(sw).toHaveAttribute("aria-checked", "false");
+  if (process.env.SHOTS_DIR) {
+    await sw.scrollIntoViewIfNeeded();
+    await admin.screenshot({ path: `${process.env.SHOTS_DIR}/admin-whatsapp-off.png` });
+  }
+  await sw.click();
+  await expect(sw).toHaveAttribute("aria-checked", "true");
+  if (process.env.SHOTS_DIR) {
+    await admin.waitForTimeout(400); // let the switch finish its colour transition
+    await sw.scrollIntoViewIfNeeded();
+    await admin.screenshot({ path: `${process.env.SHOTS_DIR}/admin-whatsapp-on.png` });
+  }
+  const [row] = await sql<{ whatsapp_allowed: boolean; whatsapp_opt_in: boolean }>(`SELECT whatsapp_allowed, whatsapp_opt_in FROM users WHERE username = 'sales.hlw'`);
+  expect(row).toMatchObject({ whatsapp_allowed: true, whatsapp_opt_in: true });
+  await hlw.reload();
+  await expect(hlw.getByText("شغالة — تقدر توقفها في أي وقت")).toBeVisible();
+  if (process.env.SHOTS_DIR) await hlw.screenshot({ path: `${process.env.SHOTS_DIR}/me-whatsapp-on.png` });
+
+  // Someone who stopped it themselves shows that to ADMIN.
+  const [alx] = await sql<{ name_ar: string }>(`SELECT name_ar FROM users WHERE username = 'sales.alx'`);
+  await admin.locator("#wa-who").fill(alx!.name_ar);
+  await expect(admin.getByTestId("wa-recipients").getByText("وقّفها بنفسه")).toBeVisible();
 });

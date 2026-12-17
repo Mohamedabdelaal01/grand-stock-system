@@ -263,6 +263,9 @@ model User {
   whatsappOptIn        Boolean          @default(false) @map("whatsapp_opt_in")
   whatsappOptInAt      DateTime?        @map("whatsapp_opt_in_at") @db.Timestamptz(3)
   whatsappOptOutAt     DateTime?        @map("whatsapp_opt_out_at") @db.Timestamptz(3)
+  /// Owner 2026-12-17: ADMIN decides who gets WhatsApp at all; the person can still stop it («وقف»).
+  whatsappAllowed      Boolean          @default(false) @map("whatsapp_allowed")
+  whatsappAllowedAt    DateTime?        @map("whatsapp_allowed_at") @db.Timestamptz(3)
   /// When the one-time "تستلم إشعارات السيستم على واتساب؟" card was answered.
   whatsappPromptedAt   DateTime?        @map("whatsapp_prompted_at") @db.Timestamptz(3)
   /// CEO only: null = CEO_WHATSAPP_MODE default.

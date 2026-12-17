@@ -87,7 +87,7 @@ export async function claimDue(now: Date, cfg: WaConfig = waConfig(), limit = CL
       (
         await tx.user.findMany({
           where: { id: { in: [...new Set(due.map((d) => d.user_id))] } },
-          select: { id: true, phone: true, whatsappPhone: true, whatsappOptIn: true, whatsappOptOutAt: true, isActive: true },
+          select: { id: true, phone: true, whatsappPhone: true, whatsappAllowed: true, whatsappOptIn: true, whatsappOptOutAt: true, isActive: true },
         })
       ).map((u) => [u.id, u]),
     );
@@ -107,6 +107,10 @@ export async function claimDue(now: Date, cfg: WaConfig = waConfig(), limit = CL
       const u = users.get(d.user_id);
       if (!u || !u.isActive) {
         await skip(d.id, "user_inactive");
+        continue;
+      }
+      if (!u.whatsappAllowed) {
+        await skip(d.id, "not_allowed");
         continue;
       }
       if (!u.whatsappOptIn || u.whatsappOptOutAt) {
@@ -296,7 +300,7 @@ export async function queueDailySummary(now = new Date(), cfg: WaConfig = waConf
   const def = eventDef("summary.daily");
   const roles = [...def.roles, ...(def.offRoles ?? [])];
   const users = await prisma.user.findMany({
-    where: { isActive: true, whatsappOptIn: true, whatsappOptOutAt: null, role: { in: roles } },
+    where: { isActive: true, whatsappAllowed: true, whatsappOptIn: true, whatsappOptOutAt: null, role: { in: roles } },
     select: { id: true, role: true, locationId: true },
   });
   if (!users.length) return 0;

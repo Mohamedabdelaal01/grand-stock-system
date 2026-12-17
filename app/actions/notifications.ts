@@ -2,11 +2,11 @@
 
 import { act } from "@/lib/action";
 import {
-  dismissWhatsappPrompt,
   resendDelivery,
   sendTestMessage,
   setCeoMode,
   setEventPref,
+  setWhatsappAllowed,
   setWhatsappOptIn,
   syncTemplatesNow,
 } from "@/domain/notifications/prefs";
@@ -15,8 +15,8 @@ export async function setWhatsappOptInAction(input: { requestId: string; optIn: 
   return act((a) => setWhatsappOptIn(a, input), ["layout"]);
 }
 
-export async function dismissWhatsappPromptAction(_input: { requestId: string }) {
-  return act((a) => dismissWhatsappPrompt(a), ["layout"]);
+export async function setWhatsappAllowedAction(input: { requestId: string; userId: string; allowed: boolean; whatsappPhone?: string }) {
+  return act((a) => setWhatsappAllowed(a, input), ["/admin/whatsapp"]);
 }
 
 export async function setEventPrefAction(input: { requestId: string; event: string; on: boolean }) {

@@ -28,6 +28,7 @@ interface Recipient {
   id: string;
   role: Role;
   isActive: boolean;
+  whatsappAllowed: boolean;
   whatsappOptIn: boolean;
   whatsappOptOutAt: Date | null;
   ceoWhatsappMode: "SUMMARY" | "EVERYTHING" | null;
@@ -70,7 +71,7 @@ async function enqueueWhatsapp(tx: Tx, created: { id: string; userId: string }[]
   const candidateIds = [...new Set([...inApp.keys(), ...ceos.map((c) => c.id)])];
   const users = (await tx.user.findMany({
     where: { id: { in: candidateIds } },
-    select: { id: true, role: true, isActive: true, whatsappOptIn: true, whatsappOptOutAt: true, ceoWhatsappMode: true },
+    select: { id: true, role: true, isActive: true, whatsappAllowed: true, whatsappOptIn: true, whatsappOptOutAt: true, ceoWhatsappMode: true },
   })) as Recipient[];
   const prefs = new Map(
     (await tx.notificationPref.findMany({ where: { userId: { in: candidateIds }, eventType: event }, select: { userId: true, whatsapp: true } })).map((p) => [p.userId, p.whatsapp]),
@@ -78,7 +79,8 @@ async function enqueueWhatsapp(tx: Tx, created: { id: string; userId: string }[]
   const firstId = created[0]!.id;
   const rows: Prisma.WhatsappDeliveryCreateManyInput[] = [];
   for (const u of users) {
-    if (!u.isActive || !u.whatsappOptIn || u.whatsappOptOutAt) continue;
+    // Owner 2026-12-17: only accounts ADMIN turned on, and only while the person hasn't said «وقف».
+    if (!u.isActive || !u.whatsappAllowed || !u.whatsappOptIn || u.whatsappOptOutAt) continue;
     const listed = (def.roles as readonly Role[]).includes(u.role) || ((def.offRoles ?? []) as readonly Role[]).includes(u.role);
     const notificationId = inApp.get(u.id) ?? null;
     let on: boolean;

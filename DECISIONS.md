@@ -352,3 +352,11 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     are audited (`auth.act_as`, `auth.act_as_end`), and the log reads "X مكان Y". On production
     the owner creates the `nour` account himself (Admin → المستخدمين, role ADMIN) so its password
     is his alone.
+92. **ADMIN decides who gets WhatsApp** (owner, 2026-12-17, replaces "opt-in is the person's own
+    act"): Admin → واتساب → "مين يستلم واتساب" has a switch per account (`users.whatsapp_allowed`,
+    off for everyone until ADMIN turns it on) and its WhatsApp number. Turning it on opts the person
+    in and queues one test message, unless they had stopped it themselves. The first-login card is
+    gone and nobody can turn WhatsApp on for themselves. The person can still stop it (settings or
+    «وقف», Meta's rule); ADMIN sees "وقّفها بنفسه" and can't override it. «شغّل» from an account
+    ADMIN did not turn on is recorded but sends nothing ("هتوصلك لما الإدارة تشغّلها"). The worker
+    skips such deliveries as `not_allowed`. Audited as `whatsapp.allow` / `whatsapp.disallow`.

@@ -4,8 +4,8 @@ import { normalizeWaPhone } from "@/lib/notifications/whatsapp/phone";
 import { ensureTemplateRows } from "@/domain/notifications/whatsapp/sync";
 
 /**
- * Follow-up 02 demo data: template states (APPROVED / PENDING / REJECTED), everyone opted in
- * except two who opted out, one person with an invalid WhatsApp number, and deliveries in every
+ * Follow-up 02 demo data: template states (APPROVED / PENDING / REJECTED), everyone turned on by
+ * ADMIN (DECISIONS 92) except one, two who stopped it themselves, one person with an invalid WhatsApp number, and deliveries in every
  * status so the ADMIN → واتساب page has something to show. Written directly (the outbox is
  * empty while WHATSAPP_ENABLED is false during seeding).
  */
@@ -18,11 +18,11 @@ export async function seedWhatsappDemo() {
   const now = new Date();
   const users = await prisma.user.findMany({ where: { username: { not: "admin" } }, select: { id: true, username: true, phone: true } });
   const by = Object.fromEntries(users.map((u) => [u.username, u]));
-  await prisma.user.updateMany({ where: { id: { in: users.map((u) => u.id) } }, data: { whatsappOptIn: true, whatsappOptInAt: now, whatsappPromptedAt: now } });
+  await prisma.user.updateMany({ where: { id: { in: users.map((u) => u.id) } }, data: { whatsappAllowed: true, whatsappAllowedAt: now, whatsappOptIn: true, whatsappOptInAt: now, whatsappPromptedAt: now } });
   await prisma.user.updateMany({ where: { username: { in: ["sales.alx", "sales.ain"] } }, data: { whatsappOptIn: false, whatsappOptOutAt: now } });
   await prisma.user.update({ where: { username: "counter" }, data: { whatsappPhone: "0223456789" } });
-  // Leave one person unasked so the first-login card can be seen.
-  await prisma.user.update({ where: { username: "sales.hlw" }, data: { whatsappOptIn: false, whatsappOptInAt: null, whatsappPromptedAt: null } });
+  // One account ADMIN has not turned on, so the switch can be tried.
+  await prisma.user.update({ where: { username: "sales.hlw" }, data: { whatsappAllowed: false, whatsappAllowedAt: null, whatsappOptIn: false, whatsappOptInAt: null, whatsappPromptedAt: null } });
 
   const bm = by["bm.fsl"]!;
   const to = normalizeWaPhone(bm.phone);

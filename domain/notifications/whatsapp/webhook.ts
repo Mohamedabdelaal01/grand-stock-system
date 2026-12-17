@@ -13,6 +13,7 @@ import { applyTemplateStatus } from "./sync";
  */
 export const REPLY_STOPPED = "اتوقفت إشعارات واتساب. تقدر ترجّعها من إعدادات الإشعارات في السيستم.";
 export const REPLY_STARTED = "إشعارات واتساب اشتغلت تاني. تقدر توقفها في أي وقت بكلمة وقف.";
+export const REPLY_NOT_ALLOWED = "اتسجّل. الإشعارات هتوصلك على واتساب لما الإدارة تشغّلها لحسابك.";
 export const REPLY_AUTO = "ده رقم إشعارات سيستم جراند، الرسايل هنا مش بتوصل لحد. افتح السيستم من الزرار في آخر إشعار.";
 const AUTO_REPLY_EVERY_MS = 24 * 3600_000;
 
@@ -104,7 +105,7 @@ export async function applyStatus(s: StatusEvent) {
 }
 
 async function findUserByPhone(phone: string) {
-  const users = await prisma.user.findMany({ select: { id: true, phone: true, whatsappPhone: true, isActive: true } });
+  const users = await prisma.user.findMany({ select: { id: true, phone: true, whatsappPhone: true, isActive: true, whatsappAllowed: true } });
   return users.find((u) => normalizeWaPhone(u.whatsappPhone ?? u.phone) === phone || normalizeWaPhone(u.phone) === phone) ?? null;
 }
 
@@ -130,7 +131,8 @@ export async function handleInbound(m: InboundMessage, now = new Date()): Promis
       await prisma.user.update({ where: { id: user.id }, data: { whatsappOptIn: true, whatsappOptInAt: now, whatsappOptOutAt: null } });
       await prisma.auditLog.create({ data: { userId: user.id, action: "whatsapp.opt_in", entityType: "user", entityId: user.id, before: { whatsappOptIn: false }, after: { whatsappOptIn: true, via: "whatsapp" } } });
       handledAs = "opt_in";
-      reply = REPLY_STARTED;
+      // Owner 2026-12-17: the person may undo their own «وقف»; ADMIN still decides who gets messages.
+      reply = user.whatsappAllowed ? REPLY_STARTED : REPLY_NOT_ALLOWED;
     } else {
       const recent = await prisma.whatsappInbound.count({ where: { fromPhone: from, handledAs: "auto_reply", receivedAt: { gte: new Date(now.getTime() - AUTO_REPLY_EVERY_MS) } } });
       handledAs = recent ? "ignored" : "auto_reply";

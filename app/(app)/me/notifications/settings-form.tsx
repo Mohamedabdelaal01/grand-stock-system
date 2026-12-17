@@ -44,9 +44,12 @@ export function NotificationSettings({ s, isCeo }: { s: S; isCeo: boolean }) {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 id="wa-main" className="text-lg font-bold">إشعارات واتساب</h2>
-            <p className="text-[15px] text-ink-2">{s.optIn ? "شغالة" : "مقفولة"}{s.enabled ? "" : " — واتساب لسه مش شغال في السيستم، اختيارك هيتحفظ"}</p>
+            <p className="text-[15px] text-ink-2">
+              {!s.allowed ? "الإدارة لسه مشغّلتهاش لحسابك" : s.optIn ? "شغالة — تقدر توقفها في أي وقت" : "انت موقّفها — تقدر ترجّعها"}
+              {s.enabled ? "" : " — واتساب لسه مش شغال في السيستم"}
+            </p>
           </div>
-          <Toggle label="إشعارات واتساب" checked={s.optIn} disabled={opt.pending} onChange={(v) => opt.run({ optIn: v })} />
+          <Toggle label="إشعارات واتساب" checked={s.optIn} disabled={opt.pending || !s.allowed} onChange={(v) => opt.run({ optIn: v })} />
         </div>
         <form
           className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end"
