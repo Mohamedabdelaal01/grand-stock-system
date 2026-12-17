@@ -56,7 +56,7 @@ export interface ContractState {
   inTransit: number;
   locationIds: string[];
   divisions: DivisionPart[];
-  /** D1: everything owed is reserved, nothing is in transit, all in one place. */
+  /** D1: everything owed is reserved and nothing is in transit (any number of places, DECISIONS 93). */
   ready: boolean;
   /** What the contract waits for, by part (Arabic, shown as-is). */
   waits: string[];
@@ -157,15 +157,12 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
     }
     const borrowHeld = borrowHolds.filter((a) => a.reservation.contractId === c.id).length;
     if (held - borrowHeld > 0) waits.push(`مستني موافقة مدير الفرع (${held - borrowHeld} قطعة)`);
-    if (borrowHeld) waits.push(`مستني موافقة مدير الشركة على الطقم المعروض (${borrowHeld} قطعة)`);
+    if (borrowHeld) waits.push(`مستني موافقة مدير الشركة على القطع المعروضة في فرع تاني (${borrowHeld} قطعة)`);
     if (short) waits.push(`ناقص ${short} قطعة — محتاج طلب تصنيع`);
     if (inTransit) waits.push(`${inTransit} قطعة في الطريق — لازم تتستلم الأول`);
-    if (locationIds.length > 1) {
-      const names = [...new Set(units.filter((u) => u.status !== "IN_TRANSIT").map((u) => u.locationName))];
-      waits.push(`القطع في أكتر من مكان (${names.join("، ")}) — حوّلها لمكان واحد قبل التسليم`);
-    }
     const allReserved = owed > 0 && rows.every((r) => Math.max(0, r.qtyRequired - r.qtyDelivered) === r.qtyReserved);
-    const ready = allReserved && inTransit === 0 && locationIds.length <= 1;
+    // DECISIONS 93: pieces may sit in several places; each place hands over its own part.
+    const ready = allReserved && inTransit === 0;
 
     const expectedUnknown = short > 0 || divisions.some((d) => d.missingDate);
     let expectedComplete: string | null = owed > 0 ? today : null;

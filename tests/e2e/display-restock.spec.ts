@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { confirm, go, inDays, login, sql, uniq } from "./helpers";
+import { confirm, go, inDays, login, scan, sql, uniq } from "./helpers";
 
 interface V {
   variant_id: string;
@@ -51,13 +51,16 @@ async function addOpening(page: Page, v: V, qty: (p: { id: string; qty: number }
   await expect(page.getByRole("status").filter({ hasText: /اتسجل|اتضاف/ }).first()).toBeVisible();
 }
 
-test("another showroom's whole displayed set: offered only when stock can't give it, the CEO approves", async ({ browser }) => {
+test("owner's example: a piece the warehouse lacks comes from another showroom's display; the CEO approves; each place delivers its part", async ({ browser }) => {
   const [v] = await emptyWoodVariants(1);
+  const first = v!.pieces[0]!;
+  const wh = await login(browser, "warehouse");
+  await addOpening(wh, v!, (p, i) => (i === 0 ? 0 : p.qty), "WH1"); // the warehouse lacks the first piece
   const ain = await login(browser, "bm.ain");
-  await addOpening(ain, v!, (p) => p.qty); // one whole set on display in عين شمس
+  await addOpening(ain, v!, (p, i) => (i === 0 ? p.qty : 0)); // عين شمس shows it
 
   const sales = await login(browser, "sales.mad");
-  const cn = uniq("BRW");
+  const cn = uniq("MIRA");
   await go(sales, "/contracts/new", "#cn");
   await sales.locator("#cn").fill(cn);
   await sales.locator("#cname").fill("عميل المعروض");
@@ -69,38 +72,60 @@ test("another showroom's whole displayed set: offered only when stock can't give
   await sales.getByTestId("draft").last().locator('select[id^="finish-"]').selectOption(v!.variant_id);
   await sales.getByRole("button", { name: /^ضيف .*للعقد$/ }).click();
   await sales.getByRole("button", { name: "التالي: مراجعة" }).click();
-
-  const offer = sales.getByTestId("borrow-options");
-  await expect(offer).toContainText("المخزن مفيهوش الطقم ده كامل");
-  await offer.getByRole("radio", { name: /عين شمس/ }).click();
-  await expect(sales.getByText(/من معروض فرع عين شمس/).first()).toBeVisible();
-  await shot(sales, "01-sales-review-borrow");
+  await expect(sales.getByTestId("borrow-options")).toHaveCount(0); // عين شمس doesn't show the whole set
   await sales.getByRole("button", { name: "ابعت لمدير الفرع" }).click();
   await expect(sales).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
   const contractId = sales.url().match(/contracts\/([0-9a-f-]{36})/)![1]!;
 
-  // Owner 2026-12-17: the CEO decides, from his dashboard; the showroom's manager is only told.
+  // The branch manager takes the missing piece from عين شمس on the contract page, then approves the rest.
+  const bm = await login(browser, "bm.mad");
+  await go(bm, `/contracts/${contractId}`, "[data-testid=\"borrow-piece\"]");
+  const offer = bm.getByTestId("borrow-piece").first();
+  await expect(offer).toContainText("عين شمس");
+  await offer.scrollIntoViewIfNeeded();
+  if (SHOTS) await bm.screenshot({ path: `${SHOTS}/01-bm-borrow-piece.png` });
+  await confirm(bm, /عين شمس/, "امسكها", offer);
+  await expect(bm.getByTestId("borrow-piece")).toHaveCount(0);
+  await confirm(bm, "وافق", "وافق");
+
+  // Only the CEO decides; the showroom's manager is only told.
   await ain.goto("/inbox");
   await expect(ain.getByTestId("borrow-request")).toHaveCount(0);
   const ceo = await login(browser, "ceo");
   await ceo.goto("/dashboard");
   const card = ceo.getByTestId("borrow-request").filter({ hasText: cn });
-  await expect(card).toContainText("عايز الطقم المعروض في فرع عين شمس");
+  await expect(card).toContainText("عايز قطع من المعروض في فرع عين شمس");
   // The dashboard must fit the phone's width (its wide tables scroll inside their own box).
   expect(await ceo.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && window.innerWidth < 500)).toBe(true);
   await card.scrollIntoViewIfNeeded();
   if (SHOTS) await ceo.screenshot({ path: `${SHOTS}/02-ceo-dashboard.png` }); // the dashboard is long: this screen only
   await confirm(ceo, "وافق", "وافق", card);
-
   const [res] = await sql<{ status: string }>(`SELECT status::text FROM reservations WHERE contract_id = $1 AND source = 'DISPLAY_BORROW'`, [contractId]);
   expect(res!.status).toBe("APPROVED");
-  const [t] = await sql<{ status: string; reason: string }>(
-    `SELECT t.status::text, t.reason::text FROM transfers t JOIN transfer_items i ON i.transfer_id = t.id
-       JOIN allocations a ON a.unit_id = i.unit_id JOIN reservations r ON r.id = a.reservation_id
-      WHERE r.contract_id = $1 LIMIT 1`,
+  const moved = await sql<{ n: number }>(
+    `SELECT count(*)::int n FROM transfer_items i JOIN allocations a ON a.unit_id = i.unit_id JOIN reservations r ON r.id = a.reservation_id WHERE r.contract_id = $1`,
     [contractId],
   );
-  expect(t).toMatchObject({ status: "DRAFT", reason: "DELIVERY" });
+  expect(moved[0]!.n).toBe(0); // no transfer: the customer gets it in عين شمس
+
+  // The warehouse hands over its pieces; عين شمس hands over the borrowed one.
+  await go(wh, `/deliver/${contractId}`, "#manual-scan");
+  await expect(wh.getByTestId("delivery-others")).toContainText("عين شمس");
+  if (SHOTS) await wh.screenshot({ path: `${SHOTS}/03-warehouse-delivers-its-part.png` });
+  const whSerials = (await wh.locator('[data-testid="deliver-units"] li bdi').allInnerTexts()).map((x) => x.trim());
+  expect(whSerials.length).toBe(v!.pieces.slice(1).reduce((n, p) => n + p.qty, 0));
+  for (const x of whSerials) await scan(wh, x);
+  await wh.getByRole("button", { name: /^سلّم/ }).click();
+  await expect(wh.locator("#main").getByRole("alert")).toContainText("مفيش قطع للعقد ده في المخزن", { timeout: 20_000 });
+
+  await go(ain, `/deliver/${contractId}`, "#manual-scan");
+  const ainSerials = (await ain.locator('[data-testid="deliver-units"] li bdi').allInnerTexts()).map((x) => x.trim());
+  expect(ainSerials.length).toBe(first.qty);
+  for (const x of ainSerials) await scan(ain, x);
+  await ain.getByRole("button", { name: /^سلّم/ }).click();
+  await expect(ain.getByText("العقد ده اتقفل")).toBeVisible({ timeout: 20_000 });
+  const [c] = await sql<{ status: string }>(`SELECT status::text FROM contracts WHERE id = $1`, [contractId]);
+  expect(c!.status).toBe("DELIVERED");
 });
 
 test("نواقص مخزون: a set missing a piece in the warehouse shows for its factory division; صنّع orders it once", async ({ browser }) => {

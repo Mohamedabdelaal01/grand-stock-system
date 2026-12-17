@@ -8,6 +8,7 @@ import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/do
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
 import { decideFarContract } from "@/domain/contracts/far";
 import { sendContractShortages } from "@/domain/contracts/shortages";
+import { borrowShortageFromDisplay } from "@/domain/contracts/borrow-shortage";
 import { resolveColorVariants } from "@/domain/catalog/colors";
 import type { ColorPart } from "@/domain/catalog/color-spec";
 
@@ -29,6 +30,9 @@ export async function cancelReservationAction(input: { requestId: string; reserv
 }
 export async function cancelContractAction(input: { requestId: string; contractId: string; reason: string }) {
   return act((a) => cancelContract(a, input));
+}
+export async function borrowShortageAction(input: { requestId: string; contractId: string; fromLocationId: string; requirementIds: string[] }) {
+  return act((a) => borrowShortageFromDisplay(a, input));
 }
 export async function checkDeliveryScanAction(input: { requestId: string; contractId: string; scan: string }) {
   return act((a) => checkDeliveryScan(a, input), []);

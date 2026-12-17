@@ -59,7 +59,8 @@ describe("permissions matrix (Section 6)", () => {
   it("scopes restrict contracts and production by role", () => {
     const base = { id: "u1", nameAr: "x", locationId: "b1" };
     expect(scopeContracts({ ...base, role: "SALES" })).toEqual({ salesUserId: "u1" });
-    expect(scopeContracts({ ...base, role: "BRANCH_MANAGER" })).toEqual({ branchId: "b1" });
+    // DECISIONS 93: plus contracts that took pieces from his showroom's display.
+    expect(scopeContracts({ ...base, role: "BRANCH_MANAGER" })).toEqual({ OR: [{ branchId: "b1" }, { reservations: { some: { source: "DISPLAY_BORROW", approverLocationId: "b1", status: { in: ["PENDING", "APPROVED"] } } } }] });
     expect(scopeContracts({ ...base, role: "CEO" })).toEqual({});
     expect(scopeContracts({ ...base, role: "COUNTER" })).toHaveProperty("id");
     expect(scopeContracts({ ...base, role: "FACTORY_MANAGER" })).toHaveProperty("id");
@@ -102,7 +103,7 @@ describe("per-account tasks (owner 2026-12-16)", () => {
 
   it("scopes widen to the roles the account acts as", () => {
     expect(scopeContracts(sales)).toEqual({ salesUserId: "s1" });
-    expect(scopeContracts({ ...sales, grants: ["reservation.decide"] })).toEqual({ OR: [{ salesUserId: "s1" }, { branchId: "b1" }] });
+    expect(scopeContracts({ ...sales, grants: ["reservation.decide"] })).toEqual({ OR: [{ salesUserId: "s1" }, { OR: [{ branchId: "b1" }, { reservations: { some: { source: "DISPLAY_BORROW", approverLocationId: "b1", status: { in: ["PENDING", "APPROVED"] } } } }] }] });
     expect(scopeContracts({ ...sales, grants: ["production.receive"] })).toEqual({});
     expect(actingRoles({ role: "SALES", grants: ["reservation.decide", "nonsense"] })).toEqual(["SALES", "BRANCH_MANAGER"]);
     expect(scopeProduction({ id: "f", role: "COUNTER", locationId: null, nameAr: "ع" })).toEqual({ id: "00000000-0000-0000-0000-000000000000" });

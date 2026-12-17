@@ -360,3 +360,16 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     «وقف», Meta's rule); ADMIN sees "وقّفها بنفسه" and can't override it. «شغّل» from an account
     ADMIN did not turn on is recorded but sends nothing ("هتوصلك لما الإدارة تشغّلها"). The worker
     skips such deliveries as `not_allowed`. Audited as `whatsapp.allow` / `whatsapp.disallow`.
+93. **Pieces from another showroom's display** (owner, 2026-12-17 evening, replaces "never piece by
+    piece" and the delivery transfer of 87/90): a contract may take single pieces or a whole
+    displayed set from any other showroom, offered even when the warehouse has them ("لا تمام
+    عادي"): in the review step (per line, "معروض <فرع>") and on the contract page's shortages for
+    the branch's manager ("من معرض تاني", per piece or "كل الناقص من معرض" per model,
+    `borrowShortageFromDisplay`). The pieces are HELD under a DISPLAY_BORROW reservation until the
+    CEO approves; that showroom's manager is only told. Approved pieces stay where they are (no
+    transfer): the customer gets them from that showroom. A contract is ready when everything is
+    reserved and nothing is in transit, wherever the pieces are; each place then hands over its
+    own part (the warehouse its pieces, a branch manager those in his showroom), and the contract
+    closes when the last place delivers. The lending showroom's manager sees the contract
+    (`scopeContracts`) and gets the ready notice. Refilling the showroom stays manual (its manager
+    asks for a display request), as the owner chose.

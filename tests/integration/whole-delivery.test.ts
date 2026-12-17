@@ -99,7 +99,7 @@ describe("follow-up 03 D1/D2: readiness and early parts", () => {
     expect(await prisma.whatsappDelivery.count({ where: { eventType: "contract.part_arrived", userId: { in: [sales.id, manager.id] } } })).toBe(0);
   });
 
-  it("units in two places are not ready until they are moved to one", async () => {
+  it("units in two places: ready, and each place hands over its own part (DECISIONS 93)", async () => {
     const v = await makeVariant([["فوتيه", 1], ["ترابيزة وسط", 1]], "انتريهات");
     await addUnits(v.skus["فوتيه"]!.id, "WH1", 1);
     await addUnits(v.skus["ترابيزة وسط"]!.id, "HLW", 1, "ON_DISPLAY");
@@ -114,9 +114,23 @@ describe("follow-up 03 D1/D2: readiness and early parts", () => {
     const st = (await contractState(prisma, c.contractId))!;
     expect(st.reserved).toBe(2);
     expect(st.locationIds).toHaveLength(2);
-    expect(st.ready).toBe(false);
-    expect(st.waits.join(" ")).toMatch(/أكتر من مكان/);
-    await expect(deliveryPlan(prisma, wh, c.contractId)).rejects.toThrow(/أكتر من مكان/);
+    expect(st.ready).toBe(true);
+    expect((await deliverableContracts(wh)).some((x) => x.id === c.contractId)).toBe(true);
+    expect((await deliverableContracts(manager)).some((x) => x.id === c.contractId)).toBe(true);
+
+    const hlw = await loc("HLW");
+    const whPlan = await deliveryPlan(prisma, wh, c.contractId);
+    expect(whPlan.units.map((u) => u.piece)).toEqual([expect.stringContaining("فوتيه")]);
+    expect(whPlan.others).toEqual([{ locationName: hlw.nameAr, count: 1 }]);
+    const first = await deliverContract(wh, { requestId: rid(), contractId: c.contractId, unitIds: whPlan.units.map((u) => u.unitId) });
+    expect(first).toMatchObject({ units: 1, contractDelivered: false, partial: false });
+    await expect(deliveryPlan(prisma, wh, c.contractId)).rejects.toThrow(/مفيش قطع للعقد ده في المخزن/);
+    await expect(deliveryPlan(prisma, otherManager, c.contractId)).rejects.toThrow(/مش|مفيش/);
+
+    const mPlan = await deliveryPlan(prisma, manager, c.contractId);
+    expect(mPlan.others).toEqual([]);
+    const last = await deliverContract(manager, { requestId: rid(), contractId: c.contractId, unitIds: mPlan.units.map((u) => u.unitId) });
+    expect(last.contractDelivered).toBe(true);
   });
 });
 

@@ -8,15 +8,15 @@ export const contractLineSchema = z
     pieceSkuId: uuidSchema.nullish(),
     qty: qtySchema,
     fromDisplay: z.boolean().default(false),
-    /** Owner 2026-12-17: take another showroom's whole displayed set (SET lines only, its manager approves). */
+    /** DECISIONS 93: take pieces (PIECE line) or the whole displayed set (SET line) of another showroom; the CEO approves. */
     borrowFrom: uuidSchema.nullish(),
   })
   .refine((l) => (l.kind === "SET" ? !l.pieceSkuId : !!l.pieceSkuId), {
     message: "اختار القطعة",
     path: ["pieceSkuId"],
   })
-  .refine((l) => !l.borrowFrom || (l.kind === "SET" && !l.fromDisplay), {
-    message: "الطقم المعروض في فرع تاني بيتاخد كامل بس",
+  .refine((l) => !l.borrowFrom || !l.fromDisplay, {
+    message: "اختار يا معروض فرعك يا معروض فرع تاني",
     path: ["borrowFrom"],
   });
 
