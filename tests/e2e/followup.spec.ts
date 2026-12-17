@@ -72,7 +72,7 @@ test("(A) stock changes while the salesperson reviews → live note → change s
   const dialog = first.getByRole("alertdialog");
   await expect(dialog.getByRole("heading", { name: "اتبعت، بس فيه تغيير" })).toBeVisible({ timeout: 15_000 });
   await expect(dialog.getByText("القطعة دي اتمسكت لطلب تاني، بقت ناقصة")).toBeVisible();
-  await expect(dialog.getByText("الناقص هيظهر عند مدير الفرع يطلب تصنيعه")).toBeVisible();
+  await expect(dialog.getByText("الناقص هيروح المصنع لما مدير الفرع يوافق")).toBeVisible();
   // Never says who took it.
   await expect(dialog.getByText(/مدينة نصر|النصر|nsr/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "تمام" }).click();

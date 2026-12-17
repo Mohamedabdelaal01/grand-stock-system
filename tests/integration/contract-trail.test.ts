@@ -2,11 +2,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { cancelContract, createContractRequest, decideReservation } from "@/domain/contracts/service";
-import { createProductionRequest } from "@/domain/production/service";
 import { approvePartialDelivery, deliverContract } from "@/domain/contracts/delivery";
 import { decideReturn, recordReturn } from "@/domain/returns/service";
 import { contractUnits, unitContract } from "@/domain/queries/unit-trail";
-import { addUnits, deliverAll, inDays, makePdf, makeUser, makeVariant, reqStatus, rid, unitStates, withSetting } from "../helpers/fixtures";
+import { addUnits, deliverAll, inDays, makeUser, makeVariant, rid, unitStates, withSetting } from "../helpers/fixtures";
 
 let bm: Actor, sales: Actor, wh: Actor;
 
@@ -63,11 +62,8 @@ describe("which contract a piece belongs to, and cancelling after delivery (owne
         lines: [{ variantId: sofa.variant.id, kind: "SET", qty: 1 }, { variantId: night.variant.id, kind: "SET", qty: 1 }, { variantId: bed.variant.id, kind: "SET", qty: 1 }],
       });
       await decideReservation(bm, { requestId: rid(), reservationId: c.reservationId!, approve: true });
-      const short = (await reqStatus(c.contractId)).find((x) => x.pieceSkuId === bed.skus["سرير"]!.id)!;
-      const pr = await createProductionRequest(bm, {
-        requestId: rid(), purpose: "CONTRACT", contractId: c.contractId, variantId: bed.variant.id, attachmentId: (await makePdf(bm.id)).id,
-        lines: [{ pieceSkuId: bed.skus["سرير"]!.id, qty: 1, requirementId: short.requirementId }],
-      });
+      // Owner 2026-12-17: the approval sent the missing bed to the factory on its own.
+      const pr = await prisma.productionRequest.findFirstOrThrow({ where: { contractId: c.contractId, variantId: bed.variant.id, isAuto: true } });
       await approvePartialDelivery(bm, { requestId: rid(), contractId: c.contractId, unitIds: [sofaUnit!], reason: "العميل عايز الانتريه الأول" });
       await deliverContract(wh, { requestId: rid(), contractId: c.contractId, unitIds: [sofaUnit!] });
 

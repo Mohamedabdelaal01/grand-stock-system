@@ -17,15 +17,14 @@ import { DomainError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
-import { getSettings } from "@/domain/core/settings";
 import { reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { moveUnit } from "@/domain/stock/movements";
 import { pickFreeUnits } from "@/domain/reservations/allocate";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { evaluateCoordination } from "@/domain/factory/coordination";
-import { insertProductionRequest } from "@/domain/production/service";
-import { addDays, cairoToday, dayLabel, daysBetween, defaultNeededBy, isoOf } from "./dates";
+import { sendShortagesToFactory } from "./shortages";
+import { addDays, cairoToday, dayLabel, daysBetween, isoOf } from "./dates";
 import { requirementStatus } from "./requirements";
 
 /** The day a new contract starts reserving, or null when it is a normal (near) contract. */
@@ -45,41 +44,9 @@ export function isDeferred(c: { reserveFrom: Date | null; farReservedAt: Date | 
  * and mark the contract approved. Caller holds the contract row lock.
  */
 export async function sendFarToFactory(tx: Tx, actor: Actor, contractId: string) {
-  const settings = await getSettings(tx);
   const contract = await tx.contract.findUniqueOrThrow({ where: { id: contractId } });
-  const rows = (await requirementStatus(tx, [contractId])).filter((r) => r.qtyShort > 0);
-  const pieces = await tx.pieceSku.findMany({ where: { id: { in: rows.map((r) => r.pieceSkuId) } }, select: { id: true, variantId: true } });
-  const byVariant = new Map<string, { pieceSkuId: string; qty: number; requirementId: string }[]>();
-  for (const r of rows) {
-    const vId = pieces.find((p) => p.id === r.pieceSkuId)!.variantId;
-    const list = byVariant.get(vId) ?? [];
-    list.push({ pieceSkuId: r.pieceSkuId, qty: r.qtyShort, requirementId: r.requirementId });
-    byVariant.set(vId, list);
-  }
-  const wh = await tx.location.findFirst({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } });
-  if (!wh) throw new DomainError("مفيش مخزن متسجل");
   const promised = contract.promisedDeliveryDate ? isoOf(contract.promisedDeliveryDate) : null;
-  const neededBy = defaultNeededBy(promised, settings.productionBufferDays);
-  const created: { id: string; code: string }[] = [];
-  for (const [variantId, lines] of byVariant) {
-    const variant = await tx.variant.findUniqueOrThrow({ where: { id: variantId }, include: { model: true, finish: true } });
-    created.push(
-      await insertProductionRequest(tx, actor, {
-        branchId: contract.branchId,
-        purpose: "CONTRACT",
-        contract,
-        variant,
-        destinationId: wh.id,
-        attachmentId: null,
-        notes: `طلب تلقائي: عقد تسليمه بعيد${promised ? ` (${dayLabel(promised)})` : ""}`,
-        neededBy,
-        urgent: false,
-        clientRequestId: crypto.randomUUID(),
-        lines,
-        isAuto: true,
-      }),
-    );
-  }
+  const created = await sendShortagesToFactory(tx, actor, contractId, `طلب تلقائي: عقد تسليمه بعيد${promised ? ` (${dayLabel(promised)})` : ""}`);
   await tx.contract.update({ where: { id: contractId }, data: { farApprovedAt: new Date(), farDecidedBy: actor.id, farRejectedAt: null, farRejectReason: null } });
   await audit(tx, actor, "contract.far_to_factory", "contract", contractId, null, { requests: created.map((c) => c.code) });
   return created;

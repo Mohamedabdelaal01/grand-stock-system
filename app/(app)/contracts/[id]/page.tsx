@@ -11,7 +11,7 @@ import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, Rewo
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
-import { cancelContractAction, cancelReservationAction, decideFarContractAction, decideReservationAction } from "@/app/actions/contracts";
+import { cancelContractAction, cancelReservationAction, decideFarContractAction, decideReservationAction, sendShortagesAction } from "@/app/actions/contracts";
 import { canRecordReturnOn, listReturns } from "@/domain/queries/returns";
 import { ReturnCard } from "@/components/domain/return-card";
 import { freeCounts } from "@/domain/reservations/allocate";
@@ -28,7 +28,7 @@ import { TRAIL_LABEL, contractUnits } from "@/domain/queries/unit-trail";
 
 export const metadata = { title: "العقد" };
 
-const SOURCE_AR = { SALES_REQUEST: "طلب سيلز", MANAGER_DIRECT: "مدير الفرع", PRODUCTION_RECEIPT: "استلام من المصنع", FREED_STOCK: "من المخزون بدل التصنيع", FAR_AUTO: "حجز تلقائي قبل التسليم" } as const;
+const SOURCE_AR = { SALES_REQUEST: "طلب سيلز", MANAGER_DIRECT: "مدير الفرع", PRODUCTION_RECEIPT: "استلام من المصنع", FREED_STOCK: "من المخزون بدل التصنيع", FAR_AUTO: "حجز تلقائي قبل التسليم", DISPLAY_BORROW: "طقم معروض من فرع تاني" } as const;
 
 export default async function ContractPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> }) {
   const actor = await requireActor();
@@ -51,7 +51,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const [returns, canReturn, free, settings, state, trail] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
-    open && bm("shortage.fillFromStock") ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId)) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
+    open && bm("shortage.fillFromStock") ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
     getSettings(prisma),
     contractState(prisma, c.id),
     contractUnits(c.id),
@@ -184,7 +184,14 @@ export default async function ContractPage({ params, searchParams }: { params: P
       </Section>
 
       {open && (bm("shortage.fillFromStock") || bm("production.create")) && shortVariants.length ? (
-        <Section title="النواقص">
+        <Section
+          title="النواقص"
+          action={
+            bm("production.create") && !c.reserveFrom ? (
+              <ConfirmAction size="sm" label="ابعت النواقص للمصنع" variant="primary" title="تبعت النواقص للمصنع؟" description="هيتعمل طلب تصنيع أوتوماتيك لكل القطع الناقصة" confirmLabel="ابعت" action={sendShortagesAction} payload={{ contractId: c.id }} success="اتبعتت للمصنع" />
+            ) : undefined
+          }
+        >
           <ul className="space-y-2">
             {shortVariants.map((v) => (
               <li key={v.variantId} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
@@ -194,7 +201,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   </span>
                   {bm("production.create") ? (
                     <Button asChild size="sm">
-                      <Link href={`/production/new?contract=${c.id}&variant=${v.variantId}`}>اعمل طلب تصنيع</Link>
+                      <Link href={`/production/new?contract=${c.id}&variant=${v.variantId}`}>طلب بملف PDF</Link>
                     </Button>
                   ) : null}
                 </div>
@@ -249,7 +256,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
               <li key={r.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p>
-                    <Code>{r.code}</Code> — {SOURCE_AR[r.source]} — {c.userName(r.requestedBy)}
+                    <Code>{r.code}</Code> — {r.approverLocation ? `طقم معروض في ${r.approverLocation.nameAr}` : SOURCE_AR[r.source]} — {c.userName(r.requestedBy)}
                   </p>
                   <ReservationBadge status={r.status} />
                 </div>
@@ -257,10 +264,11 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   {r.allocations.length} قطعة شغالة — {formatDateTime(r.createdAt)}
                   {r.status === "PENDING" && r.holdExpiresAt ? ` — ${countdown(r.holdExpiresAt)}` : ""}
                   {r.reason ? ` — ${r.reason}` : ""}
+                  {r.status === "PENDING" && r.approverLocation ? ` — مستني موافقة مدير ${r.approverLocation.nameAr}` : ""}
                 </p>
                 {open ? (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {r.status === "PENDING" && bm("reservation.decide") ? (
+                    {r.status === "PENDING" && bm("reservation.decide") && !r.approverLocationId ? (
                       <>
                         <ConfirmAction
                           label="وافق"

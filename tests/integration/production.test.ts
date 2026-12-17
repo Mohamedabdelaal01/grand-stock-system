@@ -276,7 +276,7 @@ describe("R8 freed-stock offer", () => {
 
 describe("R10 contract cancel converts in-progress requests to STOCK", () => {
   it("NEW → cancelled, IN_PROGRESS → STOCK with contract link cleared", async () => {
-    const c = await shortContract(manager, [["سرير", 1], ["كومود", 2]], {});
+    const c = await shortContract(sales, [["سرير", 1], ["كومود", 2]], {});
     const pNew = await contractRequest(manager, c, "سرير");
     const pRun = await contractRequest(manager, c, "كومود");
     await advanceProduction(factory, { requestId: rid(), productionRequestId: pRun.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });

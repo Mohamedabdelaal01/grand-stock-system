@@ -7,7 +7,7 @@ import { EmptyState, PageHeader, Section, Code } from "@/components/domain/page"
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { Button } from "@/components/ui/button";
-import { acceptOfferAction, decideFarContractAction, decideReservationAction, dismissOfferAction } from "@/app/actions/contracts";
+import { acceptOfferAction, decideFarContractAction, decideReservationAction, dismissOfferAction, sendShortagesAction } from "@/app/actions/contracts";
 import { dayLabel } from "@/domain/contracts/dates";
 import { countdown, formatDate, timeAgo } from "@/lib/format";
 import { PendingSignups } from "@/components/domain/pending-signups";
@@ -31,7 +31,29 @@ export default async function InboxPage() {
       {i.holds.length ? (
         <Section title="حجوزات مستنية موافقتك">
           <ul className="space-y-2">
-            {i.holds.map((h) => (
+            {i.holds.map((h) =>
+              h.approverLocationId === actor.locationId ? (
+                <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-request">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold">{h.branch.nameAr} عايز الطقم المعروض عندك</p>
+                    <ToneBadge tone="held">{countdown(h.holdExpiresAt)}</ToneBadge>
+                  </div>
+                  <p className="text-[15px] text-ink-2">
+                    عقد <Code>{h.contract.contractNumber}</Code> — {h.salesName} — المخزن مفيهوش الطقم ده
+                  </p>
+                  <ul className="mt-1 text-[15px]">
+                    {h.allocations.map((a) => (
+                      <li key={a.id}>
+                        <Code>{a.unit.serial}</Code> {a.unit.pieceSku.pieceType.nameAr} {a.unit.pieceSku.variant.model.nameAr} {a.unit.pieceSku.variant.finish.nameAr}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <ConfirmAction label="وافق" variant="primary" title="تدي الطقم المعروض؟" description={`${h.allocations.length} قطعة هتتحجز على عقد ${h.contract.contractNumber}، وهيتعمل تحويل لـ${h.branch.nameAr} تبعته`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتحجز — ابعت التحويل" />
+                    <ConfirmAction label="ارفض" variant="danger" title="مش هتدي الطقم؟" description="الطقم هيفضل معروض عندك، والفرع التاني هيعرف السبب" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
+                  </div>
+                </li>
+              ) : (
               <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Link href={`/contracts/${h.contractId}`} className="font-bold underline-offset-4 hover:underline">
@@ -50,11 +72,12 @@ export default async function InboxPage() {
                   ))}
                 </ul>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <ConfirmAction label="وافق" variant="primary" title="توافق على الحجز؟" description={`${h.allocations.length} قطعة هتتسكّن على العقد ${h.contract.contractNumber}`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتسكّنت على العقد" />
+                  <ConfirmAction label="وافق" variant="primary" title="توافق على الحجز؟" description={`${h.allocations.length} قطعة هتتسكّن على العقد ${h.contract.contractNumber}، واللي ناقص هيروح المصنع أوتوماتيك`} confirmLabel="وافق" action={decideReservationAction} payload={{ reservationId: h.id, approve: true }} success="اتسكّنت على العقد" />
                   <ConfirmAction label="ارفض" variant="danger" title="ترفض الحجز؟" description="القطع هترجع متاحة" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideReservationAction} payload={{ reservationId: h.id, approve: false }} success="اترفض" />
                 </div>
               </li>
-            ))}
+              ),
+            )}
           </ul>
         </Section>
       ) : null}
@@ -132,7 +155,7 @@ export default async function InboxPage() {
       ) : null}
 
       {i.shortages.length ? (
-        <Section title="نواقص محتاجة طلب تصنيع">
+        <Section title="نواقص لسه متبعتتش للمصنع">
           <ul className="space-y-2">
             {i.shortages.map((s) => (
               <li key={`${s.contract_id}:${s.variant_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-3">
@@ -144,9 +167,12 @@ export default async function InboxPage() {
                     {s.model} {s.finish} — ناقص {s.short} قطعة — {formatDate(s.created_at)}
                   </p>
                 </div>
-                <Button asChild size="sm" variant="primary">
-                  <Link href={`/production/new?contract=${s.contract_id}&variant=${s.variant_id}`}>اعمل طلب تصنيع</Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <ConfirmAction label="ابعت النواقص للمصنع" variant="primary" title="تبعت نواقص العقد للمصنع؟" description={`هيتعمل طلب تصنيع أوتوماتيك لكل القطع الناقصة في عقد ${s.contract_number}`} confirmLabel="ابعت" action={sendShortagesAction} payload={{ contractId: s.contract_id }} success="اتبعتت للمصنع" />
+                  <Button asChild size="sm">
+                    <Link href={`/production/new?contract=${s.contract_id}&variant=${s.variant_id}`}>طلب بملف PDF</Link>
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>

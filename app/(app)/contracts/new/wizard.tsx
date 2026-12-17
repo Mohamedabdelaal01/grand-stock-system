@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
-import type { ContractRequestResult, PreviewPiece } from "@/domain/contracts/service";
+import type { ContractRequestResult, PreviewBorrow, PreviewPiece } from "@/domain/contracts/service";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Card, CardBody } from "@/components/ui/card";
@@ -27,6 +27,8 @@ interface Line {
   pieceSkuId?: string;
   qty: number;
   fromDisplay: boolean;
+  /** Owner 2026-12-17: another showroom's whole displayed set (its manager approves). */
+  borrowFrom?: string | null;
 }
 
 const STEPS = ["العقد والعميل", "القطع", "مراجعة"];
@@ -64,6 +66,7 @@ export function ContractWizard({
   );
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
   const [far, setFar] = useState<{ reserveFrom: string; days: number } | null>(null);
+  const [borrow, setBorrow] = useState<PreviewBorrow[]>([]);
 
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<ContractRequestResult | null>(null);
@@ -72,6 +75,7 @@ export function ContractWizard({
     onSuccess: (d) => {
       setPreview(d.pieces);
       setFar(d.far);
+      setBorrow(d.borrow);
       setChanged(new Set());
     },
   });
@@ -87,7 +91,11 @@ export function ContractWizard({
           ? "اتبعت لمدير الفرع"
           : r.reservationStatus === "APPROVED"
             ? "اتسكّنت على العقد"
-            : "العقد اتسجل — مدير الفرع هيطلب التصنيع",
+            : r.borrowed
+              ? "اتبعت لمدير الفرع اللي عارض الطقم"
+              : r.factoryRequests
+                ? "العقد اتسجل والنواقص اتبعتت للمصنع"
+                : "اتبعت لمدير الفرع",
     onSuccess: (r) => {
       if (r.changes.length) setResult(r);
       else router.push(`/contracts/${r.contractId}?new=1`);
@@ -128,6 +136,13 @@ export function ContractWizard({
     setPreview(null);
     setStep(2);
     await previewA.run({ lines, promisedDeliveryDate: promised || null });
+  }
+
+  /** Pick (or drop) another showroom's displayed set for one SET line and re-check. */
+  async function chooseBorrow(lineIndex: number, locationId: string | null) {
+    const next = lines.map((l, i) => (i === lineIndex ? { ...l, borrowFrom: locationId } : l));
+    setLines(next);
+    await previewA.run({ lines: next, promisedDeliveryDate: promised || null });
   }
 
   return (
@@ -243,19 +258,62 @@ export function ContractWizard({
                   <p className="font-medium">
                     {p.pieceName} — {p.modelName} {p.finishName} <span className="num">× {p.qty}</span>
                     {p.fromDisplay ? <span className="text-ink-2"> (من المعروض)</span> : null}
+                    {p.borrowFrom ? <span className="text-ink-2"> (معروض {p.borrowFrom})</span> : null}
                   </p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    {p.willHold > 0 ? (
+                    {p.borrowed > 0 ? <ToneBadge tone="held">{p.borrowed} من معروض {p.borrowFrom} — لحد موافقة مدير {p.borrowFrom}</ToneBadge> : null}
+                    {p.willHold - p.borrowed > 0 ? (
                       <ToneBadge tone="held">
-                        موجود {p.willHold} — {isManager ? "هيتسكّن على العقد" : "هيتمسك لحد موافقة مدير الفرع"}
+                        موجود {p.willHold - p.borrowed} — {isManager ? "هيتسكّن على العقد" : "هيتمسك لحد موافقة مدير الفرع"}
                       </ToneBadge>
                     ) : null}
-                    {p.short > 0 ? <ToneBadge tone="prod">{far ? `${p.short} — هيتعمل في المصنع` : `ناقص ${p.short} — مدير الفرع هيطلب تصنيعه`}</ToneBadge> : null}
+                    {p.short > 0 ? (
+                      <ToneBadge tone="prod">
+                        {far ? `${p.short} — هيتعمل في المصنع` : `ناقص ${p.short} — ${isManager ? "هيروح المصنع على طول" : "هيروح المصنع لما مدير الفرع يوافق"}`}
+                      </ToneBadge>
+                    ) : null}
                   </div>
                 </li>
               ))}
             </ul>
           )}
+          {preview && !far
+            ? borrow.map((b) => {
+                const line = lines[b.lineIndex];
+                if (!line) return null;
+                return (
+                  <div key={b.lineIndex} className="mt-3 rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-options">
+                    <p className="font-medium">{describeLine(fullTree, line)}</p>
+                    <p className="text-[15px] text-ink-2">المخزن مفيهوش الطقم ده كامل. تقدر تاخد الطقم المعروض كله من فرع تاني، بعد موافقة مدير الفرع ده:</p>
+                    <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="الطقم المعروض">
+                      {b.options.map((o) => (
+                        <Button
+                          key={o.locationId}
+                          size="sm"
+                          role="radio"
+                          aria-checked={line.borrowFrom === o.locationId}
+                          variant={line.borrowFrom === o.locationId ? "secondary" : "ghost"}
+                          disabled={previewA.pending}
+                          onClick={() => chooseBorrow(b.lineIndex, o.locationId)}
+                        >
+                          معروض {o.name}
+                        </Button>
+                      ))}
+                      <Button
+                        size="sm"
+                        role="radio"
+                        aria-checked={!line.borrowFrom}
+                        variant={!line.borrowFrom ? "secondary" : "ghost"}
+                        disabled={previewA.pending}
+                        onClick={() => chooseBorrow(b.lineIndex, null)}
+                      >
+                        لا، يتعمل في المصنع
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })
+            : null}
           {!isManager && preview?.some((p) => p.willHold) ? (
             <p className="mt-3 text-[15px] text-ink-2">القطع الموجودة هتفضل ممسوكة {holdHours} ساعة لحد ما مدير الفرع يوافق.</p>
           ) : null}
@@ -371,7 +429,7 @@ function ChangeResult({ result, preview, isManager, onDone }: { result: Contract
         ))}
       </ul>
       {result.short ? (
-        <p className="mb-4 text-ink-2">{isManager ? "الناقص هيظهر في صفحة العقد تطلب تصنيعه" : "الناقص هيظهر عند مدير الفرع يطلب تصنيعه"}</p>
+        <p className="mb-4 text-ink-2">{isManager ? "الناقص اتبعت للمصنع" : "الناقص هيروح المصنع لما مدير الفرع يوافق"}</p>
       ) : null}
       <Button variant="primary" className="w-full sm:w-auto" onClick={onDone}>
         تمام

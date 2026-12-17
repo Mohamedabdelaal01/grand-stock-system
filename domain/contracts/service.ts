@@ -13,6 +13,7 @@ import { getSettings } from "@/domain/core/settings";
 import { actsAs, assertCan, assertOwnBranch } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import { freeCounts, pickFreeUnits, releaseAllocation, type ReleasedUnit } from "@/domain/reservations/allocate";
+import type { LockedUnit } from "@/domain/stock/movements";
 import { afterRelease } from "@/domain/production/offers";
 import { onContractCancelled } from "@/domain/production/service";
 import { contractRequestSchema, daySchema, type ContractRequestInput } from "./schema";
@@ -22,6 +23,18 @@ import { z } from "zod";
 import { expandLine } from "./requirements";
 import { DELIVERED_RELEASE_REASON, contractMachine } from "./state";
 import { farReserveFrom, isDeferred, sendFarToFactory } from "./far";
+import { approveShortages } from "./shortages";
+import {
+  afterBorrowApproved,
+  afterBorrowReleased,
+  borrowOptions,
+  createBorrowReservation,
+  holdBorrowedUnits,
+  lockDisplaySet,
+  notifyBorrowRequested,
+  stockFullSets,
+  type BorrowOption,
+} from "@/domain/reservations/borrow";
 
 export interface PreviewPiece {
   key: string;
@@ -35,6 +48,16 @@ export interface PreviewPiece {
   willHold: number;
   short: number;
   fromDisplay: boolean;
+  /** Showroom whose displayed set this piece comes from (its manager approves), when borrowed. */
+  borrowFrom: string | null;
+  /** Of willHold, how many come from that showroom's display. */
+  borrowed: number;
+}
+
+/** A SET line that stock can't give whole, and the showrooms that display one whole set of it. */
+export interface PreviewBorrow {
+  lineIndex: number;
+  options: BorrowOption[];
 }
 
 async function loadVariants(db: Db, variantIds: string[]) {
@@ -63,8 +86,11 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     db,
     lines.map((l) => l.variantId),
   );
+  const branchId = actor.locationId ?? null;
   const pieces: PreviewPiece[] = [];
-  lines.forEach((line, i) => {
+  const borrow: PreviewBorrow[] = [];
+  const borrowNames = new Map<string, string>();
+  for (const [i, line] of lines.entries()) {
     const v = variants.get(line.variantId);
     if (!v || !v.isActive) throw new DomainError("الموديل ده مش موجود أو موقوف", "BAD_VARIANT");
     const expanded = expandLine({
@@ -73,6 +99,16 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
       pieceSkuId: line.pieceSkuId,
       setPieces: v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })),
     });
+    let borrowFrom: string | null = null;
+    if (line.kind === "SET" && !line.fromDisplay && !reserveFrom && branchId) {
+      const options = await borrowOptions(db, v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })), line.qty, branchId);
+      if (options.length) borrow.push({ lineIndex: i, options });
+      const picked = line.borrowFrom ? options.find((o) => o.locationId === line.borrowFrom) : undefined;
+      if (picked) {
+        borrowFrom = picked.locationId;
+        borrowNames.set(picked.locationId, picked.name);
+      }
+    }
     for (const e of expanded) {
       const ps = v.pieces.find((p) => p.id === e.pieceSkuId);
       if (!ps) throw new DomainError("القطعة دي مش تبع الموديل ده", "BAD_PIECE");
@@ -88,10 +124,12 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
         willHold: 0,
         short: 0,
         fromDisplay: line.fromDisplay && settings.displayUnitsReservable,
+        borrowFrom: borrowFrom ? borrowNames.get(borrowFrom)! : null,
+        borrowed: borrowFrom ? ps.qtyPerSet : 0,
       });
     }
-  });
-  const counts = await freeCounts(db as Tx, [...new Set(pieces.map((p) => p.pieceSkuId))]);
+  }
+  const counts = await freeCounts(db as Tx, [...new Set(pieces.map((p) => p.pieceSkuId))], branchId);
   const used = new Map<string, number>();
   for (const p of pieces) {
     const c = counts.get(p.pieceSkuId) ?? { inStock: 0, onDisplay: 0 };
@@ -99,12 +137,14 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     const usedKey = `${p.pieceSkuId}:${p.fromDisplay}`;
     const already = used.get(usedKey) ?? 0;
     const avail = Math.max(0, pool - already);
-    p.available = avail;
-    p.willHold = reserveFrom ? 0 : Math.min(avail, p.qty);
+    const rest = p.qty - p.borrowed;
+    p.available = avail + p.borrowed;
+    const fromStock = reserveFrom ? 0 : Math.min(avail, rest);
+    p.willHold = fromStock + p.borrowed;
     p.short = p.qty - p.willHold;
-    used.set(usedKey, already + p.willHold);
+    used.set(usedKey, already + fromStock);
   }
-  return { pieces, holdHours: settings.approvalHoldHours, far: reserveFrom ? { reserveFrom, days: settings.farContractDays } : null };
+  return { pieces, borrow, holdHours: settings.approvalHoldHours, far: reserveFrom ? { reserveFrom, days: settings.farContractDays } : null };
 }
 
 /** A piece whose held quantity at submit differs from what the review step showed (A3). */
@@ -155,6 +195,10 @@ export interface ContractRequestResult {
   changes: ContractChange[];
   /** Far contract (owner 2026-12-16): nothing held; reserves itself on this day (YYYY-MM-DD). */
   far: { reserveFrom: string; sentToFactory: boolean } | null;
+  /** Owner 2026-12-17: pieces held from another showroom's display (its manager decides). */
+  borrowed: number;
+  /** Automatic production requests made now for the missing pieces (manager's own contract). */
+  factoryRequests: number;
 }
 
 /**
@@ -234,8 +278,10 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
     const reservationId = crypto.randomUUID();
     let reservationCreated = false;
     let held = 0;
+    let heldBorrowed = 0;
     let short = 0;
     const pieces: ContractPieceResult[] = [];
+    const borrowReservations = new Map<string, { id: string; name: string; models: string[] }>();
 
     const ensureReservation = async () => {
       if (reservationCreated) return;
@@ -275,19 +321,36 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
           fromDisplay,
         },
       });
-      const expanded = expandLine({
-        kind: line.kind,
-        qty: line.qty,
-        pieceSkuId: line.pieceSkuId,
-        setPieces: v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })),
-      });
+      const setPieces = v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet }));
+      const expanded = expandLine({ kind: line.kind, qty: line.qty, pieceSkuId: line.pieceSkuId, setPieces });
+      // Owner 2026-12-17: another showroom's displayed set, whole, only when stock can't give it.
+      let borrowed: Map<string, LockedUnit[]> | null = null;
+      let borrowRes: { id: string } | null = null;
+      let borrowFromName = "";
+      if (line.borrowFrom) {
+        if (reserveFrom) throw new DomainError("العقد ده تسليمه بعيد — مش بيمسك حاجة دلوقتي", "BORROW_FAR");
+        if (line.borrowFrom === branchId) throw new DomainError("ده معرض فرعك — علّم \"من المعروض\" بدل كده");
+        const from = await tx.location.findUnique({ where: { id: line.borrowFrom } });
+        if (!from || from.type !== "BRANCH" || !from.isActive) throw new DomainError("اختار فرع صحيح");
+        if ((await stockFullSets(tx, setPieces)) >= line.qty) {
+          throw new DomainError("المخزن فيه الطقم ده — خده من المخزن مش من معرض فرع تاني", "STOCK_HAS_SET");
+        }
+        borrowFromName = from.nameAr;
+        borrowed = await lockDisplaySet(tx, setPieces, from.id, from.nameAr);
+        const existingBorrow = borrowReservations.get(from.id);
+        borrowRes = existingBorrow ?? (await createBorrowReservation(tx, { contractId, branchId, requestedBy: actor.id, fromLocationId: from.id, holdHours: settings.approvalHoldHours }));
+        if (!existingBorrow) borrowReservations.set(from.id, { id: borrowRes.id, name: from.nameAr, models: [] });
+        borrowReservations.get(from.id)!.models.push(`${v.model.nameAr} ${v.finish.nameAr}`);
+      }
       for (const e of expanded) {
         const req = await tx.contractRequirement.create({
           data: { contractId, contractLineId: cl.id, pieceSkuId: e.pieceSkuId, qtyRequired: e.qty },
         });
+        const fromShowroom = borrowed?.get(e.pieceSkuId) ?? [];
+        if (fromShowroom.length) await holdBorrowedUnits(tx, actor, borrowRes!.id, fromShowroom, req.id, input.contractNumber, borrowFromName);
         const units = reserveFrom ? [] : await pickFreeUnits(tx, {
           pieceSkuId: e.pieceSkuId,
-          n: e.qty,
+          n: e.qty - fromShowroom.length,
           branchId,
           fromDisplay,
           displayAllowed: settings.displayUnitsReservable,
@@ -301,10 +364,15 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
           });
           await tx.allocation.create({ data: { reservationId, requirementId: req.id, unitId: u.id } });
         }
+        const got = units.length + fromShowroom.length;
         held += units.length;
-        short += e.qty - units.length;
-        pieces.push({ lineRef: `${lineIndex}:${e.pieceSkuId}`, pieceSkuId: e.pieceSkuId, qty: e.qty, held: units.length, short: e.qty - units.length });
+        heldBorrowed += fromShowroom.length;
+        short += e.qty - got;
+        pieces.push({ lineRef: `${lineIndex}:${e.pieceSkuId}`, pieceSkuId: e.pieceSkuId, qty: e.qty, held: got, short: e.qty - got });
       }
+    }
+    for (const [fromId, b] of borrowReservations) {
+      await notifyBorrowRequested(tx, { fromLocationId: fromId, branchName: branch.nameAr, contractNumber: input.contractNumber, models: b.models.join("، "), holdHours: settings.approvalHoldHours });
     }
     const changes = diffSnapshot(input.snapshot, pieces);
 
@@ -336,20 +404,29 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       }
     } else if (!isManager) {
       const managers = await usersWithPermission(tx, "reservation.decide", branchId);
-      await notifyUsers(tx, managers, {
-        type: held ? "hold.pending" : "contract.short",
-        titleAr: held ? `عقد ${contractNo} مستني موافقتك` : `عقد ${contractNo} كله ناقص`,
-        bodyAr: held
-          ? `${actor.nameAr} مسك ${held} قطعة${short ? ` و${short} ناقصة` : ""} — وافق قبل ${settings.approvalHoldHours} ساعة`
-          : `${actor.nameAr} سجّل عقد ومفيش قطع متاحة (${short} ناقصة) — اعمل طلب تصنيع`,
-        link: "/inbox",
-        ...(held
-          ? {
-              event: "contract.hold_pending_approval" as const,
-              wa: { params: [contractNo, firstName(actor.nameAr), held, cairoTime(new Date(Date.now() + settings.approvalHoldHours * 3600_000))], path: "inbox" },
-            }
-          : { event: "contract.shortage_needs_request" as const, wa: { params: [contractNo, short], path: link } }),
-      });
+      if (held || short) {
+        await notifyUsers(tx, managers, {
+          type: held ? "hold.pending" : "contract.short",
+          titleAr: held ? `عقد ${contractNo} مستني موافقتك` : `عقد ${contractNo} كله ناقص`,
+          bodyAr: held
+            ? `${actor.nameAr} مسك ${held} قطعة${short ? ` و${short} ناقصة — لما توافق الناقص هيروح المصنع` : ""} — وافق قبل ${settings.approvalHoldHours} ساعة`
+            : `${actor.nameAr} سجّل عقد ومفيش قطع متاحة (${short} ناقصة) — وافق عشان تروح المصنع`,
+          link: "/inbox",
+          ...(held
+            ? {
+                event: "contract.hold_pending_approval" as const,
+                wa: { params: [contractNo, firstName(actor.nameAr), held, cairoTime(new Date(Date.now() + settings.approvalHoldHours * 3600_000))], path: "inbox" },
+              }
+            : { event: "contract.shortage_needs_request" as const, wa: { params: [contractNo, short], path: link } }),
+        });
+      } else if (heldBorrowed) {
+        await notifyUsers(tx, managers, {
+          type: "borrow.waiting",
+          titleAr: `عقد ${contractNo} مستني موافقة ${[...borrowReservations.values()].map((b) => `مدير ${b.name}`).join(" و")}`,
+          bodyAr: `${actor.nameAr} طلب الطقم المعروض هناك لأن المخزن مفيهوش`,
+          link,
+        });
+      }
       if (held) {
         await notifyUsers(tx, await warehouseManagers(tx), {
           type: "hold.new",
@@ -370,15 +447,19 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         wa: { params: [contractNo, branch.nameAr, held], path: link },
       });
     }
-    if (isManager && short && !reserveFrom) {
-      await notifyUsers(tx, [actor.id], {
-        type: "contract.short",
-        titleAr: `عقد ${contractNo} ناقصه ${short} قطعة`,
-        bodyAr: "اعمل طلب تصنيع أو سكّن من المخزون من صفحة العقد",
-        link,
-        event: "contract.shortage_needs_request",
-        wa: { params: [contractNo, short], path: link },
-      });
+    // Owner 2026-12-17: the manager's own contract sends what is missing to the factory at once.
+    let factoryRequests = 0;
+    if (isManager && !reserveFrom) {
+      const created = await approveShortages(tx, actor, contractId);
+      factoryRequests = created.length;
+      if (created.length) {
+        await notifyUsers(tx, [actor.id], {
+          type: "contract.short",
+          titleAr: `نواقص عقد ${contractNo} اتبعتت للمصنع`,
+          bodyAr: `${short} قطعة — ${created.length} طلب تصنيع أوتوماتيك`,
+          link,
+        });
+      }
     }
     await emit(tx, { type: "reservation", ids: [contractId], branchId });
     await emit(tx, { type: "stock", ids: [...new Set(pieces.map((p) => p.pieceSkuId))] });
@@ -394,6 +475,8 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       pieces,
       changes,
       far: reserveFrom ? { reserveFrom, sentToFactory } : null,
+      borrowed: heldBorrowed,
+      factoryRequests,
     };
   });
 }
@@ -422,7 +505,9 @@ export async function decideReservation(
   const released: ReleasedUnit[] = [];
   const result = await idempotent(input.requestId, actor.id, "reservation.decide", async (tx) => {
     const r = await lockReservation(tx, input.reservationId);
-    assertOwnBranch(actor, r.branchId, "الحجز ده مش في فرعك");
+    // Owner 2026-12-17: a borrowed display set is decided by the showroom that shows it.
+    const borrow = r.source === "DISPLAY_BORROW" && r.approverLocationId ? { ...r, approverLocationId: r.approverLocationId } : null;
+    assertOwnBranch(actor, borrow ? borrow.approverLocationId : r.branchId, borrow ? "الطقم ده مش معروض في فرعك" : "الحجز ده مش في فرعك");
     if (r.status !== "PENDING") {
       throw new DomainError(
         r.status === "EXPIRED" ? "المهلة خلصت والقطع اتفكت" : "الحجز ده اتاخد فيه قرار قبل كده",
@@ -445,6 +530,17 @@ export async function decideReservation(
         where: { id: r.id },
         data: { status: "APPROVED", decidedBy: actor.id, decidedAt: new Date(), holdExpiresAt: null },
       });
+      if (borrow) {
+        await afterBorrowApproved(tx, actor, borrow);
+        await notifyIfReadyForDelivery(tx, r.contractId);
+        await audit(tx, actor, "reservation.approve", "reservation", r.id, before, { status: "APPROVED", borrowedFrom: borrow.approverLocationId });
+        await emit(tx, { type: "reservation", ids: [r.contractId], branchId: r.branchId });
+        await emit(tx, { type: "stock" });
+        return { status: "APPROVED" as const };
+      }
+      // Owner 2026-12-17: approving the contract also sends what it lacks to the factory.
+      await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${r.contractId}::uuid FOR UPDATE`;
+      await approveShortages(tx, actor, r.contractId);
       const branchNm = await locationName(tx, r.branchId);
       const approvedWa = { params: [r.contract.contractNumber, branchNm, r.allocations.length], path: `/contracts/${r.contractId}` };
       await notifyUsers(tx, [r.requestedBy], {
@@ -473,7 +569,9 @@ export async function decideReservation(
         where: { id: r.id },
         data: { status: "REJECTED", decidedBy: actor.id, decidedAt: new Date(), reason: input.reason!.trim() },
       });
-      await notifyUsers(tx, [r.requestedBy], {
+      if (borrow) {
+        await afterBorrowReleased(tx, actor, borrow, `${actor.nameAr} رفض — ${input.reason!.trim()}`);
+      } else await notifyUsers(tx, [r.requestedBy], {
         type: "reservation.rejected",
         titleAr: `مدير الفرع رفض حجز عقد ${r.contract.contractNumber}`,
         bodyAr: `السبب: ${input.reason}`,
@@ -481,7 +579,7 @@ export async function decideReservation(
         event: "contract.hold_rejected",
         wa: { params: [r.contract.contractNumber, input.reason], path: `/contracts/${r.contractId}` },
       });
-      if (r.allocations.length) {
+      if (r.allocations.length && !borrow) {
         await notifyUsers(tx, await warehouseManagers(tx), {
           type: "hold.released",
           titleAr: `القطع الممسوكة لعقد ${r.contract.contractNumber} رجعت متاحة`,
@@ -518,6 +616,11 @@ async function expireOne(tx: Tx, actor: Actor, reservationId: string): Promise<R
   }
   await tx.reservation.update({ where: { id: r.id }, data: { status: "EXPIRED", decidedAt: new Date() } });
   await audit(tx, actor, "reservation.expire", "reservation", r.id, { status: "PENDING" }, { status: "EXPIRED" });
+  if (r.source === "DISPLAY_BORROW") {
+    await afterBorrowReleased(tx, actor, r, "مدير الفرع اللي عارضه ما ردّش في الوقت");
+    await emit(tx, { type: "reservation", ids: [r.contractId], branchId: r.branchId });
+    return released;
+  }
   const managers = await branchManagers(tx, r.branchId);
   const expiredWa = { params: [r.contract.contractNumber, await locationName(tx, r.branchId)], path: `/contracts/${r.contractId}` };
   await notifyUsers(tx, [r.requestedBy, ...managers, ...(r.allocations.length ? await warehouseManagers(tx) : [])], {
@@ -560,7 +663,7 @@ export async function expireHolds(actor: Actor, now = new Date()): Promise<numbe
 /** Lazy check on read: expire any overdue holds of these contracts before showing them. */
 export async function expireOverdueFor(actor: Actor, branchId?: string | null) {
   const overdue = await prisma.reservation.count({
-    where: { status: "PENDING", holdExpiresAt: { lte: new Date() }, ...(branchId ? { branchId } : {}) },
+    where: { status: "PENDING", holdExpiresAt: { lte: new Date() }, ...(branchId ? { OR: [{ branchId }, { approverLocationId: branchId }] } : {}) },
   });
   if (overdue) await expireHolds(actor);
 }
@@ -597,6 +700,14 @@ export async function cancelReservation(
       data: { status: "CANCELLED", reason: input.reason?.trim() || null, decidedBy: actor.id, decidedAt: new Date() },
     });
     await audit(tx, actor, "reservation.cancel", "reservation", r.id, { status: r.status }, { status: "CANCELLED", reason: input.reason });
+    if (r.source === "DISPLAY_BORROW" && r.approverLocationId) {
+      await notifyUsers(tx, await usersWithPermission(tx, "reservation.decide", r.approverLocationId), {
+        type: "borrow.cancelled",
+        titleAr: `فرع تاني لغى طلب الطقم المعروض عندك (عقد ${r.contract.contractNumber})`,
+        bodyAr: "القطع رجعت معروضة عندك زي ما هي",
+        link: "/inbox",
+      });
+    }
     const notifyIds = !asManager ? await branchManagers(tx, r.branchId) : [r.requestedBy];
     await notifyUsers(tx, notifyIds, {
       type: "reservation.cancelled",

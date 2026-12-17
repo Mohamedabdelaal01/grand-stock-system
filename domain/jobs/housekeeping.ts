@@ -37,7 +37,7 @@ export async function housekeeping(now = new Date()) {
     await withTx(async (tx) => {
       const claimed = await tx.reservation.updateMany({ where: { id: r.id, reminderSentAt: null, status: "PENDING" }, data: { reminderSentAt: now } });
       if (!claimed.count) return;
-      await notifyUsers(tx, await branchManagers(tx, r.branchId), {
+      await notifyUsers(tx, await branchManagers(tx, r.approverLocationId ?? r.branchId), {
         type: "reservation.reminder",
         titleAr: `الحجز على عقد ${r.contract.contractNumber} هيخلص ${countdown(r.holdExpiresAt!, now)}`,
         bodyAr: `${r.contract.customerName} — وافق أو ارفض قبل ما القطع ترجع متاحة`,

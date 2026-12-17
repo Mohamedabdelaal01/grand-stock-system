@@ -32,11 +32,8 @@ async function sofaInStockBedInFactory() {
     lines: [{ variantId: sofa.variant.id, kind: "SET", qty: 1 }, { variantId: bed.variant.id, kind: "SET", qty: 1 }],
   });
   await decideReservation(manager, { requestId: rid(), reservationId: c.reservationId!, approve: true });
-  const r = (await reqStatus(c.contractId)).find((x) => x.pieceSkuId === bed.skus["سرير"]!.id)!;
-  const pr = await createProductionRequest(manager, {
-    requestId: rid(), purpose: "CONTRACT", contractId: c.contractId, variantId: bed.variant.id, attachmentId: (await makePdf(manager.id)).id,
-    lines: [{ pieceSkuId: bed.skus["سرير"]!.id, qty: 1, requirementId: r.requirementId }],
-  });
+  // Owner 2026-12-17: approving sends the missing bed to the factory on its own.
+  const pr = await prisma.productionRequest.findFirstOrThrow({ where: { contractId: c.contractId, variantId: bed.variant.id, isAuto: true } });
   return { number, contractId: c.contractId, sofaUnit: sofaUnit!, pr, bed };
 }
 

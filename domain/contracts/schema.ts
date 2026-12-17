@@ -8,10 +8,16 @@ export const contractLineSchema = z
     pieceSkuId: uuidSchema.nullish(),
     qty: qtySchema,
     fromDisplay: z.boolean().default(false),
+    /** Owner 2026-12-17: take another showroom's whole displayed set (SET lines only, its manager approves). */
+    borrowFrom: uuidSchema.nullish(),
   })
   .refine((l) => (l.kind === "SET" ? !l.pieceSkuId : !!l.pieceSkuId), {
     message: "اختار القطعة",
     path: ["pieceSkuId"],
+  })
+  .refine((l) => !l.borrowFrom || (l.kind === "SET" && !l.fromDisplay), {
+    message: "الطقم المعروض في فرع تاني بيتاخد كامل بس",
+    path: ["borrowFrom"],
   });
 
 /** A Cairo calendar day typed in a date input (YYYY-MM-DD); empty means "not given". */
