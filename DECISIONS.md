@@ -392,3 +392,19 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     "اتمسح" button that ticks it without the camera or typing the serial. The rest is unchanged
     (every piece of the place's part must be ticked or scanned before "سلّم"); the delivery's
     audit row lists the pieces ticked by hand (`byHand`).
+96. **Reports as pages, downloaded in the same look** (owner, 2026-12-18: the raw Excel list was
+    "مش عملي ومش احترافي"; "اه ويكون بينفع يتحمل عادي"; "ولما يتحمل يبقي بنفس التفنيطة ونفس
+    المنظر"): each report (المخزون، العقود، طلبات التصنيع، التحويلات، الجرد) opens as a page at
+    `/reports/<kind>` with summary tiles (a tile shows only that part), filters and a view switch:
+    stock أطقم / قطع منفردة, contracts عقد عقد / بالفرع, production طلب طلب / بالموديل, transfers
+    and counts one by one / بالمكان. The sets view gives per model and place the full free sets
+    (from the catalog's pieces per set), the free pieces left over, and what is reserved, held,
+    on display (a whole displayed set is said as "طقم كامل"), in transit or damaged; every number
+    opens its serials. Each unit counts in one part only, in the unit badge's order (damaged,
+    transit, reserved, held, display, free). Every builder returns one `ReportDoc`
+    (`domain/reports/doc.ts`); the page (`ReportView`) and the Excel (`reportWorkbook`) are both
+    drawn from it, so the file has the same title, tiles, cards/tables, colours and order, plus a
+    "السيريالات" sheet for stock. "نزّل Excel" exports exactly the view and filters on screen;
+    "نزّل PDF" is the browser's print sheet with a print header (logo, time, filters). Scopes are
+    unchanged (branch manager: his branch; warehouse manager: warehouse places; factory: its
+    division's requests). Downloads are audited (`export.report` with view and filters).
