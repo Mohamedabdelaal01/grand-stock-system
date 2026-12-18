@@ -408,3 +408,21 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     "نزّل PDF" is the browser's print sheet with a print header (logo, time, filters). Scopes are
     unchanged (branch manager: his branch; warehouse manager: warehouse places; factory: its
     division's requests). Downloads are audited (`export.report` with view and filters).
+97. **Daily factory capacity and the production queue** (owner, 2026-12-18: the wood factory
+    makes at most 10 sets a day). Settings: `factoryDailySets` per division (WOOD 10, UPH 0 =
+    no limit) and `factoryOffDays` (Friday by default), both in الإدارة ← الإعدادات. A full set
+    counts 1; a single piece counts as its share of the set (1 ÷ the set's made pieces, so a
+    5-piece bedroom's wardrobe is 0.2; in a table + 8 chairs + buffet each chair is 0.1);
+    pieces bought in (`capacityExcludedPieces`, today only "بوف") count 0. All room types weigh
+    the same. Each division with a limit has one queue: started requests (IN_PROGRESS) first,
+    then URGENT, then `production_requests.queue_pos` (NULL = by created_at). The plan
+    (`domain/factory/capacity.ts`, computed on every read, nothing stored) fills working days
+    from today up to the limit and spills the rest into the next working day; what turned READY
+    today is taken off today's room. `production.reorder` (factory manager of the division,
+    CEO) moves a waiting request one place up or to the top inside its priority; the whole
+    group is renumbered and audited. Screens: a card on /factory (today X of 10), /factory/schedule
+    (today, the coming days, the queue with planned days and "قدّم / للأول"), the request page
+    (place in the queue and planned day; it pre-fills the start date). Contract form: the first
+    step shows the earliest delivery of one new set per division; the review shows, for the short
+    pieces, the day the factory would finish them at the end of today's queue plus
+    `productionBufferDays`, and warns (does not block) when the promised date is earlier.

@@ -4,6 +4,8 @@ import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { DomainError, NotFoundError } from "@/domain/core/errors";
 import { SETTING_KEYS } from "@/domain/core/settings";
+import { factoryDivisions } from "@/config/company";
+import type { DivisionCode } from "@/domain/factory/divisions";
 import { normalizeDigits, phoneSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan } from "@/lib/permissions";
 import { hashPassword, passwordProblem } from "@/lib/auth/password";
@@ -150,6 +152,15 @@ export const settingsSchema = z.object({
   lowStockSets: z.coerce.number().int().min(0).max(100),
   farContractDays: z.coerce.number().int().min(0).max(120),
   farReserveDays: z.coerce.number().int().min(0).max(30),
+  /** Owner 2026-12-18: sets per working day per factory division (0 = no limit). */
+  factoryDailySets: z.record(
+    z.enum(factoryDivisions.map((d) => d.code) as [DivisionCode, ...DivisionCode[]]),
+    z.coerce.number({ message: "اكتب رقم" }).min(0, { message: "الرقم لازم يكون 0 أو أكتر" }).max(500, { message: "رقم كبير أوي" }),
+  ),
+  factoryOffDays: z
+    .array(z.number().int().min(0).max(6))
+    .max(6, { message: "المصنع لازم يشتغل يوم واحد على الأقل" })
+    .transform((d) => [...new Set(d)].sort()),
 });
 
 export async function saveSettings(actor: Actor, raw: z.input<typeof settingsSchema>) {

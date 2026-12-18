@@ -6,6 +6,11 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
 import { saveSettingsAction } from "@/app/actions/admin";
 import type { EffectiveSettings } from "@/domain/core/settings";
+import { factoryDivisions } from "@/config/company";
+
+type DivCode = (typeof factoryDivisions)[number]["code"];
+/** getUTCDay order: 0 = Sunday … 6 = Saturday; shown from Saturday, the Egyptian week. */
+const WEEK: [number, string][] = [[6, "السبت"], [0, "الحد"], [1, "الاتنين"], [2, "التلات"], [3, "الأربع"], [4, "الخميس"], [5, "الجمعة"]];
 
 export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings; readOnly: boolean }) {
   const [s, setS] = useState({
@@ -24,6 +29,10 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
     farContractDays: String(initial.farContractDays),
     farReserveDays: String(initial.farReserveDays),
   });
+  const [daily, setDaily] = useState<Record<DivCode, string>>(
+    Object.fromEntries(factoryDivisions.map((d) => [d.code, String((initial.factoryDailySets as Record<string, number>)[d.code] ?? 0)])) as Record<DivCode, string>,
+  );
+  const [offDays, setOffDays] = useState<number[]>([...(initial.factoryOffDays ?? [])]);
   const a = useAction(saveSettingsAction, { success: "الإعدادات اتحفظت" });
   const set = <K extends keyof typeof s>(k: K, v: (typeof s)[K]) => setS((x) => ({ ...x, [k]: v }));
   const num = (k: "approvalHoldHours" | "reservationAgingDays" | "countApprovalThreshold" | "pdfMaxMb" | "productionBufferDays" | "coordinationGapDays" | "lowStockSets" | "farContractDays" | "farReserveDays", label: string, hint: string) => (
@@ -36,7 +45,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       className="max-w-xl rounded-[10px] border border-sand bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays) });
+        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays });
       }}
     >
       {num("approvalHoldHours", "مهلة مسك القطع لحد موافقة مدير الفرع (بالساعات)", "لو المدير ما وافقش في المهلة دي القطع بترجع متاحة")}
@@ -63,6 +72,33 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       {num("lowStockSets", "تنبيه المصنع لما الأطقم الفاضية في المخزن الرئيسي تقل عن", "مدير القسم المختص بيوصله إشعار لما موديل ينزل تحت الرقم ده (0 = مفيش تنبيه)")}
       {num("farContractDays", "العقد اللي ميعاد تسليمه بعد أكتر من (يوم) يروح للمصنع من غير ما يمسك من المخزن", "مدة التصنيع تقريباً. بعد موافقة مدير الفرع بيتعمل طلب تصنيع أوتوماتيك (0 = مقفول)")}
       {num("farReserveDays", "العقد ده يتحجزله أوتوماتيك قبل التسليم بـ (يوم)", "يتحجز اللي المصنع خلّصه، ولو المصنع اتأخر في قطعة تتاخد من المخزن لو موجودة")}
+      <h2 className="mb-1 mt-2 text-[17px] font-bold">طاقة المصنع في اليوم</h2>
+      <p className="mb-3 text-[15px] text-ink-2">
+        عدد الأطقم اللي القسم بيخلّصها في يوم الشغل. القطعة لوحدها بتتحسب جزء من الطقم، والبوف مش بيتحسب لأنه توريدات. لو اليوم اتملى الطلب بيترحّل لليوم اللي بعده (0 = من غير حد).
+      </p>
+      {factoryDivisions.map((d) => (
+        <Field key={d.code} label={`${d.shortName} (طقم في اليوم)`} htmlFor={`cap-${d.code}`} error={a.fieldErrors[`factoryDailySets.${d.code}`]}>
+          <Input id={`cap-${d.code}`} value={daily[d.code]} disabled={readOnly} onChange={(e) => setDaily((x) => ({ ...x, [d.code]: e.target.value }))} dir="ltr" inputMode="decimal" className="w-28 text-center num" />
+        </Field>
+      ))}
+      <fieldset className="mb-4">
+        <legend className="mb-2 font-medium">أيام إجازة المصنع</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {WEEK.map(([n, label]) => (
+            <label key={n} className="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                className="size-5 accent-ink"
+                disabled={readOnly}
+                checked={offDays.includes(n)}
+                onChange={(e) => setOffDays((x) => (e.target.checked ? [...x, n] : x.filter((y) => y !== n)))}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        {a.fieldErrors.factoryOffDays ? <p className="mt-1 text-danger">{a.fieldErrors.factoryOffDays}</p> : null}
+      </fieldset>
       <label className="mb-4 flex min-h-12 items-center gap-2">
         <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.partialDeliveryException} onChange={(e) => set("partialDeliveryException", e.target.checked)} />
         مدير الفرع يقدر يوافق على تسليم جزئي مرة واحدة بسبب مكتوب (استثناء)

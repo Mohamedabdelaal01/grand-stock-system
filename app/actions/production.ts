@@ -2,6 +2,7 @@
 
 import { act } from "@/lib/action";
 import { createRestockRequest } from "@/domain/production/restock";
+import { moveInQueue } from "@/domain/production/queue";
 import type { z } from "zod";
 import {
   advanceProduction,
@@ -30,4 +31,7 @@ export async function receiveProductionAction(input: z.input<typeof receiptSchem
 }
 export async function createRestockAction(input: { requestId: string; variantId: string }) {
   return act((a) => createRestockRequest(a, input));
+}
+export async function moveInQueueAction(input: { requestId: string; productionRequestId: string; to: "UP" | "TOP" }) {
+  return act((a) => moveInQueue(a, input));
 }

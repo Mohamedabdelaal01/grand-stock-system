@@ -78,6 +78,7 @@ export const MORE: Record<Role, NavItem[]> = {
   ],
   COUNTER: [],
   FACTORY_MANAGER: [
+    { href: "/factory/schedule", label: "جدول المصنع", icon: "list" },
     { href: "/stock", label: "المخزون", icon: "boxes" },
     { href: "/catalog", label: "الكتالوج", icon: "tags" },
     { href: "/reports", label: "التقارير", icon: "sheet" },
@@ -87,6 +88,7 @@ export const MORE: Record<Role, NavItem[]> = {
     { href: "/stock", label: "المخزون", icon: "boxes" },
     { href: "/contracts", label: "العقود", icon: "files" },
     { href: "/factory", label: "طلب المصنع", icon: "factory" },
+    { href: "/factory/schedule", label: "جدول المصنع", icon: "list" },
     { href: "/factory/shared", label: "عقود مشتركة", icon: "files" },
     { href: "/quality", label: "جودة المصنع", icon: "clipboard" },
     { href: "/returns", label: "المرتجعات", icon: "history" },
@@ -183,7 +185,7 @@ type NavUser = PermSubject & { locationId: string | null };
 
 function allowed(u: NavUser, href: string) {
   if (href === "/inbox") return canUseInbox(u);
-  if (href === "/factory" || href === "/factory/shared") return canSeeFactory(u);
+  if (href === "/factory" || href === "/factory/shared" || href === "/factory/schedule") return canSeeFactory(u);
   if (href === "/factory/requests") return canSeeFactory(u) || can(u, "production.receive");
   if (href === "/warehouse" || href === "/ops") return u.role === "WAREHOUSE_MANAGER" || actsAs(u, "production.receive", "WAREHOUSE_MANAGER");
   const needs = NEEDS[href];

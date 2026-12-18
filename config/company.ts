@@ -49,6 +49,14 @@ export const settings = {
   farContractDays: 10,
   /** …and reserves itself this many days before the promised delivery date. */
   farReserveDays: 3,
+  /**
+   * Owner 2026-12-18: sets a factory division can finish in one working day (0 = no limit, no
+   * queue). A single piece counts as its share of the set; pieces in `capacityExcludedPieces`
+   * (bought in, not made) count as nothing.
+   */
+  factoryDailySets: { UPH: 0, WOOD: 10 } as { UPH: number; WOOD: number },
+  /** Days the factory does not work (0 = Sunday … 5 = Friday, 6 = Saturday). */
+  factoryOffDays: [5] as number[],
 } as const;
 
 export type Settings = typeof settings;
@@ -77,6 +85,9 @@ export const adjustableSetDivisions = ["UPH"] as const;
 export const adjustableSetCategories = ["غرف نوم"] as const;
 /** The standard finish every website model is imported with. */
 export const standardFinish = { code: "STD", name: "استاندر" } as const;
+
+/** Owner 2026-12-18: piece types bought from suppliers; they never use factory capacity. */
+export const capacityExcludedPieces = ["بوف"] as const;
 
 /** Division for categories not listed above (for example مكملات). */
 export const unassignedCategoryDivision = "WOOD" as const;
