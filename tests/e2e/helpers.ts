@@ -86,14 +86,19 @@ export function inDays(n: number) {
  * Follow-up 03 D3: open the delivery of a ready contract, scan every unit it lists, then press
  * "سلّم" once. Returns the delivered serials.
  */
-export async function deliverWhole(page: Page, contractId: string) {
+/** `tickLast`: the last piece is ticked with its "اتمسح" button instead of a scan (owner 2026-12-18). */
+export async function deliverWhole(page: Page, contractId: string, opts: { tickLast?: boolean } = {}) {
   await go(page, `/deliver/${contractId}`, "#manual-scan");
   const serials = (await page.locator('[data-testid="deliver-units"] li bdi').allInnerTexts()).map((s) => s.trim());
   expect(serials.length).toBeGreaterThan(0);
   const deliver = page.getByRole("button", { name: /^سلّم/ });
   await expect(deliver).toBeDisabled();
   for (const [i, s] of serials.entries()) {
-    await scan(page, s);
+    if (opts.tickLast && i === serials.length - 1) {
+      await page.locator('[data-testid="deliver-units"] li', { hasText: s }).getByTestId("tick-unit").click();
+    } else {
+      await scan(page, s);
+    }
     await expect(page.getByTestId("scan-count")).toHaveText(`اتمسح ${i + 1} من ${serials.length}`);
   }
   await deliver.click();

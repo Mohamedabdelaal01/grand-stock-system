@@ -289,6 +289,8 @@ model User {
   factoryDivision    FactoryDivision?          @relation(fields: [factoryDivisionId], references: [id])
   notificationPrefs  NotificationPref[]        @relation("PrefUser")
   whatsappDeliveries WhatsappDelivery[]
+  pushSubscriptions  PushSubscription[]
+  pushDeliveries     PushDelivery[]
   sessions           Session[]
   notifications      Notification[]
   rejections         ProductionRejection[]     @relation("RejectionCreator")
@@ -1179,4 +1181,61 @@ model PartialDeliveryApproval {
 
   @@index([contractId])
   @@map("partial_delivery_approvals")
+}
+
+enum PushDeliveryStatus {
+  PENDING
+  SENT
+  SKIPPED
+  FAILED
+}
+
+/// Phone notifications (Web Push, DECISIONS 94): one row per phone / browser that allowed them.
+/// Never deleted: a device that stops it, or that the push service says is gone, is disabled.
+model PushSubscription {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  endpoint       String    @unique
+  p256dh         String
+  auth           String
+  deviceLabel    String?   @map("device_label")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastSuccessAt  DateTime? @map("last_success_at") @db.Timestamptz(3)
+  failures       Int       @default(0)
+  disabledAt     DateTime? @map("disabled_at") @db.Timestamptz(3)
+  disabledReason String?   @map("disabled_reason")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, disabledAt])
+  @@map("push_subscriptions")
+}
+
+/// The phone-notification outbox: one row per (in-app notification, person with a device).
+model PushDelivery {
+  id             String             @id @default(uuid()) @db.Uuid
+  notificationId String?            @map("notification_id") @db.Uuid
+  userId         String             @map("user_id") @db.Uuid
+  eventType      String?            @map("event_type")
+  title          String
+  body           String
+  link           String
+  urgent         Boolean            @default(false)
+  status         PushDeliveryStatus @default(PENDING)
+  skipReason     String?            @map("skip_reason")
+  attempts       Int                @default(0)
+  nextAttemptAt  DateTime           @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  claimedAt      DateTime?          @map("claimed_at") @db.Timestamptz(3)
+  devices        Int                @default(0)
+  error          String?
+  clientKey      String             @unique @map("client_key")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt         DateTime?          @map("sent_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([status, nextAttemptAt])
+  @@index([userId, createdAt])
+  @@map("push_deliveries")
 }

@@ -135,6 +135,8 @@ const deliverSchema = z.object({
   requestId: z.string().uuid(),
   contractId: z.string().uuid(),
   unitIds: z.array(z.string().uuid()).min(1, { message: "امسح القطع الأول" }),
+  /** Units ticked with the "اتمسح" button instead of a scan (owner 2026-12-18); audited. */
+  byHand: z.array(z.string().uuid()).default([]),
 });
 
 /**
@@ -196,6 +198,7 @@ export async function deliverContract(actor: Actor, raw: z.input<typeof deliverS
     await audit(tx, actor, "delivery.contract", "contract", contract.id, { status: contract.status }, {
       status: done ? "DELIVERED" : "OPEN",
       units: plan.units.map((u) => u.serial),
+      byHand: plan.units.filter((u) => input.byHand.includes(u.unitId)).map((u) => u.serial),
       locationId: plan.locationId,
       partialApprovalId: plan.approvalId,
     });

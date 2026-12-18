@@ -21,7 +21,8 @@ const plexMono = IBM_Plex_Mono({
 export const metadata: Metadata = {
   title: { default: `${company.nameAr} — المخزون والمصنع`, template: `%s — ${company.nameAr}` },
   description: "سيستم المخزون والعقود وطلبات التصنيع",
-  icons: { icon: "/brand/icon.png", apple: "/brand/icon.png" },
+  icons: { icon: "/brand/icon-192.png", apple: "/brand/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "جراند", statusBarStyle: "default" },
   robots: { index: false, follow: false },
 };
 

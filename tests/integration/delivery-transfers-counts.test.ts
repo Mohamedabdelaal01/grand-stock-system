@@ -46,7 +46,8 @@ describe("R9 delivery (follow-up 03 D3: whole contract)", () => {
     // One unit scanned is not enough: enforced in the service, not only the UI.
     await expect(deliverContract(wh, { requestId: rid(), contractId: res.contractId, unitIds: [units[0]!.id] })).rejects.toThrow(/لازم تمسح كل القطع/);
     await expect(deliverContract(wh, { requestId: rid(), contractId: res.contractId, unitIds: [units[0]!.id, units[1]!.id, otherUnit.id] })).rejects.toThrow();
-    const d = await deliverContract(wh, { requestId: rid(), contractId: res.contractId, unitIds: [units[1]!.id, units[0]!.id] });
+    // Owner 2026-12-18: one piece ticked with the "اتمسح" button instead of a scan; the audit says which.
+    const d = await deliverContract(wh, { requestId: rid(), contractId: res.contractId, unitIds: [units[1]!.id, units[0]!.id], byHand: [units[1]!.id] });
     expect(d).toMatchObject({ delivered: 2, required: 2, contractDelivered: true, partial: false });
     const c = await prisma.contract.findUniqueOrThrow({ where: { id: res.contractId } });
     expect(c.status).toBe("DELIVERED");
@@ -54,7 +55,9 @@ describe("R9 delivery (follow-up 03 D3: whole contract)", () => {
     expect(after.every((u) => u.status === "DELIVERED")).toBe(true);
     const rs = await reqStatus(res.contractId);
     expect(rs[0]).toMatchObject({ qtyDelivered: 2, qtyReserved: 0, qtyShort: 0 });
-    expect(await prisma.auditLog.count({ where: { entityId: res.contractId, action: "delivery.contract" } })).toBe(1);
+    const log = await prisma.auditLog.findMany({ where: { entityId: res.contractId, action: "delivery.contract" } });
+    expect(log).toHaveLength(1);
+    expect((log[0]!.after as { byHand: string[] }).byHand).toEqual([units[1]!.serial]);
   });
 
   it("a branch manager delivers only when every unit is in his own branch", async () => {

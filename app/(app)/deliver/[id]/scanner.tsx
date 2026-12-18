@@ -18,11 +18,14 @@ interface PlanUnit {
 
 /**
  * Follow-up 03 D3: scan every remaining unit (each scan is only checked), then one "سلّم"
- * delivers them all. The server refuses an incomplete list too.
+ * delivers them all. The server refuses an incomplete list too. Owner 2026-12-18 (DECISIONS 94):
+ * each piece also has an "اتمسح" button that ticks it without the camera or the serial; those
+ * pieces are recorded as ticked by hand in the delivery's audit.
  */
 export function DeliverScanner({ contractId, units, partial }: { contractId: string; units: PlanUnit[]; partial: boolean }) {
   const router = useRouter();
   const [scanned, setScanned] = useState<string[]>([]);
+  const [byHand, setByHand] = useState<string[]>([]);
   const seen = useRef(new Set<string>());
   const deliver = useAction(deliverContractAction, {
     success: (r) => (r.contractDelivered ? "العقد اتسلّم بالكامل" : `اتسلّم ${r.units} قطعة`),
@@ -39,6 +42,12 @@ export function DeliverScanner({ contractId, units, partial }: { contractId: str
     },
     [contractId],
   );
+  const tick = (unitId: string) => {
+    if (seen.current.has(unitId)) return;
+    seen.current.add(unitId);
+    setScanned((s) => [...s, unitId]);
+    setByHand((s) => [...s, unitId]);
+  };
   const done = scanned.length === units.length;
   return (
     <div className="space-y-4">
@@ -53,15 +62,20 @@ export function DeliverScanner({ contractId, units, partial }: { contractId: str
             <li key={u.unitId} className={cn("flex items-center gap-2 rounded-[10px] px-3 py-2", ok ? "bg-success-tint text-success" : "bg-surface")}>
               {ok ? <Check className="size-5" aria-label="اتمسحت" /> : <span className="inline-block size-5" aria-hidden />}
               <Code>{u.serial}</Code> {u.piece}
+              {ok ? null : (
+                <Button variant="secondary" size="sm" className="ms-auto" onClick={() => tick(u.unitId)} data-testid="tick-unit">
+                  اتمسح
+                </Button>
+              )}
             </li>
           );
         })}
       </ul>
       {deliver.error ? <p role="alert" className="text-danger">{deliver.error}</p> : null}
-      <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned })}>
+      <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned, byHand })}>
         {deliver.pending ? "بيتسلّم..." : partial ? `سلّم ${units.length} قطعة (تسليم جزئي بموافقة)` : "سلّم العقد كله"}
       </Button>
-      {!done ? <p className="text-[15px] text-ink-2">زرار التسليم بيشتغل لما تمسح كل القطع.</p> : null}
+      {!done ? <p className="text-[15px] text-ink-2">زرار التسليم بيشتغل لما تمسح كل القطع، بالكاميرا أو بزرار «اتمسح» جنب القطعة.</p> : null}
     </div>
   );
 }

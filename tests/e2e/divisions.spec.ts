@@ -95,7 +95,7 @@ test("two divisions, one contract, one delivery", async ({ browser }) => {
   await warehouseReceives(wh, wd.code);
   await bm.goto(`/contracts/${contractId}`);
   await expect(bm.getByRole("link", { name: "سلّم للعميل" })).toHaveCount(0); // the warehouse delivers
-  const serials = await deliverWhole(wh, contractId);
+  const serials = await deliverWhole(wh, contractId, { tickLast: true });
   expect(serials.length).toBeGreaterThanOrEqual(2);
   const [c] = await sql<{ status: string }>(`SELECT status::text FROM contracts WHERE id = $1`, [contractId]);
   expect(c!.status).toBe("DELIVERED");
