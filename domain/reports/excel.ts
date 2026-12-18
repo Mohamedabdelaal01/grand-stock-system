@@ -102,8 +102,10 @@ async function header(wb: ExcelJS.Workbook, ws: ExcelJS.Worksheet, doc: ReportDo
 
 function tiles(ws: ExcelJS.Worksheet, doc: ReportDoc, row: number, width: number) {
   const list = doc.tiles;
-  for (let i = 0; i < list.length; i += width) {
-    const chunk = list.slice(i, i + width);
+  // Even rows: 6 tiles on 5 columns go 3 + 3, not 5 + 1.
+  const perRow = Math.ceil(list.length / Math.ceil(list.length / width));
+  for (let i = 0; i < list.length; i += perRow) {
+    const chunk = list.slice(i, i + perRow);
     chunk.forEach((tile, j) => {
       const v = ws.getCell(row, j + 1);
       v.value = tile.value;
