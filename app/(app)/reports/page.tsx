@@ -1,6 +1,8 @@
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan, can } from "@/lib/permissions";
-import { REPORTS, reportsFor } from "@/domain/export/excel";
+import { assertCan, can, roleFor } from "@/lib/permissions";
+import { REPORTS, REPORT_HINTS, reportsFor } from "@/domain/reports";
 import { PageHeader, Section } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 
@@ -10,16 +12,21 @@ export default async function ReportsPage() {
   const actor = await requireActor();
   assertCan(actor, "reports.view");
   const kinds = reportsFor(actor);
-  const scope =
-    actor.role === "BRANCH_MANAGER" ? "تقارير فرعك بس" : actor.role === "WAREHOUSE_MANAGER" ? "تقارير المخزن" : actor.role === "FACTORY_MANAGER" ? "تقارير المصنع" : "تقارير الشركة كلها";
+  const as = roleFor(actor, "reports.view");
+  const scope = as === "BRANCH_MANAGER" ? "تقارير فرعك بس" : as === "WAREHOUSE_MANAGER" ? "تقارير المخزن" : as === "FACTORY_MANAGER" ? "تقارير المصنع" : "تقارير الشركة كلها";
   return (
     <>
-      <PageHeader title="التقارير" subtitle={`${scope} — كل تقرير بينزل ملف Excel بآخر بيانات`} />
+      <PageHeader title="التقارير" subtitle={`${scope} — افتح التقرير، اختار اللي عايزه، ونزّله Excel أو PDF بنفس الشكل`} />
       <ul className="grid gap-2 sm:grid-cols-2">
         {kinds.map((k) => (
-          <li key={k} className="flex items-center justify-between gap-3 rounded-[10px] border border-sand bg-surface px-4 py-3">
-            <span className="font-medium">{REPORTS[k]}</span>
-            <Button asChild size="sm"><a href={`/api/reports/${k}`}>نزّل Excel</a></Button>
+          <li key={k}>
+            <Link href={`/reports/${k}`} className="flex items-center justify-between gap-3 rounded-[10px] border border-sand bg-surface px-4 py-4 hover:border-ink" data-testid={`open-report-${k}`}>
+              <span>
+                <span className="block text-[17px] font-bold">{REPORTS[k]}</span>
+                <span className="block text-[14px] text-ink-2">{REPORT_HINTS[k]}</span>
+              </span>
+              <ChevronLeft className="size-5 shrink-0 text-ink-2 rtl:rotate-0 ltr:rotate-180" aria-hidden />
+            </Link>
           </li>
         ))}
       </ul>

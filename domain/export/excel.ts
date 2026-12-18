@@ -1,9 +1,11 @@
 import ExcelJS from "exceljs";
-import { prisma, withTx, type Prisma } from "@/lib/db";
+import { prisma, withTx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
-import { ForbiddenError } from "@/domain/core/errors";
-import { assertCan, canSeeCustomerPhone, roleFor, scopeContracts, scopeProduction, type PermSubject } from "@/lib/permissions";
+import { assertCan } from "@/lib/permissions";
+import { reportDoc, type ReportKind } from "@/domain/reports";
+import { reportWorkbook } from "@/domain/reports/excel";
+import type { ReportParams } from "@/domain/reports/doc";
 import { STATUS_AR, COMMITMENT_AR } from "@/domain/stock/state";
 import { movementLabel } from "@/domain/queries/units";
 import { REJECTION_REASON_AR } from "@/domain/production/labels";
@@ -247,134 +249,13 @@ export async function fullExport(actor: Actor): Promise<Buffer> {
   return buf;
 }
 
-// ---------- Scoped reports ----------
+// ---------- Scoped reports (DECISIONS 96: drawn from the same ReportDoc as the page) ----------
 
-export const REPORTS = {
-  stock: "المخزون (كل قطعة ومكانها وحالتها)",
-  contracts: "العقود وتقدّم كل عقد",
-  production: "طلبات التصنيع",
-  transfers: "التحويلات",
-  counts: "جلسات الجرد",
-} as const;
-export type ReportKind = keyof typeof REPORTS;
+export { REPORTS, reportsFor, type ReportKind } from "@/domain/reports";
 
-/** Which reports each role may download (Section 6: own branch / own warehouse / factory / everything). */
-export function reportsFor(actor: PermSubject): ReportKind[] {
-  switch (roleFor(actor, "reports.view")) {
-    case "BRANCH_MANAGER":
-      return ["stock", "contracts", "production"];
-    case "WAREHOUSE_MANAGER":
-      return ["stock", "production", "transfers", "counts"];
-    case "FACTORY_MANAGER":
-      return ["production"];
-    case "CEO":
-    case "ADMIN":
-      return ["stock", "contracts", "production", "transfers", "counts"];
-    default:
-      return [];
-  }
-}
-
-export async function buildReport(actor: Actor, kind: ReportKind): Promise<Buffer> {
-  assertCan(actor, "reports.view");
-  if (!reportsFor(actor).includes(kind)) throw new ForbiddenError("التقرير ده مش من صلاحيتك");
-  const locations = await prisma.location.findMany();
-  const loc = (id: string | null) => locations.find((l) => l.id === id)?.nameAr ?? "";
-  let sheet: SheetSpec;
-  if (kind === "stock") {
-    const where: Prisma.StockUnitWhereInput = { status: { notIn: ["DELIVERED", "VOID"] } };
-    const as = roleFor(actor, "reports.view");
-    if (as === "BRANCH_MANAGER") where.locationId = actor.locationId ?? "-";
-    if (as === "WAREHOUSE_MANAGER") where.location = { type: { in: ["WAREHOUSE", "TRANSIT"] } };
-    const units = await prisma.stockUnit.findMany({
-      where,
-      include: { pieceSku: { include: { pieceType: true, variant: { include: { model: { include: { category: true } }, finish: true } } } } },
-      orderBy: { serial: "asc" },
-    });
-    sheet = {
-      name: "المخزون",
-      columns: [
-        { header: "السيريال", key: "s" }, { header: "الفئة", key: "c" }, { header: "الموديل", key: "m" }, { header: "التشطيب", key: "f" }, { header: "القطعة", key: "p" },
-        { header: "الكود", key: "sku", width: 24 }, { header: "المكان", key: "l" }, { header: "الحالة", key: "st" }, { header: "الالتزام", key: "cm" }, { header: "من تاريخ", key: "at" },
-      ],
-      rows: units.map((u) => ({
-        s: u.serial, c: u.pieceSku.variant.model.category.nameAr, m: u.pieceSku.variant.model.nameAr, f: u.pieceSku.variant.finish.nameAr, p: u.pieceSku.pieceType.nameAr,
-        sku: u.pieceSku.sku, l: loc(u.locationId), st: STATUS_AR[u.status], cm: COMMITMENT_AR[u.commitment], at: u.createdAt,
-      })),
-    };
-  } else if (kind === "contracts") {
-    const contracts = await prisma.contract.findMany({
-      where: scopeContracts(actor),
-      include: { requirements: true },
-      orderBy: { createdAt: "desc" },
-    });
-    const users = await prisma.user.findMany({ select: { id: true, nameAr: true } });
-    const phone = canSeeCustomerPhone(actor);
-    sheet = {
-      name: "العقود",
-      columns: [
-        { header: "رقم العقد", key: "n" }, { header: "الفرع", key: "b" }, { header: "السيلز", key: "s" }, { header: "العميل", key: "c", width: 24 },
-        ...(phone ? [{ header: "الموبايل", key: "p" }] : []),
-        { header: "الحالة", key: "st" }, { header: "القطع المطلوبة", key: "q" }, { header: "اتسلّم", key: "d" }, { header: "اتعمل", key: "at" },
-      ],
-      rows: contracts.map((c) => ({
-        n: c.contractNumber, b: loc(c.branchId), s: users.find((u) => u.id === c.salesUserId)?.nameAr ?? "", c: c.customerName,
-        ...(phone ? { p: c.customerPhone } : {}),
-        st: c.status, q: c.requirements.reduce((a, r) => a + r.qtyRequired, 0), d: c.requirements.reduce((a, r) => a + r.qtyDelivered, 0), at: c.createdAt,
-      })),
-    };
-  } else if (kind === "production") {
-    const rows = await prisma.productionRequest.findMany({
-      where: scopeProduction(actor),
-      include: { division: true, variant: { include: { model: true, finish: true } }, lines: true, contract: { select: { contractNumber: true } } },
-      orderBy: { createdAt: "desc" },
-    });
-    sheet = {
-      name: "طلبات التصنيع",
-      columns: [
-        { header: "الكود", key: "code" }, { header: "قسم المصنع", key: "dv" }, { header: "الفرع", key: "b" }, { header: "الغرض", key: "p" }, { header: "رقم العقد", key: "cn" }, { header: "الموديل", key: "m" },
-        { header: "التشطيب", key: "f" }, { header: "عدد القطع", key: "q" }, { header: "اتستلم", key: "r" }, { header: "الحالة", key: "st" }, { header: "عاجل", key: "u" },
-        { header: "مطلوب قبل", key: "nb" }, { header: "متوقع يجهز", key: "er" }, { header: "اتعمل", key: "at" }, { header: "جهز", key: "ra" },
-      ],
-      rows: rows.map((r) => ({
-        code: r.code, dv: r.division.nameAr, b: loc(r.branchId), p: r.purpose, cn: r.contract?.contractNumber ?? null, m: r.variant.model.nameAr, f: r.variant.finish.nameAr,
-        q: r.lines.reduce((a, l) => a + l.qty, 0), r: r.lines.reduce((a, l) => a + l.qtyReceived, 0), st: r.status, u: r.priority === "URGENT",
-        nb: r.neededBy, er: r.expectedReadyDate, at: r.createdAt, ra: r.readyAt,
-      })),
-    };
-  } else if (kind === "transfers") {
-    const rows = await prisma.transfer.findMany({ include: { items: { where: { removed: false } } }, orderBy: { createdAt: "desc" } });
-    sheet = {
-      name: "التحويلات",
-      columns: [
-        { header: "الكود", key: "code" }, { header: "من", key: "f" }, { header: "إلى", key: "t" }, { header: "السبب", key: "r" }, { header: "الحالة", key: "st" },
-        { header: "عدد القطع", key: "n" }, { header: "اتستلم", key: "rc" }, { header: "ما وصلش", key: "ms" }, { header: "اتعمل", key: "at" },
-      ],
-      rows: rows.map((t) => ({
-        code: t.code, f: loc(t.fromLocationId), t: loc(t.toLocationId), r: t.reason, st: t.status, n: t.items.length,
-        rc: t.items.filter((i) => i.received).length, ms: t.items.filter((i) => i.missing).length, at: t.createdAt,
-      })),
-    };
-  } else {
-    const rows = await prisma.countSession.findMany({
-      include: { _count: { select: { entries: { where: { voided: false } } } }, variances: true },
-      orderBy: { createdAt: "desc" },
-    });
-    sheet = {
-      name: "الجرد",
-      columns: [
-        { header: "الكود", key: "code" }, { header: "المكان", key: "l" }, { header: "الحالة", key: "st" }, { header: "المسحات", key: "e" },
-        { header: "ناقص", key: "mi" }, { header: "زيادة", key: "ex" }, { header: "مكان غلط", key: "wl" }, { header: "كود مش متسجل", key: "uk" }, { header: "اتعدّل", key: "a" }, { header: "اتعمل", key: "at" },
-      ],
-      rows: rows.map((s) => ({
-        code: s.code, l: loc(s.locationId), st: s.status, e: s._count.entries,
-        mi: s.variances.filter((v) => v.kind === "MISSING").length, ex: s.variances.filter((v) => v.kind === "UNEXPECTED").length,
-        wl: s.variances.filter((v) => v.kind === "WRONG_LOCATION").length, uk: s.variances.filter((v) => v.kind === "UNKNOWN_LABEL").length,
-        a: s.variances.filter((v) => v.resolution === "ADJUST").length, at: s.createdAt,
-      })),
-    };
-  }
-  const buf = await buildWorkbook([sheet]);
-  await withTx((tx) => audit(tx, actor, "export.report", "export", null, null, { kind, bytes: buf.length }));
+export async function buildReport(actor: Actor, kind: ReportKind, params: ReportParams = {}): Promise<Buffer> {
+  const doc = await reportDoc(actor, kind, params);
+  const buf = await reportWorkbook(doc);
+  await withTx((tx) => audit(tx, actor, "export.report", "export", null, null, { kind, view: doc.view, filters: doc.applied, bytes: buf.length }));
   return buf;
 }
