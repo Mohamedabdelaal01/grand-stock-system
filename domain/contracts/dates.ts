@@ -37,3 +37,10 @@ export function defaultNeededBy(promised: string | null, bufferDays: number, tod
   const d = addDays(promised, -bufferDays);
   return d < today ? today : d;
 }
+
+const WEEKDAYS_AR = ["الحد", "الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت"];
+
+/** "الخميس 5 يناير" — weekday and day for factory plans. */
+export function weekdayLabel(iso: string): string {
+  return `${WEEKDAYS_AR[dayDate(iso).getUTCDay()]} ${dayLabel(iso)}`;
+}

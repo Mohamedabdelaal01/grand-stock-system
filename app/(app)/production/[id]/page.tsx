@@ -19,7 +19,8 @@ import { bytes, formatDateTime, formatDay, isoDay } from "@/lib/format";
 import { FactoryInfoForm } from "./factory-info";
 import { ReceiveForm } from "./receive-form";
 import { StartProduction } from "./start-production";
-import { cairoToday } from "@/domain/contracts/dates";
+import { cairoToday, weekdayLabel } from "@/domain/contracts/dates";
+import { formatSets, requestPlan } from "@/domain/factory/capacity";
 import { contractState } from "@/domain/contracts/readiness";
 import { ContractRest } from "@/components/domain/contract-rest";
 
@@ -35,6 +36,7 @@ const ACTION_AR: Record<string, string> = {
   "production.contract_cancelled": "العقد اتلغى",
   "offer.accept": "قطعة اتسكّنت من المخزون بدل التصنيع",
   "production.rework": "اترفض قطع في الاستلام — رجع للتصنيع",
+  "production.reorder": "اتغيّر دوره في طابور المصنع",
 };
 
 export default async function ProductionPage({ params }: { params: Promise<{ id: string }> }) {
@@ -54,6 +56,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
   const isWH = can(actor, "production.receive");
   const warehouses = isWH && r.status === "READY" ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
   const rest = r.contract && r.status !== "CANCELLED" ? await contractState(prisma, r.contract.id) : null;
+  const plan = await requestPlan(prisma, r);
   const backHref = isFactory ? "/factory/requests" : isWH ? "/warehouse" : "/production";
 
   return (
@@ -79,7 +82,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         }
         action={
           isFactory && r.status === "NEW" ? (
-            <StartProduction id={r.id} expected={isoDay(r.expectedReadyDate)} today={cairoToday()} />
+            <StartProduction id={r.id} expected={isoDay(r.expectedReadyDate) || plan?.endDay || ""} planned={plan?.endDay ?? null} today={cairoToday()} />
           ) : isFactory && r.status === "IN_PROGRESS" ? (
             <ConfirmAction label="جاهز للاستلام" variant="primary" title="الطلب خلص وجاهز للمخزن؟" confirmLabel="جاهز" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "READY" }} success="المخزن جاله إشعار بالاستلام" />
           ) : undefined
@@ -105,6 +108,12 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
           <p><span className="text-ink-2">اتعمل: </span>{formatDateTime(r.createdAt)}</p>
           {r.neededBy ? <p><span className="text-ink-2">محتاجه يوم: </span>{formatDay(r.neededBy)}</p> : null}
           {r.expectedReadyDate ? <p><span className="text-ink-2">المصنع متوقع يخلص: </span>{formatDay(r.expectedReadyDate)}</p> : null}
+          {plan ? (
+            <p className="sm:col-span-2" data-testid="queue-plan">
+              <span className="text-ink-2">دوره في المصنع: </span>
+              رقم <span className="num">{plan.position}</span> من <span className="num">{plan.total}</span> — <span className="num">{formatSets(plan.sets)}</span> طقم — حسب طاقة القسم ({formatSets(plan.capacity)} في اليوم) يخلص {weekdayLabel(plan.endDay)}
+            </p>
+          ) : null}
           {r.factoryNote ? <p className="sm:col-span-2"><span className="text-ink-2">ملاحظة المصنع: </span>{r.factoryNote}</p> : null}
           {r.notes ? <p className="sm:col-span-2"><span className="text-ink-2">ملاحظات الفرع: </span>{r.notes}</p> : null}
           {r.cancelReason ? <p className="sm:col-span-2 text-danger">سبب الإلغاء: {r.cancelReason}</p> : null}

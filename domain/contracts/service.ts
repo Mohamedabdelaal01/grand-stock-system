@@ -9,6 +9,8 @@ import { branchManagers, factoryManagers, notifyUsers, usersWithPermission, ware
 import { cairoTime, firstName, locationName } from "@/domain/notifications/facts";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { evaluateCoordination } from "@/domain/factory/coordination";
+import { factoryEarliest, formatSets, linesSets } from "@/domain/factory/capacity";
+import { divisionForVariant, divisionShortName } from "@/domain/factory/divisions";
 import { getSettings } from "@/domain/core/settings";
 import { actsAs, assertCan, assertOwnBranch, can } from "@/lib/permissions";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
@@ -153,7 +155,48 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     p.short = p.qty - p.willHold;
     used.set(usedKey, already + fromStock);
   }
-  return { pieces, borrow, holdHours: settings.approvalHoldHours, far: reserveFrom ? { reserveFrom, days: settings.farContractDays } : null };
+  const factory = await shortageFactoryDays(db, pieces, variants);
+  const promisedDay = promised?.success ? promised.data : null;
+  return {
+    pieces,
+    borrow,
+    holdHours: settings.approvalHoldHours,
+    far: reserveFrom ? { reserveFrom, days: settings.farContractDays } : null,
+    factory: factory.map((f) => ({ ...f, tooEarly: !!promisedDay && promisedDay < f.deliveryDay })),
+  };
+}
+
+/**
+ * Owner 2026-12-18: what the short pieces would take in each factory division with a daily
+ * limit, and the earliest day the customer could get them (end of today's queue + warehouse days).
+ */
+async function shortageFactoryDays(
+  db: Db,
+  pieces: PreviewPiece[],
+  variants: Awaited<ReturnType<typeof loadVariants>>,
+): Promise<PreviewFactory[]> {
+  const needs: { divisionId: string; sets: number }[] = [];
+  const divisionOf = new Map<string, string>();
+  for (const p of pieces) {
+    if (p.short <= 0) continue;
+    const v = variants.get(p.variantId)!;
+    if (!divisionOf.has(v.id)) divisionOf.set(v.id, (await divisionForVariant(db, v.id)).id);
+    const sets = linesSets(
+      [{ pieceSkuId: p.pieceSkuId, qty: p.short, pieceTypeName: p.pieceName }],
+      v.pieces.map((x) => ({ id: x.id, qtyPerSet: x.qtyPerSet, pieceTypeName: x.pieceType.nameAr })),
+    );
+    needs.push({ divisionId: divisionOf.get(v.id)!, sets });
+  }
+  if (!needs.length) return [];
+  return (await factoryEarliest(db, needs)).map((f) => ({ division: divisionShortName(f.code), sets: Number(formatSets(f.sets)), readyDay: f.readyDay, deliveryDay: f.deliveryDay }));
+}
+
+/** One factory division in the review step (only divisions with a daily limit). */
+export interface PreviewFactory {
+  division: string;
+  sets: number;
+  readyDay: string;
+  deliveryDay: string;
 }
 
 /** A piece whose held quantity at submit differs from what the review step showed (A3). */

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
-import type { ContractRequestResult, PreviewBorrow, PreviewPiece } from "@/domain/contracts/service";
+import type { ContractRequestResult, PreviewBorrow, PreviewFactory, PreviewPiece } from "@/domain/contracts/service";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Card, CardBody } from "@/components/ui/card";
@@ -19,7 +19,7 @@ import { ModelImage } from "@/components/domain/model-image";
 import { ModelSearch } from "@/components/domain/model-search";
 import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
 import { cn } from "@/lib/utils";
-import { dayLabel } from "@/domain/contracts/dates";
+import { dayLabel, weekdayLabel } from "@/domain/contracts/dates";
 
 interface Line {
   variantId: string;
@@ -40,6 +40,7 @@ export function ContractWizard({
   holdHours,
   promisedRequired,
   today,
+  factoryHints = [],
 }: {
   tree: CatalogTree;
   displayAllowed: boolean;
@@ -49,6 +50,8 @@ export function ContractWizard({
   promisedRequired: boolean;
   /** Cairo day (YYYY-MM-DD), the earliest allowed promised date. */
   today: string;
+  /** Owner 2026-12-18: earliest customer delivery of one new set, per division with a daily limit. */
+  factoryHints?: { division: string; deliveryDay: string }[];
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -67,6 +70,7 @@ export function ContractWizard({
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
   const [far, setFar] = useState<{ reserveFrom: string; days: number } | null>(null);
   const [borrow, setBorrow] = useState<PreviewBorrow[]>([]);
+  const [factory, setFactory] = useState<(PreviewFactory & { tooEarly: boolean })[]>([]);
 
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<ContractRequestResult | null>(null);
@@ -76,6 +80,7 @@ export function ContractWizard({
       setPreview(d.pieces);
       setFar(d.far);
       setBorrow(d.borrow);
+      setFactory(d.factory);
       setChanged(new Set());
     },
   });
@@ -182,6 +187,17 @@ export function ContractWizard({
             >
               <Input id="cpromised" type="date" min={today} value={promised} onChange={(e) => setPromised(e.target.value)} dir="ltr" aria-invalid={!!errors.promisedDeliveryDate} className="w-48" />
             </Field>
+            {factoryHints.length ? (
+              <p className="-mt-2 mb-4 text-[15px] text-ink-2" data-testid="factory-hint">
+                لو العميل عايز حاجة مش موجودة وهتتصنع: {factoryHints.map((h, i) => (
+                  <span key={h.division}>
+                    {i ? "، و" : ""}
+                    أقرب ميعاد لطقم جديد من {h.division} <b>{weekdayLabel(h.deliveryDay)}</b>
+                  </span>
+                ))}
+                .
+              </p>
+            ) : null}
             <Button variant="primary" className="w-full sm:w-auto" onClick={() => validateStep1() && setStep(1)}>
               التالي: القطع
             </Button>
@@ -238,6 +254,19 @@ export function ContractWizard({
               ميعاد التسليم بعد أكتر من {far.days} يوم، فمش هيتمسك حاجة من المخزن. {isManager ? "القطع هتتبعت للمصنع على طول" : "بعد موافقة مدير الفرع القطع هتتبعت للمصنع"}، وهتتحجز للعقد أوتوماتيك يوم {dayLabel(far.reserveFrom)}.
             </p>
           ) : null}
+          {preview
+            ? factory.map((f) => (
+                <p
+                  key={f.division}
+                  className={cn("mb-3 rounded-[10px] border px-3 py-2 text-[15px]", f.tooEarly ? "border-held bg-held-tint text-held" : "border-sand bg-surface")}
+                  data-testid="factory-days"
+                  role={f.tooEarly ? "alert" : undefined}
+                >
+                  الناقص (<span className="num">{f.sets}</span> طقم) هيتعمل في {f.division}. المصنع يخلّصه {weekdayLabel(f.readyDay)}، وأقرب ميعاد تسليم للعميل <b>{weekdayLabel(f.deliveryDay)}</b>.
+                  {f.tooEarly ? " الميعاد اللي اتفقت عليه مع العميل قبل كده، والمصنع مش هيلحق. غيّر الميعاد، أو كلّم مدير الفرع عشان المصنع يقدّم الطلب في الدور." : null}
+                </p>
+              ))
+            : null}
           {!preview ? (
             <p role="status" className="text-ink-2">
               {previewA.error ?? "بنشوف المتاح..."}

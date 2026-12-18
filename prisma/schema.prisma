@@ -709,6 +709,8 @@ model ProductionRequest {
   isAuto                Boolean           @default(false) @map("is_auto")
   /// Owner 2026-12-17: made by the factory from "نواقص مخزون" (completes broken sets in the warehouse).
   isRestock             Boolean           @default(false) @map("is_restock")
+  /// Owner 2026-12-18: place in the division's queue (smaller = earlier; NULL = by createdAt).
+  queuePos              Float?            @map("queue_pos")
   /// Follow-up 03: set on create from the model's category; never changes afterwards.
   divisionId            String            @map("division_id") @db.Uuid
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)

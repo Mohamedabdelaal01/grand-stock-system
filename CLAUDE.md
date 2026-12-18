@@ -142,6 +142,13 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   `contract.ready_for_delivery` fires once per readiness (`ready_notified_at`); an early part
   sends `contract.part_arrived` instead.
 
+## Factory capacity (DECISIONS 97)
+- `domain/factory/capacity.ts` is the one place for sets-per-day: `pieceShares`/`linesSets`
+  (piece = share of its set, بوف = 0), `queueOrder`, `planQueue` (pure), `divisionSchedule`,
+  `finishIfAdded`, `factoryEarliest`, `requestPlan`. Plans are computed on read, never stored.
+- Queue order changes only through `moveInQueue` (`production.reorder`, NEW requests, same
+  priority). Limits live in settings `factoryDailySets` / `factoryOffDays` (0 = no queue).
+
 ## Reports (DECISIONS 96)
 - Each report is a builder in `domain/reports/<kind>.ts` returning a `ReportDoc` (tiles, views,
   filters, sections of cards or tables). `/reports/[kind]` renders it with `ReportView`; the API

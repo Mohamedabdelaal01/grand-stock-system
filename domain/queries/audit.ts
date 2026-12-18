@@ -9,7 +9,7 @@ const ACTION_AR: Record<string, string> = {
   "delivery.unit": "سلّم قطعة لعميل", "delivery.contract": "سلّم عقد للعميل", "delivery.partial_approval": "وافق على تسليم جزئي", "contract.promised_date": "غيّر ميعاد التسليم للعميل", "category.division": "غيّر قسم المصنع لفئة", "transfer.create": "عمل تحويل", "transfer.dispatch": "بعت تحويل", "transfer.receive_unit": "استلم قطعة من تحويل",
   "transfer.finish": "قفل استلام تحويل", "transfer.cancel": "لغى تحويل", "transfer.edit": "عدّل تحويل", "count.create": "فتح جرد", "count.submit": "بعت جرد للاعتماد",
   "count.approve": "اعتمد جرد", "count.undo": "تراجع عن مسحة جرد", "units.opening": "رصيد افتتاحي", "labels.printed": "طبع ملصقات",
-  "user.create": "ضاف مستخدم", "user.update": "عدّل مستخدم", "user.permissions": "غيّر صلاحيات حساب", "transfer.accept": "وافق على نقل", "transfer.reject": "رفض نقل", "transfer.receive_all": "استلم كل قطع تحويل", "location.create": "ضاف مكان", "location.update": "عدّل مكان", "settings.update": "غيّر الإعدادات",
+  "user.create": "ضاف مستخدم", "user.update": "عدّل مستخدم", "user.permissions": "غيّر صلاحيات حساب", "transfer.accept": "وافق على نقل", "transfer.reject": "رفض نقل", "transfer.receive_all": "استلم كل قطع تحويل", "location.create": "ضاف مكان", "location.update": "عدّل مكان", "settings.update": "غيّر الإعدادات", "production.reorder": "غيّر ترتيب طابور المصنع",
   "contract.request": "طلب حجز لعقد", "offer.accept": "سكّن قطعة فاضية على عقد", "offer.dismiss": "تجاهل عرض قطعة فاضية",
   "production.contract_cancelled": "طلب تصنيع اتأثر بإلغاء عقد", "production.info": "حدّث معاد المصنع", "production.in_progress": "بدأ التصنيع",
   "production.ready": "علّم الطلب جاهز", "attachment.upload": "رفع ملف PDF", "count.open": "رجّع جرد للعدّ", "count.cancelled": "لغى جرد",

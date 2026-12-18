@@ -10,6 +10,9 @@ import { can, canSeeFactory } from "@/lib/permissions";
 import { restockNeeds } from "@/domain/production/restock";
 import { company } from "@/config/company";
 import { RestockSection } from "./restock";
+import { prisma } from "@/lib/db";
+import { divisionSchedule, type DivisionSchedule } from "@/domain/factory/capacity";
+import { ScheduleSummary } from "./schedule/schedule-view";
 
 export const metadata = { title: "المطلوب من المصنع" };
 
@@ -17,10 +20,14 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
   const actor = await requireActor();
   if (!canSeeFactory(actor)) throw new ForbiddenError();
   const v = await factoryView(actor, (await searchParams).div);
-  const [demand, open, restock] = await Promise.all([
+  const divisionIds = v.divisionId
+    ? [v.divisionId]
+    : (await prisma.factoryDivision.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true } })).map((d) => d.id);
+  const [demand, open, restock, schedules] = await Promise.all([
     factoryDemand(v.divisionId),
     listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined }),
     restockNeeds(v.divisionId),
+    Promise.all(divisionIds.map((id) => divisionSchedule(prisma, id))).then((x) => x.filter((s): s is DivisionSchedule => !!s)),
   ]);
   const waiting = await waitingRequestIds(open);
   // C3: requests whose contract waits only on this division go first (urgent still leads).
@@ -32,6 +39,9 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader title={v.locked && v.divisionName ? `المطلوب — ${v.divisionName}` : "المطلوب"} subtitle="الطلبات المفتوحة من مديرين الفروع، متجمعة بالموديل" />
       {!v.locked ? <DivisionFilter base="/factory" current={v.code} divisions={v.options} /> : null}
+      {schedules.map((s) => (
+        <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
+      ))}
       <RestockSection rows={restock} canMake={can(actor, "production.restock")} warehouse={company.warehouses[0]!.name} />
       <h2 className="mb-2 text-lg">طلبات الفروع</h2>
       {demand.length === 0 ? (
