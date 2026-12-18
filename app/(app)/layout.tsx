@@ -15,6 +15,8 @@ import { inboxCount } from "@/domain/queries/inbox";
 import { whatsappProblems } from "@/domain/queries/whatsapp";
 import { prisma } from "@/lib/db";
 import { RoleSwitcher } from "@/components/shell/role-switcher";
+import { PushSetup } from "@/components/domain/push-setup";
+import { myPush } from "@/domain/queries/push";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -40,6 +42,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         label: [x.nameAr, ...[x.location?.nameAr, x.factoryDivision?.nameAr].filter((p): p is string => !!p && !x.nameAr.includes(p))].join(" — "),
       }))
     : [];
+  // DECISIONS 94: a nudge to turn phone notifications on (the device stays the real person's own).
+  const push = await myPush(user.realId ?? user.id);
   const badges: Record<string, number> = {};
   if (canUseInbox(user) && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
   if (can(user, "transfer.approve")) {
@@ -136,6 +140,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           ) : null}
           <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-4 lg:px-8 lg:pb-10 lg:pt-6">
+            {push.publicKey ? (
+              <div className="no-print mb-4">
+                <PushSetup publicKey={push.publicKey} myEndpoints={push.endpoints} compact />
+              </div>
+            ) : null}
             {children}
           </main>
         </div>

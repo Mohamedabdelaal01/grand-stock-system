@@ -1,7 +1,8 @@
 /**
  * Always-on Railway service "notifications-worker": pnpm worker:notifications
  * LISTENs on "whatsapp_outbox" (NOTIFY fires after the creating transaction commits) and also
- * polls every 5 s, so a missed NOTIFY only delays a message by a few seconds.
+ * polls every 5 s, so a missed NOTIFY only delays a message by a few seconds. It also sends the
+ * phone notifications (Web Push, DECISIONS 94) whenever the VAPID keys are set, WhatsApp or not.
  */
 import "dotenv/config";
 import { Client } from "pg";
@@ -10,6 +11,8 @@ import { logger } from "@/lib/logger";
 import { assertWaBootConfig, waConfig } from "@/domain/notifications/whatsapp/config";
 import { makeDriver } from "@/domain/notifications/whatsapp/driver";
 import { checkHealth, heartbeat, queueDailySummary, tick } from "@/domain/notifications/whatsapp/worker";
+import { pushConfig } from "@/domain/notifications/push/config";
+import { pushTick, WebPushSender } from "@/domain/notifications/push/worker";
 
 const POLL_MS = 5_000;
 const BEAT_MS = 30_000;
@@ -19,6 +22,8 @@ const DEBOUNCE_MS = 1_500;
 assertWaBootConfig(process.env);
 const cfg = waConfig();
 const driver = makeDriver(cfg);
+const push = pushConfig();
+const pushSender = new WebPushSender(push);
 const startedAt = new Date().toISOString();
 let stopping = false;
 let running = false;
@@ -38,7 +43,12 @@ async function runTick() {
   try {
     do {
       again = false;
-      if (!cfg.enabled) break;
+      if (push.ready) {
+        const p = await pushTick(pushSender, new Date(), push);
+        processed += p.claimed;
+        if (p.claimed) logger.info({ ...p }, "push tick");
+      }
+      if (!cfg.enabled) continue;
       const r = await tick(driver, new Date(), cfg);
       processed += r.claimed;
       if (r.claimed) logger.info({ ...r }, "whatsapp tick");
@@ -121,7 +131,7 @@ async function shutdown(signal: string) {
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
-logger.info({ driver: driver.name, enabled: cfg.enabled }, cfg.enabled ? "notifications worker started" : "notifications worker started (WHATSAPP_ENABLED=false: heartbeat only)");
+logger.info({ driver: driver.name, enabled: cfg.enabled, push: push.ready }, cfg.enabled || push.ready ? "notifications worker started" : "notifications worker started (no WhatsApp, no push keys: heartbeat only)");
 void listen();
 void beat();
 void runTick();

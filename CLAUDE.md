@@ -109,6 +109,13 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - `pnpm wa:templates:sync` refuses until APP_URL is the production domain and domain:check
   passes. No override flag. Never log the access token (`redact()`).
 
+## Phone notifications (DECISIONS 94)
+- `notify()` also queues a `push_deliveries` row per recipient with an active `push_subscriptions`
+  device (`enqueuePush`); the notifications worker sends them (`pushTick`, `WebPushSender`).
+  Devices are never deleted (disabled). Keys VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY; none = hidden.
+- `public/sw.js` only shows pushes and opens the link; no caching. `app/manifest.ts` is for the
+  iPhone home-screen install. A device belongs to `actor.realId ?? actor.id`.
+
 ## Follow-up 03 rules (factory divisions, whole-contract delivery)
 - Two divisions in `factory_divisions` (UPH انتريهات/ركنات, WOOD غرف نوم/سفرة/أطفال وشبابي +
   anything unmapped, `config/company.ts`). A request's `division_id` comes from its model's

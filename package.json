@@ -23,6 +23,7 @@
     "postinstall": "prisma generate",
     "domain:check": "tsx scripts/domain-check.ts",
     "worker:notifications": "tsx jobs/worker-notifications.ts",
+    "push:keys": "tsx scripts/push-keys.ts",
     "wa:templates:sync": "tsx scripts/wa-templates-sync.ts"
   },
   "dependencies": {
@@ -54,6 +55,7 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
     "tsx": "^4.23.16",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -64,6 +66,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/web-push": "^3.6.4",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",

@@ -4,6 +4,7 @@ import { emit } from "@/domain/core/events";
 import { sanitizeParam } from "@/lib/notifications/whatsapp/lint";
 import { defaultOn, eventDef, type EventKey } from "./catalog";
 import { waConfig } from "./whatsapp/config";
+import { enqueuePush } from "./push/enqueue";
 
 export interface NotificationInput {
   type: string;
@@ -37,7 +38,8 @@ interface Recipient {
 /**
  * The one place notifications are created (follow-up 02, Section 1). The in-app row is the source
  * of truth; in the same transaction one WhatsApp outbox row is added per recipient who opted in
- * and has the event switched on. If the transaction rolls back, nothing is sent.
+ * and has the event switched on, and one phone-notification row per recipient with a device
+ * (DECISIONS 94). If the transaction rolls back, nothing is sent.
  */
 export async function notify(tx: Tx, userIds: Iterable<string>, n: NotificationInput): Promise<void> {
   const ids = [...new Set(userIds)].filter(Boolean);
@@ -55,6 +57,8 @@ export async function notify(tx: Tx, userIds: Iterable<string>, n: NotificationI
   });
   await emit(tx, { type: "notification", userIds: ids });
   if (n.event && n.wa) await enqueueWhatsapp(tx, created, n.event, n.wa);
+  // DECISIONS 94: a copy on the person's phone, if they turned phone notifications on.
+  await enqueuePush(tx, created, { titleAr: n.titleAr, bodyAr: n.bodyAr, link: n.link, event: n.event, urgent: n.wa?.urgent });
 }
 
 /** Back-compat name used across the domain services. */

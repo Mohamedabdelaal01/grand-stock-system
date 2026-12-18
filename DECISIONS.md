@@ -373,3 +373,22 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     closes when the last place delivers. The lending showroom's manager sees the contract
     (`scopeContracts`) and gets the ready notice. Refilling the showroom stays manual (its manager
     asks for a display request), as the owner chose.
+94. **Phone notifications instead of WhatsApp** (owner, 2026-12-17/18: asked for a free way, chose
+    "إشعارات الموبايل ببلاش" on a card, then "(أ)"): every in-app notification also goes to the
+    phones of its person as a Web Push notification, if they turned it on on that phone. Anyone
+    can turn it on for their own notifications (no ADMIN switch); the device stays the real
+    person's while acting as another account. Same words and link as the in-app row; tapping
+    opens that page. The per-event switches on "إعدادات الإشعارات" apply (an event switched off is
+    not sent; one off by default for the role needs a switch on). Quiet hours hold non-urgent ones
+    like WhatsApp; urgent go at once. Android: Chrome asks once. iPhone (iOS 16.4+): only from the
+    home-screen icon, so the card shows how (manifest + apple-touch-icon added). Turning it on
+    sends a first "اشتغلت" message. Devices live in `push_subscriptions` (never deleted: turned off
+    or "gone" from the push service = disabled), messages in `push_deliveries`, sent by the
+    notifications worker (`pushTick`, retries with backoff, 5 attempts). Keys: VAPID_PUBLIC_KEY /
+    VAPID_PRIVATE_KEY (`pnpm push:keys`), subject = APP_URL; without them nothing shows. The
+    WhatsApp card on the settings page only shows once WhatsApp is enabled. The Twilio driver that
+    was built first is parked unmerged (project files, whatsapp-twilio/).
+95. **"اتمسح" button on delivery** (owner, 2026-12-18): on the delivery page every piece has an
+    "اتمسح" button that ticks it without the camera or typing the serial. The rest is unchanged
+    (every piece of the place's part must be ticked or scanned before "سلّم"); the delivery's
+    audit row lists the pieces ticked by hand (`byHand`).

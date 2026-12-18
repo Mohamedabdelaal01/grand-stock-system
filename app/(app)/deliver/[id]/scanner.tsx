@@ -75,7 +75,7 @@ export function DeliverScanner({ contractId, units, partial }: { contractId: str
       <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned, byHand })}>
         {deliver.pending ? "بيتسلّم..." : partial ? `سلّم ${units.length} قطعة (تسليم جزئي بموافقة)` : "سلّم العقد كله"}
       </Button>
-      {!done ? <p className="text-[15px] text-ink-2">زرار التسليم بيشتغل لما تمسح كل القطع، بالكاميرا أو بزرار "اتمسح" جنب القطعة.</p> : null}
+      {!done ? <p className="text-[15px] text-ink-2">زرار التسليم بيشتغل لما تمسح كل القطع، بالكاميرا أو بزرار «اتمسح» جنب القطعة.</p> : null}
     </div>
   );
 }

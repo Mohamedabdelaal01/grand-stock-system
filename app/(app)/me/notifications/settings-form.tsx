@@ -27,7 +27,11 @@ function Toggle({ checked, disabled, onChange, label }: { checked: boolean; disa
   );
 }
 
-export function NotificationSettings({ s, isCeo }: { s: S; isCeo: boolean }) {
+/**
+ * DECISIONS 94: the per-event switches apply to the phone notifications and to WhatsApp. The
+ * WhatsApp card only shows once WhatsApp is turned on in the system.
+ */
+export function NotificationSettings({ s, isCeo, hasPush = false }: { s: S; isCeo: boolean; hasPush?: boolean }) {
   const router = useRouter();
   const [phone, setPhone] = useState(s.whatsappPhone ?? "");
   const [prefs, setPrefs] = useState(() => Object.fromEntries(s.events.map((e) => [e.key, e.on])) as Record<string, boolean>);
@@ -40,6 +44,7 @@ export function NotificationSettings({ s, isCeo }: { s: S; isCeo: boolean }) {
   const groups = [...new Set(s.events.map((e) => e.group))];
   return (
     <div className="space-y-6">
+      {s.enabled ? (
       <section aria-labelledby="wa-main" className="rounded-[10px] border border-sand bg-surface p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -72,8 +77,9 @@ export function NotificationSettings({ s, isCeo }: { s: S; isCeo: boolean }) {
         </div>
         {test.error ? <p role="alert" className="mt-2 text-[15px] text-danger">{test.error}</p> : null}
       </section>
+      ) : null}
 
-      {isCeo ? (
+      {isCeo && s.enabled ? (
         <section aria-labelledby="wa-ceo" className="rounded-[10px] border border-sand bg-surface p-4">
           <h2 id="wa-ceo" className="text-lg font-bold">اللي يوصلك كمدير تنفيذي</h2>
           <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="وضع إشعارات المدير التنفيذي">
@@ -87,6 +93,9 @@ export function NotificationSettings({ s, isCeo }: { s: S; isCeo: boolean }) {
         </section>
       ) : null}
 
+      <p className="text-[15px] text-ink-2">
+        {s.optIn || hasPush ? "اختار إيه اللي يوصلك على الموبايل:" : "المفاتيح دي بتشتغل بعد ما تشغّل الإشعارات على الموبايل."}
+      </p>
       {groups.map((g) => (
         <section key={g} aria-label={g} className="rounded-[10px] border border-sand bg-surface">
           <h2 className="border-b border-sand px-4 py-3 font-bold">{g}</h2>
@@ -102,7 +111,7 @@ export function NotificationSettings({ s, isCeo }: { s: S; isCeo: boolean }) {
                   <Toggle
                     label={e.labelAr}
                     checked={prefs[e.key] ?? false}
-                    disabled={!s.optIn || pref.pending}
+                    disabled={!(s.optIn || hasPush) || pref.pending}
                     onChange={(v) => {
                       setPrefs((p) => ({ ...p, [e.key]: v }));
                       pref.run({ event: e.key, on: v });
