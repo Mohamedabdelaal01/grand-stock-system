@@ -2,7 +2,7 @@
 
 import { act } from "@/lib/action";
 import { acceptTransfer, cancelTransfer, createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferAll, receiveTransferScan, rejectTransfer } from "@/domain/transfers/service";
-import { approveCount, createCountSession, reopenOrCancelCount, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
+import { approveCount, createCountSession, reopenOrCancelCount, scanCount, setCountQuantity, submitCount, undoCountEntry } from "@/domain/counts/service";
 import { addOpeningBalance, addUnitPhotos, changeCondition, markLabelsPrinted, voidUnit, type ConditionAction } from "@/domain/stock/service";
 
 type TransferInput = {
@@ -47,6 +47,9 @@ export async function createCountAction(input: { requestId: string; locationId: 
 }
 export async function scanCountAction(input: { requestId: string; sessionId: string; scan: string }) {
   return act((a) => scanCount(a, input), []);
+}
+export async function setCountQuantityAction(input: { requestId: string; sessionId: string; pieceSkuId: string; quantity: number }) {
+  return act((a) => setCountQuantity(a, input), []);
 }
 export async function undoCountAction(input: { requestId: string; entryId: string }) {
   return act((a) => undoCountEntry(a, input), []);

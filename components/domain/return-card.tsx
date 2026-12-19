@@ -3,6 +3,7 @@ import type { ReturnView } from "@/domain/queries/returns";
 import { formatDateTime } from "@/lib/format";
 import { Code } from "./page";
 import { ToneBadge } from "./status-badge";
+import { Serial } from "@/components/domain/serial";
 
 /** One customer return with its pieces (C6). Customer data is absent for the factory. */
 export function ReturnCard({ r, link = true }: { r: ReturnView; link?: boolean }) {
@@ -34,10 +35,14 @@ export function ReturnCard({ r, link = true }: { r: ReturnView; link?: boolean }
             <p>
               {i.serial ? (
                 <Link href={`/units/${i.unitId}`} className="underline-offset-4 hover:underline">
-                  <bdi dir="ltr" className="font-mono">{i.serial}</bdi>
+                  {i.piece} {i.model} {i.finish}
                 </Link>
-              ) : null}{" "}
-              — {i.piece} {i.model} {i.finish}
+              ) : (
+                <>
+                  {i.piece} {i.model} {i.finish}
+                </>
+              )}{" "}
+              {i.serial ? <Serial className="text-ink-2" after={false}>{i.serial}</Serial> : null}
             </p>
             <div className="mt-1 flex flex-wrap gap-1.5">
               <ToneBadge tone={i.condition === "GOOD" ? "free" : "damaged"}>{i.conditionAr}</ToneBadge>
@@ -47,7 +52,7 @@ export function ReturnCard({ r, link = true }: { r: ReturnView; link?: boolean }
             {i.photoIds.length ? (
               <div className="mt-2 flex flex-wrap gap-2">
                 {i.photoIds.map((pid, n) => (
-                  <a key={pid} href={`/api/attachments/${pid}`} target="_blank" rel="noopener" aria-label={`صورة ${n + 1} — ${i.serial}`}>
+                  <a key={pid} href={`/api/attachments/${pid}`} target="_blank" rel="noopener" aria-label={`صورة ${n + 1} — ${i.piece}`}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={`/api/attachments/${pid}`} alt={`صورة ${n + 1} — ${i.piece}`} className="size-20 rounded-[10px] border border-sand object-cover" />
                   </a>

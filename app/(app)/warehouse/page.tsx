@@ -9,6 +9,8 @@ import { formatDate, formatDay, formatNumber, isoDay, timeAgo } from "@/lib/form
 import { cairoToday } from "@/domain/contracts/dates";
 import { cn } from "@/lib/utils";
 import { actsAs } from "@/lib/permissions";
+import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
 
 export const metadata = { title: "المخزن" };
 
@@ -23,7 +25,8 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
   const supplierPick = sp.supplier && supplierCounts.has(sp.supplier) ? sp.supplier : null;
   const supplierRows = supplierPick ? f.fromSuppliers.filter((r) => (r.supplier ?? "—") === supplierPick) : f.fromSuppliers;
   const today = cairoToday();
-  const nothing = !f.ready.length && !f.fromSuppliers.length && !f.dispatched.length && !f.drafts.length && !f.toApprove.length && !f.labels && !f.readyContracts && !f.waiting.length;
+  const labels = await labelsEnabled(prisma);
+  const nothing = !f.ready.length && !f.fromSuppliers.length && !f.dispatched.length && !f.drafts.length && !f.toApprove.length && !(labels && f.labels) && !f.readyContracts && !f.waiting.length;
   return (
     <>
       <PageHeader
@@ -35,7 +38,7 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
         <Stat label="جاي من الموردين" value={formatNumber(f.fromSuppliers.length)} href="#suppliers" />
         <Stat label="جاهز في المصنع" value={formatNumber(f.ready.length)} href="#ready" />
         <Stat label="عقود جاهزة للتسليم" value={formatNumber(f.readyContracts)} href="/deliver" />
-        <Stat label="ملصقات مستنية طباعة" value={formatNumber(f.labels)} href="/labels" />
+        {labels ? <Stat label="ملصقات مستنية طباعة" value={formatNumber(f.labels)} href="/labels" /> : <Stat label="تحويلات جاية للمخزن" value={formatNumber(f.dispatched.length)} href="/transfers" />}
         <Stat label="قطع تالفة في المخزن" value={formatNumber(f.damaged)} href="/units?status=DAMAGED" />
       </div>
 
@@ -141,7 +144,7 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
               <li key={t.id}>
                 <Link href={`/transfers/${t.id}`} className="flex items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-3 hover:border-ink-2">
                   <span><Code>{t.code}</Code> من {t.fromLocation.nameAr}</span>
-                  <span className="text-ink-2">{formatNumber(t._count.items)} قطعة — امسحها وانت بتستلم</span>
+                  <span className="text-ink-2">{formatNumber(t._count.items)} قطعة — استلمها من صفحة التحويل</span>
                 </Link>
               </li>
             ))}

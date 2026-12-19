@@ -8,19 +8,22 @@ import { company } from "@/config/company";
 import { getBackupStatus } from "@/domain/backup/status";
 import { domainStatus } from "@/domain/site/status";
 import { LiveProvider } from "@/components/shell/live";
+import { LabelsProvider } from "@/components/domain/serial";
 import { BottomTabs, SidebarLinks } from "@/components/shell/nav-links";
 import { BellLink } from "@/components/shell/bell";
 import { logoutAction } from "@/app/(auth)/actions";
 import { inboxCount } from "@/domain/queries/inbox";
 import { whatsappProblems } from "@/domain/queries/whatsapp";
 import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
 import { RoleSwitcher } from "@/components/shell/role-switcher";
 import { PushSetup } from "@/components/domain/push-setup";
 import { myPush } from "@/domain/queries/push";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const { tabs, more } = navFor(user);
+  const labels = await labelsEnabled(prisma);
+  const { tabs, more } = navFor(user, { labels });
   const showBanner = can(user, "backup.view");
   const backup = showBanner ? await getBackupStatus() : null;
   const domain = showBanner ? await domainStatus() : null;
@@ -57,6 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <LiveProvider>
+      <LabelsProvider value={labels}>
       <div className="min-h-dvh lg:flex">
         <aside className="no-print hidden w-64 shrink-0 bg-side lg:flex lg:flex-col" aria-label="القائمة">
           <div className="mx-3 mt-4 rounded-[10px] bg-cream px-4 py-3">
@@ -150,6 +154,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </div>
       <BottomTabs items={tabs} badges={badges} />
+      </LabelsProvider>
     </LiveProvider>
   );
 }

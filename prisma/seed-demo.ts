@@ -22,7 +22,7 @@ import { decideReturn, fillShortageFromStock, recordReturn } from "@/domain/retu
 import { createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
 import { markReady, startRequest } from "./demo-flow";
 import { acceptTransfer, createTransfer, dispatchTransfer, receiveTransferScan } from "@/domain/transfers/service";
-import { approveCount, createCountSession, scanCount, submitCount } from "@/domain/counts/service";
+import { approveCount, createCountSession, scanCount, setCountQuantity, submitCount } from "@/domain/counts/service";
 import { saveFinish, saveModel, createVariant } from "@/domain/catalog/service";
 import { seedWhatsappDemo } from "./seed-demo-whatsapp";
 import { importCatalog } from "@/domain/catalog/excel";
@@ -473,8 +473,15 @@ export async function seedDemo() {
   const cat = categories["مكملات"]!;
   const count = await createCountSession(wm, { requestId: rid(), locationId: loc.ALX!.id, categoryId: cat, assignedTo: counter.id, isBlind: true });
   const expected = await prisma.stockUnit.findMany({ where: { locationId: loc.ALX!.id, status: { in: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"] }, pieceSku: { variant: { model: { categoryId: cat } } } }, orderBy: { serial: "asc" } });
-  for (const u of expected.slice(1)) await scanCount(counter, { requestId: rid(), sessionId: count.id, scan: u.serial });
-  await scanCount(counter, { requestId: rid(), sessionId: count.id, scan: "U-999999" });
+  if ((await prisma.countSession.findUniqueOrThrow({ where: { id: count.id } })).mode === "SCAN") {
+    for (const u of expected.slice(1)) await scanCount(counter, { requestId: rid(), sessionId: count.id, scan: u.serial });
+    await scanCount(counter, { requestId: rid(), sessionId: count.id, scan: "U-999999" });
+  } else {
+    // DECISIONS 105 (no labels): the counter types how many of each piece; one is missing.
+    const per = new Map<string, number>();
+    for (const u of expected.slice(1)) per.set(u.pieceSkuId, (per.get(u.pieceSkuId) ?? 0) + 1);
+    for (const [pieceSkuId, quantity] of per) await setCountQuantity(counter, { requestId: rid(), sessionId: count.id, pieceSkuId, quantity });
+  }
   await submitCount(counter, { requestId: rid(), sessionId: count.id });
   await approveCount(wm, { requestId: rid(), sessionId: count.id });
 

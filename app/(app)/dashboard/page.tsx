@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { STATUS_AR } from "@/domain/stock/state";
 import { countdown, formatNumber } from "@/lib/format";
 import { can } from "@/lib/permissions";
+import { Serial } from "@/components/domain/serial";
 
 export const metadata = { title: "اللوحة" };
 
@@ -64,7 +65,7 @@ export default async function DashboardPage() {
                 <ul className="mt-1 text-[15px]">
                   {h.allocations.map((a) => (
                     <li key={a.id}>
-                      <Code>{a.unit.serial}</Code> {a.unit.pieceSku.pieceType.nameAr} {a.unit.pieceSku.variant.model.nameAr} {a.unit.pieceSku.variant.finish.nameAr}
+                      <Serial>{a.unit.serial}</Serial>{a.unit.pieceSku.pieceType.nameAr} {a.unit.pieceSku.variant.model.nameAr} {a.unit.pieceSku.variant.finish.nameAr}
                     </li>
                   ))}
                 </ul>

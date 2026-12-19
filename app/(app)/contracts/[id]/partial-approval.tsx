@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/input";
-import { Code } from "@/components/domain/page";
 import { useAction } from "@/hooks/use-action";
 import { approvePartialDeliveryAction } from "@/app/actions/contracts";
+import { Serial } from "@/components/domain/serial";
 
 interface U {
   unitId: string;
@@ -34,7 +34,7 @@ export function PartialApproval({ contractId, units }: { contractId: string; uni
           {units.map((u) => (
             <label key={u.unitId} className="flex min-h-11 items-center gap-2 rounded-[10px] bg-surface px-3">
               <input type="checkbox" className="size-5" checked={picked.includes(u.unitId)} onChange={() => toggle(u.unitId)} />
-              <Code>{u.serial}</Code> {u.piece} <span className="text-[14px] text-ink-2">— {u.location}</span>
+              <Serial>{u.serial}</Serial>{u.piece} <span className="text-[14px] text-ink-2">— {u.location}</span>
             </label>
           ))}
         </fieldset>

@@ -73,6 +73,13 @@ export const settings = {
    * Owner 2026-12-19 (DECISIONS 102): who makes a production request, picked per request in the
    * factory sheet (the owner's old delivery sheet's "المورد" list). ADMIN edits it in settings.
    */
+  /**
+   * Owner 2026-12-19 (DECISIONS 105): staff can't stick labels on the pieces yet, so nobody scans a
+   * QR or types a serial. Off: counts are by quantity per piece, delivery and returns pick pieces
+   * from a list, and serials and QR codes are hidden. Every unit is still tracked one by one inside,
+   * so turning this on later brings the labels back (the print queue keeps every new unit).
+   */
+  labelsEnabled: false as boolean,
   suppliers: ["المصنع", "ايوب", "عهد", "النمراوي", "حسام", "علي", "نوح", "الفايد", "كريم", "محمد علي", "حمزه", "زغلول", "عيش", "الجحر", "ابو النور"] as string[],
 } as const;
 

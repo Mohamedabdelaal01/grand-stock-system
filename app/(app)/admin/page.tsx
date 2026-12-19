@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireActor } from "@/lib/auth/session";
 import { assertCan } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
 import { getBackupStatus } from "@/domain/backup/status";
 import { PageHeader, Section, Stat } from "@/components/domain/page";
 import { BackupCard } from "@/components/domain/backup-card";
@@ -27,6 +28,7 @@ const LINKS: { href: string; label: string; hint: string; icon: IconName }[] = [
 export default async function AdminPage() {
   const actor = await requireActor();
   assertCan(actor, "admin.view");
+  const links = (await labelsEnabled(prisma)) ? LINKS : LINKS.filter((l) => l.href !== "/labels");
   const [backup, users, locations, units] = await Promise.all([
     getBackupStatus(),
     prisma.user.count({ where: { isActive: true } }),
@@ -44,7 +46,7 @@ export default async function AdminPage() {
             <Stat label="قطعة في المخزون" value={formatNumber(units)} href="/units" />
           </div>
           <ul className="grid gap-2 sm:grid-cols-2">
-            {LINKS.map((l) => (
+            {links.map((l) => (
               <li key={l.href}>
                 <Link href={l.href} className="flex min-h-16 items-center gap-3 rounded-[10px] border border-sand bg-surface px-4 py-3 hover:border-ink-2">
                   <NavIcon name={l.icon} className="size-6 shrink-0 text-ink-2" />

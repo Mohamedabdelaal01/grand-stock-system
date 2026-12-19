@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { createContractRequest } from "@/domain/contracts/service";
 import { reportDoc, reportsFor } from "@/domain/reports";
@@ -14,6 +14,15 @@ async function readBook(buf: Buffer) {
 }
 
 describe("professional reports (DECISIONS 96)", () => {
+  // These reports show serials; the labels switch is off by default (DECISIONS 105).
+  let restore: unknown;
+  beforeAll(async () => {
+    restore = (await prisma.appSetting.findUnique({ where: { key: "labelsEnabled" } }))?.value ?? false;
+    await prisma.appSetting.upsert({ where: { key: "labelsEnabled" }, create: { key: "labelsEnabled", value: true }, update: { value: true } });
+  });
+  afterAll(async () => {
+    await prisma.appSetting.update({ where: { key: "labelsEnabled" }, data: { value: restore as never } });
+  });
   it("stock: full sets, leftovers and held pieces per place; pieces view; same data in the Excel", async () => {
     const ceo = await makeUser("CEO");
     const sales = await makeUser("SALES", "NSR");

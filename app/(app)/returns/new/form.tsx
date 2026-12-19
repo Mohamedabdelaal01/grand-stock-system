@@ -11,6 +11,7 @@ import { useAction } from "@/hooks/use-action";
 import { checkReturnScanAction, recordReturnAction } from "@/app/actions/returns";
 import { RETURN_REASON_AR, RETURN_REASONS } from "@/domain/returns/labels";
 import { cn } from "@/lib/utils";
+import { useLabels } from "@/components/domain/serial";
 
 interface Item {
   unitId: string;
@@ -22,9 +23,20 @@ interface Item {
   photoIds: string[];
 }
 
-/** C2: scan or type serials; for each piece pick condition, reason, optional note and ≤ 3 photos. */
-export function ReturnForm({ contractId }: { contractId: string }) {
+/**
+ * C2: scan or type serials; for each piece pick condition, reason, optional note and ≤ 3 photos.
+ * Without labels (DECISIONS 105) the pieces the customer has are listed and picked with a button.
+ */
+export function ReturnForm({ contractId, pickable }: { contractId: string; pickable: { unitId: string; serial: string; piece: string }[] }) {
   const router = useRouter();
+  const labels = useLabels();
+  const [pickError, setPickError] = useState<string | null>(null);
+  /** How a piece is named on screen: its serial, or (no labels) its name and number among equals. */
+  const nameOf = (i: { unitId: string; serial: string; piece: string }) => {
+    if (labels) return i.serial;
+    const same = pickable.filter((p) => p.piece === i.piece);
+    return same.length > 1 ? `${i.piece} (${same.findIndex((p) => p.unitId === i.unitId) + 1})` : i.piece;
+  };
   const [items, setItems] = useState<Item[]>([]);
   const save = useAction(recordReturnAction, {
     success: (r) => `اتسجل المرتجع ${r.code}`,
@@ -50,26 +62,66 @@ export function ReturnForm({ contractId }: { contractId: string }) {
   );
 
   const problems = items.flatMap((i) => [
-    ...(i.condition ? [] : [`${i.serial}: اختار حالة القطعة`]),
-    ...(i.reason ? [] : [`${i.serial}: اختار سبب المرتجع`]),
-    ...(i.reason === "OTHER" && i.note.trim().length < 3 ? [`${i.serial}: اكتب السبب`] : []),
+    ...(i.condition ? [] : [`${nameOf(i)}: اختار حالة القطعة`]),
+    ...(i.reason ? [] : [`${nameOf(i)}: اختار سبب المرتجع`]),
+    ...(i.reason === "OTHER" && i.note.trim().length < 3 ? [`${nameOf(i)}: اكتب السبب`] : []),
   ]);
 
   return (
     <div className="max-w-2xl">
-      <Scanner onScan={onScan} />
+      {labels ? (
+        <Scanner onScan={onScan} />
+      ) : (
+        <section aria-labelledby="pick-h">
+          <h2 id="pick-h" className="mb-2 text-lg">القطع اللي مع العميل</h2>
+          {pickable.length === 0 ? (
+            <p className="text-ink-2">مفيش قطع مع العميل على العقد ده.</p>
+          ) : (
+            <ul className="space-y-1" data-testid="return-pick">
+              {pickable.map((p) => {
+                const added = items.some((x) => x.unitId === p.unitId);
+                return (
+                  <li key={p.unitId} className="flex items-center justify-between gap-2 rounded-[10px] bg-surface px-3 py-2">
+                    <span>{nameOf(p)}</span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={added}
+                      onClick={async () => {
+                        const r = await onScan(p.serial);
+                        setPickError(r.ok ? null : r.message);
+                      }}
+                    >
+                      {added ? "اتضافت" : "راجعة"}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {pickError ? <p role="alert" className="mt-2 text-danger">{pickError}</p> : null}
+        </section>
+      )}
       <h2 className="mb-2 mt-5 text-lg">القطع الراجعة ({items.length})</h2>
       {items.length === 0 ? (
-        <p className="rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-6 text-center text-ink-2">امسح ملصق كل قطعة راجعة أو اكتب السيريال</p>
+        <p className="rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-6 text-center text-ink-2">
+          {labels ? "امسح ملصق كل قطعة راجعة أو اكتب السيريال" : "دوس «راجعة» قدام كل قطعة العميل رجّعها"}
+        </p>
       ) : (
         <ul className="space-y-3">
           {items.map((i) => (
             <li key={i.unitId} className="rounded-[10px] border border-sand bg-surface px-3 py-3" data-serial={i.serial}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="font-medium">
-                  <bdi dir="ltr" className="font-mono">{i.serial}</bdi> — {i.piece}
+                  {labels ? (
+                    <>
+                      <bdi dir="ltr" className="font-mono">{i.serial}</bdi> — {i.piece}
+                    </>
+                  ) : (
+                    nameOf(i)
+                  )}
                 </p>
-                <Button size="icon" variant="ghost" aria-label={`شيل ${i.serial}`} onClick={() => setItems((xs) => xs.filter((x) => x.unitId !== i.unitId))}>
+                <Button size="icon" variant="ghost" aria-label={`شيل ${nameOf(i)}`} onClick={() => setItems((xs) => xs.filter((x) => x.unitId !== i.unitId))}>
                   <Trash2 />
                 </Button>
               </div>

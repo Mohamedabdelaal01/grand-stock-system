@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { Scanner, type ScanOutcome } from "@/components/domain/scanner";
 import { Button } from "@/components/ui/button";
-import { Code } from "@/components/domain/page";
 import { useAction } from "@/hooks/use-action";
 import { checkDeliveryScanAction, deliverContractAction } from "@/app/actions/contracts";
 import { cn } from "@/lib/utils";
+import { Serial, useLabels } from "@/components/domain/serial";
 
 interface PlanUnit {
   unitId: string;
@@ -20,10 +20,12 @@ interface PlanUnit {
  * Follow-up 03 D3: scan every remaining unit (each scan is only checked), then one "سلّم"
  * delivers them all. The server refuses an incomplete list too. Owner 2026-12-18 (DECISIONS 94):
  * each piece also has an "اتمسح" button that ticks it without the camera or the serial; those
- * pieces are recorded as ticked by hand in the delivery's audit.
+ * pieces are recorded as ticked by hand in the delivery's audit. Without labels (DECISIONS 105)
+ * there is no scanner: every piece is ticked "اتسلّمت" from the list.
  */
 export function DeliverScanner({ contractId, units, partial }: { contractId: string; units: PlanUnit[]; partial: boolean }) {
   const router = useRouter();
+  const labels = useLabels();
   const [scanned, setScanned] = useState<string[]>([]);
   const [byHand, setByHand] = useState<string[]>([]);
   const seen = useRef(new Set<string>());
@@ -51,20 +53,20 @@ export function DeliverScanner({ contractId, units, partial }: { contractId: str
   const done = scanned.length === units.length;
   return (
     <div className="space-y-4">
-      <Scanner onScan={onScan} />
+      {labels ? <Scanner onScan={onScan} /> : null}
       <p className="text-lg font-bold" role="status" data-testid="scan-count">
-        اتمسح {scanned.length} من {units.length}
+        {labels ? "اتمسح" : "اتعلّم"} {scanned.length} من {units.length}
       </p>
       <ul className="space-y-1" data-testid="deliver-units">
         {units.map((u) => {
           const ok = scanned.includes(u.unitId);
           return (
             <li key={u.unitId} className={cn("flex items-center gap-2 rounded-[10px] px-3 py-2", ok ? "bg-success-tint text-success" : "bg-surface")}>
-              {ok ? <Check className="size-5" aria-label="اتمسحت" /> : <span className="inline-block size-5" aria-hidden />}
-              <Code>{u.serial}</Code> {u.piece}
+              {ok ? <Check className="size-5" aria-label={labels ? "اتمسحت" : "اتعلّمت"} /> : <span className="inline-block size-5" aria-hidden />}
+              <Serial>{u.serial}</Serial>{u.piece}
               {ok ? null : (
                 <Button variant="secondary" size="sm" className="ms-auto" onClick={() => tick(u.unitId)} data-testid="tick-unit">
-                  اتمسح
+                  {labels ? "اتمسح" : "اتسلّمت"}
                 </Button>
               )}
             </li>
@@ -75,7 +77,11 @@ export function DeliverScanner({ contractId, units, partial }: { contractId: str
       <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned, byHand })}>
         {deliver.pending ? "بيتسلّم..." : partial ? `سلّم ${units.length} قطعة (تسليم جزئي بموافقة)` : "سلّم العقد كله"}
       </Button>
-      {!done ? <p className="text-[15px] text-ink-2">زرار التسليم بيشتغل لما تمسح كل القطع، بالكاميرا أو بزرار «اتمسح» جنب القطعة.</p> : null}
+      {!done ? (
+        <p className="text-[15px] text-ink-2">
+          {labels ? "زرار التسليم بيشتغل لما تمسح كل القطع، بالكاميرا أو بزرار «اتمسح» جنب القطعة." : "علّم «اتسلّمت» قدام كل قطعة وهي خارجة، وزرار التسليم هيشتغل لما تعلّم الكل."}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -30,7 +30,7 @@ const newRow = (status: St = "IN_STOCK"): Row => ({ key: Date.now() + Math.rando
 
 const STATUS: Record<St, string> = { IN_STOCK: "سليمة في المخزن", ON_DISPLAY: "معروضة", DAMAGED: "تالفة" };
 
-export function OpeningBalanceForm({ tree, locations, canPrint, showroom = false }: { tree: CatalogTree; locations: { id: string; nameAr: string }[]; canPrint: boolean; showroom?: boolean }) {
+export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom = false }: { tree: CatalogTree; locations: { id: string; nameAr: string }[]; labels: boolean; canPrint: boolean; showroom?: boolean }) {
   /** A branch manager records his showroom: lines start as "معروضة". */
   const first: St = showroom ? "ON_DISPLAY" : "IN_STOCK";
   const [loc, setLoc] = useState(locations[0]?.id ?? "");
@@ -72,15 +72,15 @@ export function OpeningBalanceForm({ tree, locations, canPrint, showroom = false
       {done ? (
         <div className="rounded-[10px] border border-success bg-success-tint p-4 text-success" role="status">
           <p className="font-bold">
-            اتضاف {done.count} قطعة{done.first ? <> (من <bdi dir="ltr">{done.first}</bdi> لـ <bdi dir="ltr">{done.last}</bdi>)</> : null}.
+            اتضاف {done.count} قطعة{labels && done.first ? <> (من <bdi dir="ltr">{done.first}</bdi> لـ <bdi dir="ltr">{done.last}</bdi>)</> : null}.
           </p>
           {canPrint ? (
             <Button asChild variant="primary" className="mt-2">
               <a href={`/labels?units=${done.unitIds.join(",")}`} target="_blank" rel="noopener">اطبع الملصقات</a>
             </Button>
-          ) : (
+          ) : labels ? (
             <p className="mt-1 text-[15px]">الملصقات بقت في طابور الطباعة عند مدير المخزن.</p>
-          )}
+          ) : null}
         </div>
       ) : null}
       <Field label="المكان" htmlFor="obl">

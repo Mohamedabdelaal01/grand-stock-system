@@ -207,3 +207,35 @@ export async function returnableContracts(actor: Actor, q?: string) {
   });
   return contracts.map((c) => ({ id: c.id, contractNumber: c.contractNumber, customerName: c.customerName, branch: c.branch.nameAr, status: c.status }));
 }
+
+/**
+ * DECISIONS 105 (no labels): the pieces of a contract the customer has now, so a return picks
+ * them from a list instead of scanning. Same rule as the scan check: delivered, and last delivered
+ * on this contract.
+ */
+export async function returnableUnits(contractId: string) {
+  const moves = await prisma.stockMovement.findMany({
+    where: { type: "DELIVER", refType: "contract", refId: contractId, unit: { status: "DELIVERED" } },
+    select: { unitId: true },
+    distinct: ["unitId"],
+  });
+  if (!moves.length) return [];
+  const ids = moves.map((m) => m.unitId);
+  const last = await prisma.stockMovement.findMany({
+    where: { unitId: { in: ids }, type: "DELIVER" },
+    orderBy: { id: "desc" },
+    select: { unitId: true, refId: true },
+  });
+  const lastRef = new Map<string, string | null>();
+  for (const m of last) if (!lastRef.has(m.unitId)) lastRef.set(m.unitId, m.refId);
+  const units = await prisma.stockUnit.findMany({
+    where: { id: { in: ids.filter((id) => lastRef.get(id) === contractId) } },
+    include: { pieceSku: { include: { pieceType: true, variant: { include: { model: true, finish: true } } } } },
+    orderBy: [{ pieceSku: { pieceType: { nameAr: "asc" } } }, { serial: "asc" }],
+  });
+  return units.map((u) => ({
+    unitId: u.id,
+    serial: u.serial,
+    piece: `${u.pieceSku.pieceType.nameAr} ${u.pieceSku.variant.model.nameAr} ${u.pieceSku.variant.finish.nameAr}`,
+  }));
+}

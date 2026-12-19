@@ -48,7 +48,7 @@ export function ImportCatalog() {
   );
 }
 
-export function ImportOpening({ locations }: { locations: { id: string; nameAr: string }[] }) {
+export function ImportOpening({ locations, labels }: { locations: { id: string; nameAr: string }[]; labels: boolean }) {
   const ref = useRef<HTMLFormElement>(null);
   const key = useRef(crypto.randomUUID());
   const [pending, start] = useTransition();
@@ -83,7 +83,7 @@ export function ImportOpening({ locations }: { locations: { id: string; nameAr: 
       {done ? (
         <div role="status" className="mt-3 rounded-[10px] bg-success-tint p-3 text-success">
           <p className="font-bold">اتضاف {done.count} قطعة.</p>
-          <Button asChild variant="primary" className="mt-2"><a href={`/labels?units=${done.unitIds.join(",")}`} target="_blank" rel="noopener">اطبع الملصقات</a></Button>
+          {labels ? <Button asChild variant="primary" className="mt-2"><a href={`/labels?units=${done.unitIds.join(",")}`} target="_blank" rel="noopener">اطبع الملصقات</a></Button> : null}
         </div>
       ) : null}
       <Errors list={errors} />

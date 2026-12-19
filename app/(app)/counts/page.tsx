@@ -45,7 +45,7 @@ export default async function CountsPage() {
                     <CountBadge status={s.status} />
                   </div>
                   <p className="text-[15px] text-ink-2">
-                    {s.scope === "FULL" ? "جرد كامل" : "جرد قسم"} — {formatNumber(s._count.entries)} مسحة
+                    {s.scope === "FULL" ? "جرد كامل" : "جرد قسم"} — {s.mode === "QUANTITY" ? `${formatNumber(s.quantities.reduce((n, q) => n + q.quantity, 0))} قطعة اتعدّت` : `${formatNumber(s._count.entries)} مسحة`}
                     {s.status === "SUBMITTED" ? ` — ${formatNumber(s._count.variances)} فرق` : ""} — {formatDate(s.createdAt)}
                   </p>
                 </Link>

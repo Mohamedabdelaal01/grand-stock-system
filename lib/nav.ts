@@ -193,12 +193,14 @@ function allowed(u: NavUser, href: string) {
 }
 
 /** The account's menu: its role's links it may still use, plus pages of tasks given to it. */
-export function navFor(u: NavUser): { tabs: NavItem[]; more: NavItem[] } {
-  const tabs = TABS[u.role].filter((t) => allowed(u, t.href));
-  const more = MORE[u.role].filter((m) => allowed(u, m.href) && !tabs.some((t) => t.href === m.href));
+/** `labels: false` (DECISIONS 105, no QR labels yet) hides the label printing page. */
+export function navFor(u: NavUser, opts: { labels?: boolean } = {}): { tabs: NavItem[]; more: NavItem[] } {
+  const shown = (href: string) => allowed(u, href) && (opts.labels !== false || href !== "/labels");
+  const tabs = TABS[u.role].filter((t) => shown(t.href));
+  const more = MORE[u.role].filter((m) => shown(m.href) && !tabs.some((t) => t.href === m.href));
   for (const g of u.grants ?? []) {
     const link = isAction(g) ? GRANT_LINKS[g] : undefined;
-    if (!link || !allowed(u, link.href) || tabs.some((t) => t.href === link.href) || more.some((m) => m.href === link.href)) continue;
+    if (!link || !shown(link.href) || tabs.some((t) => t.href === link.href) || more.some((m) => m.href === link.href)) continue;
     more.push(link);
   }
   return { tabs, more };

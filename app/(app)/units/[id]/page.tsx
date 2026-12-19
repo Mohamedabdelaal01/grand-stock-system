@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { UnitConditionActions, UnitVoidAction } from "./condition";
 import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
 import { contractState } from "@/domain/contracts/readiness";
 import { TRAIL_LABEL, unitContract } from "@/domain/queries/unit-trail";
 import { photosOf, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
@@ -19,6 +20,7 @@ export const metadata = { title: "قطعة" };
 
 export default async function UnitPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireActor();
+  const labels = await labelsEnabled(prisma);
   assertCan(actor, "units.view");
   const { id } = await params;
   let u;
@@ -49,9 +51,9 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
     <>
       <PageHeader
         back={{ href: "/units", label: "الوحدات" }}
-        title={<Code>{u.serial}</Code>}
-        subtitle={pieceName(u)}
-        action={can(actor, "labels.print") ? <Button asChild><a href={`/labels?units=${u.id}`} target="_blank" rel="noopener">اطبع الملصق</a></Button> : undefined}
+        title={labels ? <Code>{u.serial}</Code> : pieceName(u)}
+        subtitle={labels ? pieceName(u) : undefined}
+        action={labels && can(actor, "labels.print") ? <Button asChild><a href={`/labels?units=${u.id}`} target="_blank" rel="noopener">اطبع الملصق</a></Button> : undefined}
       />
       <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <div className="space-y-4">
@@ -93,12 +95,16 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
                 <dd><Link href={`/production/${u.productionRequest.id}`} className="underline underline-offset-4"><Code>{u.productionRequest.code}</Code></Link></dd>
               </>
             ) : null}
-            <dt className="text-ink-2">الملصق</dt>
-            <dd>{u.labelPrintedAt ? `اتطبع ${formatDateTime(u.labelPrintedAt)}` : "لسه ما اتطبعش"}</dd>
+            {labels ? (
+              <>
+                <dt className="text-ink-2">الملصق</dt>
+                <dd>{u.labelPrintedAt ? `اتطبع ${formatDateTime(u.labelPrintedAt)}` : "لسه ما اتطبعش"}</dd>
+              </>
+            ) : null}
           </dl>
           <UnitPhotos unitId={u.id} photoIds={photoIds} canAdd={canAddPhotos} max={PHOTO_MAX_PER_ITEM} />
           {can(actor, "units.condition") ? <UnitConditionActions unitId={u.id} status={u.status} commitment={u.commitment} /> : null}
-          {canVoid ? <UnitVoidAction unitId={u.id} serial={u.serial} committed={u.commitment !== "FREE"} /> : null}
+          {canVoid ? <UnitVoidAction unitId={u.id} serial={labels ? u.serial : pieceName(u)} committed={u.commitment !== "FREE"} /> : null}
         </div>
         <Section title="تاريخ القطعة">
           <ol className="relative space-y-3 border-s-2 border-sand ps-4">

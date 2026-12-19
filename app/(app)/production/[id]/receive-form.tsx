@@ -24,12 +24,15 @@ export function ReceiveForm({
   warehouses,
   lines,
   canReject,
+  labels,
 }: {
   id: string;
   purpose: "CONTRACT" | "DISPLAY" | "STOCK";
   warehouses: { id: string; name: string }[];
   lines: { id: string; name: string; remaining: number }[];
   canReject: boolean;
+  /** DECISIONS 105: QR labels in use (else no print button). */
+  labels: boolean;
 }) {
   const [wh, setWh] = useState(warehouses[0]?.id ?? "");
   const [st, setSt] = useState<Record<string, LineState>>(
@@ -57,7 +60,7 @@ export function ReceiveForm({
           {done.rejected ? ` اترفض ${done.rejected} — رجعت للمصنع يعملها تاني.` : null}
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
-          {done.units.length ? (
+          {done.units.length && labels ? (
             <Button asChild variant="primary">
               <a href={`/labels?units=${done.units.map((u) => u.id).join(",")}`} target="_blank" rel="noopener">
                 اطبع الملصقات

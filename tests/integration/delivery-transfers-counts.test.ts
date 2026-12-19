@@ -6,7 +6,7 @@ import { checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery"
 import { acceptTransfer, createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, submitCount, undoCountEntry } from "@/domain/counts/service";
 import { changeCondition } from "@/domain/stock/service";
-import { addUnits, loc, makeUser, makeVariant, reqStatus, rid, unitStates, inDays } from "../helpers/fixtures";
+import { addUnits, loc, makeUser, makeVariant, reqStatus, rid, unitStates, inDays, withSetting } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, otherManager: Actor, wh: Actor, counter: Actor, ceo: Actor;
 const phone = "01212345678";
@@ -132,7 +132,8 @@ describe("R12 counts", () => {
       lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
     });
     const reservedUnitId = (await prisma.allocation.findFirstOrThrow({ where: { reservationId: res.reservationId!, isActive: true } })).unitId;
-    const s = await createCountSession(wh, { requestId: rid(), locationId: wh1.id, categoryId: cat.categoryId, assignedTo: counter.id });
+    // Scanned counts need the labels switch on (DECISIONS 105; off by default).
+    const s = await withSetting("labelsEnabled", true, () => createCountSession(wh, { requestId: rid(), locationId: wh1.id, categoryId: cat.categoryId, assignedTo: counter.id }));
     const otherCounter = await makeUser("COUNTER", "WH1");
     await expect(scanCount(otherCounter, { requestId: rid(), sessionId: s.id, scan: units[0]!.serial })).rejects.toThrow(/متعيّنة/);
     // Count only 1 of the 6 test units → many MISSING; also an unknown label.
@@ -167,7 +168,7 @@ describe("R12 counts", () => {
     // scope to a fresh category so other tests' units don't count
     const newCat = await prisma.category.create({ data: { nameAr: `فئة ${Date.now()}` } });
     await prisma.productModel.update({ where: { id: cat.id }, data: { categoryId: newCat.id } });
-    const s = await createCountSession(wh, { requestId: rid(), locationId: alx.id, categoryId: newCat.id });
+    const s = await withSetting("labelsEnabled", true, () => createCountSession(wh, { requestId: rid(), locationId: alx.id, categoryId: newCat.id }));
     await scanCount(wh, { requestId: rid(), sessionId: s.id, scan: units[0]!.serial });
     const sub = await submitCount(wh, { requestId: rid(), sessionId: s.id });
     expect(sub.variances).toBe(1);
