@@ -127,10 +127,11 @@ export async function seedDemoAccounts() {
   await seedBase();
   const loc = Object.fromEntries((await prisma.location.findMany()).map((l) => [l.code, l]));
   const { admin } = await demoUsers(loc[company.warehouses[0]!.code]!.id, company.branches.map((b) => loc[b.code]!));
-  const file = await readFile(path.join(process.cwd(), "prisma/data/website-catalog.xlsx"));
+  // DEMO_CATALOG_FILE lets the demo carry a shorter catalog than production (DECISIONS 99).
+  const file = await readFile(path.join(process.cwd(), process.env.DEMO_CATALOG_FILE || "prisma/data/website-catalog.xlsx"));
   const res = await importCatalog(admin, file);
   if (!res.ok) throw new Error(`seed-demo: website catalog import failed: ${res.errors.slice(0, 5).join(" | ")}`);
-  console.log("seed-demo: accounts + website catalog ok", JSON.stringify(res.summary ?? {}));
+  console.log("seed-demo: accounts + catalog ok", JSON.stringify(res.summary ?? {}));
 }
 
 export async function seedDemo() {
