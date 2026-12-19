@@ -40,3 +40,44 @@ test("factory picks a supplier in the sheet, filters by it and by delivery dates
   await expect(sheet.getByRole("button", { name: "فلتر المورد" })).toHaveCount(0);
   if (wood.length) await expect(sheet.getByTestId(`sheet-row-${wood[0]!.code}`)).toBeVisible();
 });
+
+/** Owner 2026-12-19 (DECISIONS 103): one button orders upholstery from the supplier; the warehouse receives it next. */
+test("upholstery: pick a supplier, press اتطلب من المورد, the warehouse can receive it", async ({ browser }) => {
+  // A branch manager asks for one upholstery display set.
+  const [v] = await sql<{ variant_id: string; model_id: string; code: string }>(
+    `SELECT v.id variant_id, m.id model_id, m.code FROM variants v JOIN product_models m ON m.id = v.model_id
+       JOIN categories c ON c.id = m.category_id WHERE c.name_ar IN ('انتريهات', 'ركنات') AND v.is_active AND m.is_active ORDER BY m.code LIMIT 1`,
+  );
+  const bm = await login(browser, "bm.hlw");
+  await go(bm, "/production/new", 'input[aria-label="ملف PDF"]');
+  await bm.locator("label").filter({ hasText: /^للعرض في الفرع$/ }).click();
+  await bm.locator("#model-search").fill(v!.code);
+  await bm.locator(`[role="option"][data-model-id="${v!.model_id}"]`).click();
+  const draft = bm.getByTestId("draft");
+  if (await draft.count()) await draft.last().locator('select[id^="finish-"]').selectOption(v!.variant_id);
+  else await bm.locator("#finish").selectOption(v!.variant_id);
+  await bm.locator("#sets").fill("1");
+  await bm.getByRole("button", { name: "إرسال للمصنع" }).click();
+  await expect(bm).toHaveURL(/\/production\/[0-9a-f-]{36}/);
+  const id = bm.url().match(/production\/([0-9a-f-]{36})/)![1]!;
+  const code = (await sql<{ code: string }>(`SELECT code FROM production_requests WHERE id = $1`, [id]))[0]!.code;
+
+  const factory = await login(browser, "factory");
+  await go(factory, "/factory?div=UPH", "[data-testid=\"factory-sheet\"]");
+  const sheet = factory.getByTestId("factory-sheet").filter({ visible: true });
+  const row = sheet.getByTestId(`sheet-row-${code}`).filter({ visible: true });
+  await expect(row.getByRole("button", { name: "اختار المورد الأول" })).toBeDisabled();
+  await row.locator(`select[aria-label="مورد ${code}"]`).selectOption("ايوب");
+  await expect(factory.getByText("المورد اتحفظ")).toBeVisible();
+  await row.getByRole("button", { name: "اتطلب من المورد" }).click();
+  await expect(factory.getByText("اتسجل — الحالة بقت تحت التصنيع")).toBeVisible();
+  await expect(row.getByText("تحت التصنيع")).toBeVisible();
+  await expect(row.locator(`select[aria-label="حالة ${code}"]`)).toHaveCount(0);
+  const db = await sql<{ status: string; ordered: string | null }>(`SELECT status, supplier_ordered_at::text AS ordered FROM production_requests WHERE id = $1`, [id]);
+  expect(db[0]).toMatchObject({ status: "IN_PROGRESS" });
+  expect(db[0]!.ordered).not.toBeNull();
+
+  const wh = await login(browser, "warehouse");
+  await go(wh, `/production/${id}`, "main");
+  await expect(wh.getByRole("heading", { name: "استلام في المخزن" })).toBeVisible();
+});

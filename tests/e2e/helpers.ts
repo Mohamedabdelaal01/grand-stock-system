@@ -116,6 +116,16 @@ export async function factoryMakesReady(page: Page, requestId: string, expectPdf
     expect(res.headers()["content-type"]).toContain("application/pdf");
     expect((await res.body()).subarray(0, 5).toString()).toBe("%PDF-");
   }
+  // DECISIONS 103: upholstery is ordered from a supplier; the warehouse receives it from there.
+  await expect(page.getByRole("button", { name: /ابدأ التصنيع|اتطلب من المورد/ })).toBeVisible();
+  // Next may keep the previous page hidden in the DOM: act on the visible copy.
+  const order = page.getByRole("button", { name: "اتطلب من المورد" }).filter({ visible: true });
+  if (await order.count()) {
+    await page.getByLabel("المورد", { exact: true }).filter({ visible: true }).selectOption("المصنع");
+    await order.click();
+    await expect(page.getByText("اتسجل — الحالة بقت تحت التصنيع")).toBeVisible();
+    return;
+  }
   await page.getByRole("button", { name: "ابدأ التصنيع" }).click();
   const start = page.getByRole("dialog");
   await start.locator("#start-exp").fill(inDays(7));

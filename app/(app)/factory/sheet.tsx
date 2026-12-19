@@ -10,7 +10,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { ProductionBadge, ToneBadge, UrgentBadge } from "@/components/domain/status-badge";
 import { useAction } from "@/hooks/use-action";
-import { advanceProductionAction, cancelProductionAction, factoryInfoAction, setSupplierAction } from "@/app/actions/production";
+import { advanceProductionAction, cancelProductionAction, factoryInfoAction, orderFromSupplierAction, setSupplierAction } from "@/app/actions/production";
 import type { SheetRow } from "@/domain/queries/production";
 import { formatDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -39,16 +39,18 @@ interface Col {
 const COLS: Col[] = [
   { key: "contract", label: "العقد", value: (r) => r.contractNumber ?? PURPOSE_AR[r.purpose], width: "min-w-28" },
   { key: "model", label: "الموديل", value: (r) => `${r.model} — ${r.finish}`, width: "min-w-36" },
-  { key: "status", label: "الحالة", value: (r) => STATUS_AR[r.status], width: "min-w-40" },
+  { key: "status", label: "الحالة", value: (r) => r.statusText, width: "min-w-40" },
   { key: "delivery", label: "ميعاد التسليم", value: (r) => r.deliveryDate ?? EMPTY, width: "min-w-28" },
   { key: "supplier", label: "المورد", value: (r) => r.supplier ?? EMPTY, width: "min-w-36" },
+  { key: "ordered", label: "اتطلب من المورد", value: (r) => r.orderedDay ?? EMPTY, width: "min-w-36" },
   { key: "pieces", label: "القطع", value: (r) => r.pieces || EMPTY, width: "min-w-40" },
   { key: "branch", label: "الفرع", value: (r) => r.branch, width: "min-w-24" },
   { key: "expected", label: "متوقع يجهز", value: (r) => r.expected ?? EMPTY, width: "min-w-36" },
   { key: "note", label: "ملاحظة", value: (r) => r.note ?? EMPTY, width: "min-w-48" },
-  { key: "created", label: "اتطلب يوم", value: (r) => r.createdDay, width: "min-w-28" },
+  { key: "created", label: "اتطلب يوم (العقد)", value: (r) => r.createdDay, width: "min-w-28" },
 ];
-const DATE_COLS = new Set(["delivery", "expected", "created"]);
+const DATE_COLS = new Set(["delivery", "expected", "created", "ordered"]);
+const SUPPLIER_COLS = new Set(["supplier", "ordered"]);
 type Range = { from: string; to: string };
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const shown = (key: string, v: string) => (DATE_COLS.has(key) && v !== EMPTY ? formatDay(v) : v);
@@ -73,7 +75,7 @@ export function FactorySheet({
   const [filters, setFilters] = useState<Record<string, string[]>>({});
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [ranges, setRanges] = useState<Record<string, Range>>({});
-  const cols = showSupplier ? COLS : COLS.filter((c) => c.key !== "supplier");
+  const cols = showSupplier ? COLS : COLS.filter((c) => !SUPPLIER_COLS.has(c.key));
 
   const passes = (r: SheetRow, skip?: string) => {
     for (const c of cols) {
@@ -299,6 +301,11 @@ function HeaderFilter({
   );
 }
 
+function StatusText({ r }: { r: SheetRow }) {
+  if (r.status === "RECEIVED") return <ToneBadge tone={r.statusText.startsWith("في الطريق") ? "transit" : "done"}>{r.statusText}</ToneBadge>;
+  return <ProductionBadge status={r.status} />;
+}
+
 const cellSelect =
   "h-10 w-full rounded-[8px] border border-sand bg-surface px-2 text-[15px] focus-visible:outline-2 focus-visible:outline-brand disabled:bg-band disabled:text-ink-2";
 
@@ -317,10 +324,11 @@ function SheetLine({ r, suppliers, showSupplier, canEdit, canCancel, today }: { 
   const cancel = useAction(cancelProductionAction, { success: "الطلب اتلغى", onSuccess: () => { setDialog(null); refresh(); } });
   const info = useAction(factoryInfoAction, { success: "اتحفظ", onSuccess: refresh, onError: () => { setExpected(r.expected ?? ""); setNote(r.note ?? ""); } });
   const sup = useAction(setSupplierAction, { success: "المورد اتحفظ", onSuccess: refresh });
+  const order = useAction(orderFromSupplierAction, { success: "اتسجل — الحالة بقت تحت التصنيع", onSuccess: refresh });
 
   const open = OPEN.includes(r.status);
   const steps = NEXT[r.status].filter((s) => s !== "CANCELLED" || canCancel);
-  const busy = adv.pending || cancel.pending || info.pending || sup.pending;
+  const busy = adv.pending || cancel.pending || info.pending || sup.pending || order.pending;
   const supplierOptions = r.supplier && !suppliers.includes(r.supplier) ? [...suppliers, r.supplier] : suppliers;
 
   const onStatus = (to: Status) => {
@@ -350,15 +358,25 @@ function SheetLine({ r, suppliers, showSupplier, canEdit, canCancel, today }: { 
         {r.urgent ? <UrgentBadge /> : null}
       </td>
       <td className={td}>
-        {canEdit && steps.length > 0 ? (
+        {r.supplierOn && (r.status !== "NEW" || !canEdit) ? (
+          // DECISIONS 103: upholstery status moves by itself (ordered → warehouse/showroom receipt).
+          <StatusText r={r} />
+        ) : r.supplierOn ? (
+          canCancel ? (
+            <select aria-label={`حالة ${r.code}`} className={cellSelect} value={r.status} disabled={busy} onChange={(e) => onStatus(e.target.value as Status)}>
+              <option value={r.status}>{STATUS_AR.NEW}</option>
+              <option value="CANCELLED">{STATUS_AR.CANCELLED}</option>
+            </select>
+          ) : (
+            <StatusText r={r} />
+          )
+        ) : canEdit && steps.length > 0 ? (
           <select aria-label={`حالة ${r.code}`} className={cellSelect} value={r.status} disabled={busy} onChange={(e) => onStatus(e.target.value as Status)}>
             <option value={r.status}>{STATUS_AR[r.status]}</option>
             {steps.map((s) => <option key={s} value={s}>{STATUS_AR[s]}</option>)}
           </select>
-        ) : r.status === "RECEIVED" ? (
-          <ToneBadge tone="done">{STATUS_AR.RECEIVED}</ToneBadge>
         ) : (
-          <ProductionBadge status={r.status} />
+          <StatusText r={r} />
         )}
       </td>
       <td className={cn(td, "num whitespace-nowrap")}>{formatDay(r.deliveryDate)}</td>
@@ -375,6 +393,27 @@ function SheetLine({ r, suppliers, showSupplier, canEdit, canCancel, today }: { 
           r.supplier ?? "—"
         )}
       </td>
+      ) : null}
+      {showSupplier ? (
+        <td className={cn(td, "whitespace-nowrap")}>
+          {!r.supplierOn ? (
+            <span className="text-ink-3">—</span>
+          ) : r.orderedDay ? (
+            <span className="num">{formatDay(r.orderedDay)}</span>
+          ) : canEdit && r.status === "NEW" ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy || !r.supplier}
+              title={r.supplier ? undefined : "اختار المورد الأول"}
+              onClick={() => void order.run({ productionRequestId: r.id })}
+            >
+              {r.supplier ? "اتطلب من المورد" : "اختار المورد الأول"}
+            </Button>
+          ) : (
+            "—"
+          )}
+        </td>
       ) : null}
       <td className={td}>{r.pieces}</td>
       <td className={cn(td, "whitespace-nowrap")}>{r.branch}</td>

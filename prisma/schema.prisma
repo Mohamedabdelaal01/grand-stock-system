@@ -715,6 +715,9 @@ model ProductionRequest {
   queuePos              Float?            @map("queue_pos")
   /// Owner 2026-12-19: who makes it (المصنع or an outside workshop), picked in the factory sheet.
   supplier              String?
+  /// Owner 2026-12-19: pressed "اتطلب من المورد" (UPH). From then the status moves by itself:
+  /// IN_PROGRESS until the warehouse receives it (no READY step).
+  supplierOrderedAt     DateTime?         @map("supplier_ordered_at") @db.Timestamptz(3)
   /// Follow-up 03: set on create from the model's category; never changes afterwards.
   divisionId            String            @map("division_id") @db.Uuid
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)

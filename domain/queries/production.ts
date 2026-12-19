@@ -168,13 +168,20 @@ export interface SheetRow {
   /** The contract's promised day, else the request's "needed by" (YYYY-MM-DD). */
   deliveryDate: string | null;
   status: "NEW" | "IN_PROGRESS" | "READY" | "RECEIVED" | "CANCELLED";
+  /**
+   * Where it stands, in words (DECISIONS 103): after receipt, where it ended up — "اتسلّم في
+   * المخزن", or for a showroom display "في الطريق لـ <branch>" until that showroom receives it.
+   */
+  statusText: string;
   supplier: string | null;
+  /** Cairo day of "اتطلب من المورد" (YYYY-MM-DD). */
+  orderedDay: string | null;
   supplierOn: boolean;
   expected: string | null;
   note: string | null;
   urgent: boolean;
   createdAt: string;
-  /** Cairo day the request was made (YYYY-MM-DD). */
+  /** Cairo day the contract was written (the request's own day without a contract), YYYY-MM-DD. */
   createdDay: string;
 }
 
@@ -198,7 +205,8 @@ export async function factorySheet(actor: Actor, divisionId?: string | null, clo
     include: {
       branch: true,
       division: { select: { code: true } },
-      contract: { select: { contractNumber: true, promisedDeliveryDate: true } },
+      contract: { select: { contractNumber: true, promisedDeliveryDate: true, createdAt: true } },
+      transfers: { where: { status: { not: "CANCELLED" } }, include: { toLocation: true }, orderBy: { createdAt: "desc" }, take: 1 },
       variant: { include: { model: true, finish: true } },
       lines: { include: { pieceSku: { include: { pieceType: true } } } },
     },
@@ -216,12 +224,29 @@ export async function factorySheet(actor: Actor, divisionId?: string | null, clo
     branch: r.branch.nameAr,
     deliveryDate: day(r.contract?.promisedDeliveryDate) ?? day(r.neededBy),
     status: r.status,
+    statusText: sheetStatusText(r.status, r.purpose, r.transfers[0]),
     supplier: r.supplier,
+    orderedDay: r.supplierOrderedAt ? cairoDayOf(r.supplierOrderedAt) : null,
     supplierOn: (supplierDivisions as readonly string[]).includes(r.division.code),
     expected: day(r.expectedReadyDate),
     note: r.factoryNote,
     urgent: r.priority === "URGENT",
     createdAt: r.createdAt.toISOString(),
-    createdDay: new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(r.createdAt),
+    createdDay: cairoDayOf(r.contract?.createdAt ?? r.createdAt),
   }));
+}
+
+const cairoDayOf = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(d);
+
+const STATUS_TEXT = { NEW: "جديد", IN_PROGRESS: "تحت التصنيع", READY: "جاهز للاستلام", RECEIVED: "اتسلّم في المخزن", CANCELLED: "ملغي" } as const;
+
+export function sheetStatusText(
+  status: SheetRow["status"],
+  purpose: SheetRow["purpose"],
+  transfer?: { status: string; toLocation: { nameAr: string } } | null,
+): string {
+  if (status === "RECEIVED" && purpose === "DISPLAY" && transfer) {
+    return transfer.status === "RECEIVED" ? `اتسلّم في ${transfer.toLocation.nameAr}` : `في الطريق لـ ${transfer.toLocation.nameAr}`;
+  }
+  return STATUS_TEXT[status];
 }

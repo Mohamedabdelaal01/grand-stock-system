@@ -19,7 +19,7 @@ import { deliverContract, deliveryPlan } from "@/domain/contracts/delivery";
 import { contractState } from "@/domain/contracts/readiness";
 import { uploadPdf, uploadPhoto } from "@/domain/production/attachments";
 import { decideReturn, fillShortageFromStock, recordReturn } from "@/domain/returns/service";
-import { advanceProduction, createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
+import { advanceProduction, createProductionRequest, orderFromSupplier, receiveProduction, setFactoryInfo, setProductionSupplier } from "@/domain/production/service";
 import { acceptTransfer, createTransfer, dispatchTransfer, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, submitCount } from "@/domain/counts/service";
 import { saveFinish, saveModel, createVariant } from "@/domain/catalog/service";
@@ -439,7 +439,9 @@ export async function seedDemo() {
     });
   await prodSimple("MAD", "DISPLAY", "ROMA-WALD", 1);
   const d2 = await prodSimple("ALX", "DISPLAY", "BERLIN-GRY", 1);
-  await advanceProduction(fm, { requestId: rid(), productionRequestId: d2.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
+  // DECISIONS 103: upholstery is ordered from a supplier; the warehouse receives it from IN_PROGRESS.
+  await setProductionSupplier(fm, { requestId: rid(), productionRequestId: d2.id, supplier: "عهد" });
+  await orderFromSupplier(fm, { requestId: rid(), productionRequestId: d2.id });
   const d3 = await prodSimple("NSR", "DISPLAY", "SPACE-GRY", 1);
   await advanceProduction(fm, { requestId: rid(), productionRequestId: d3.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
   await advanceProduction(fm, { requestId: rid(), productionRequestId: d3.id, to: "READY" });
