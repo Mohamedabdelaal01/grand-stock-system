@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { createContractRequest } from "@/domain/contracts/service";
+import { startRequest } from "@/prisma/demo-flow";
 import { advanceProduction, cancelProduction, createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
 import { authorizeAttachment, uploadPhoto } from "@/domain/production/attachments";
 import { factoryDemand, getProduction, listProduction } from "@/domain/queries/production";
@@ -151,7 +152,7 @@ describe("follow-up 03 A: scoping (R14)", () => {
     await expect(advanceProduction(wood, { requestId: rid(), productionRequestId: living.pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) })).rejects.toMatchObject({ status: 403 });
     await expect(setFactoryInfo(wood, { requestId: rid(), productionRequestId: living.pr.id, expectedReadyDate: "2030-01-01" })).rejects.toMatchObject({ status: 403 });
     await expect(cancelProduction(wood, { requestId: rid(), productionRequestId: living.pr.id, reason: "مش بتاعنا" })).rejects.toMatchObject({ status: 403 });
-    await advanceProduction(uph, { requestId: rid(), productionRequestId: living.pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(7) });
+    await startRequest(uph, living.pr.id, inDays(7));
   });
 
   it("a division manager edits only his division's catalog", async () => {

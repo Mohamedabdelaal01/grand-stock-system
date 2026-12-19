@@ -19,7 +19,8 @@ import { deliverContract, deliveryPlan } from "@/domain/contracts/delivery";
 import { contractState } from "@/domain/contracts/readiness";
 import { uploadPdf, uploadPhoto } from "@/domain/production/attachments";
 import { decideReturn, fillShortageFromStock, recordReturn } from "@/domain/returns/service";
-import { advanceProduction, createProductionRequest, orderFromSupplier, receiveProduction, setFactoryInfo, setProductionSupplier } from "@/domain/production/service";
+import { createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
+import { markReady, startRequest } from "./demo-flow";
 import { acceptTransfer, createTransfer, dispatchTransfer, receiveTransferScan } from "@/domain/transfers/service";
 import { approveCount, createCountSession, scanCount, setCountQuantity, submitCount } from "@/domain/counts/service";
 import { saveFinish, saveModel, createVariant } from "@/domain/catalog/service";
@@ -30,6 +31,9 @@ import path from "node:path";
 
 export const DEMO_PASSWORD = "Demo@2026";
 const rid = () => randomUUID();
+// Upholstery requests go to outside workshops in turn, so the warehouse filter has something to show.
+let supplierTurn = 0;
+const nextSupplier = () => ["ايوب", "عهد", "النمراوي"][supplierTurn++ % 3]!;
 let phoneSeq = 0;
 const phone = () => `010${String(20000000 + ++phoneSeq)}`;
 const customerPhone = (i: number) => `011${String(40000000 + i * 7919).slice(0, 8)}`;
@@ -287,9 +291,9 @@ export async function seedDemo() {
   for (const b of ["MAD", "HLW"]) {
     const r = await contract(bm[b]!, ["ROMA-WHT"]);
     const pr = await produceFor(b, r.contractId, "ROMA-WHT", "مقاس السرير 180×200");
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
+    await startRequest(fm, pr.id, addDays(cairoToday(), 10), nextSupplier());
     if (b === "HLW") {
-      await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+      await markReady(fm, pr.id);
       const photoIds = await rejectionPhoto();
       await receiveProduction(wm, {
         requestId: rid(), productionRequestId: pr.id, warehouseId: WH.id,
@@ -306,16 +310,16 @@ export async function seedDemo() {
   for (const b of ["ALX", "NSR"]) {
     const r = await contract(bm[b]!, ["MILANO-WHT"]);
     const pr = await produceFor(b, r.contractId, "MILANO-WHT", "");
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+    await startRequest(fm, pr.id, addDays(cairoToday(), 10), nextSupplier());
+    await markReady(fm, pr.id);
   }
   // 2 received from the factory and assigned to the same contract
   // (FSL's had one armchair rejected for a manufacturing defect; the factory remade it and it was received)
   for (const b of ["FSL", "MAD"]) {
     const r = await contract(bm[b]!, ["CLASSIC-WALD"]);
     const pr = await produceFor(b, r.contractId, "CLASSIC-WALD", "");
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+    await startRequest(fm, pr.id, addDays(cairoToday(), 10), nextSupplier());
+    await markReady(fm, pr.id);
     if (b === "FSL") {
       await receiveProduction(wm, {
         requestId: rid(), productionRequestId: pr.id, warehouseId: WH.id,
@@ -325,7 +329,7 @@ export async function seedDemo() {
             : { lineId: l.id, qty: l.qty },
         ),
       });
-      await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+      await markReady(fm, pr.id);
     }
     const lines = await linesOf(pr.id);
     await receiveProduction(wm, { requestId: rid(), productionRequestId: pr.id, warehouseId: WH.id, lines: lines.filter((l) => l.qty > l.qtyReceived).map((l) => ({ lineId: l.id, qty: l.qty - l.qtyReceived })) });
@@ -372,7 +376,7 @@ export async function seedDemo() {
     await cancelContract(bm.FSL!, { requestId: rid(), contractId: r.contractId, reason: "العميل غيّر رأيه" });
     const r2 = await contract(bm.AIN!, ["VENICE-OAK", "ROMA-WHT"]);
     const pr = await produceFor("AIN", r2.contractId, "ROMA-WHT", "");
-    await advanceProduction(fm, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
+    await startRequest(fm, pr.id, addDays(cairoToday(), 10), nextSupplier());
     await cancelContract(bm.AIN!, { requestId: rid(), contractId: r2.contractId, reason: "العميل اختار موديل تاني" });
   }
 
@@ -388,7 +392,7 @@ export async function seedDemo() {
       lines, neededBy: addDays(cairoToday(), 10),
     });
   };
-  const startIn = (a: Actor, id: string, days: number) => advanceProduction(a, { requestId: rid(), productionRequestId: id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), days) });
+  const startIn = (a: Actor, id: string, days: number) => startRequest(a, id, addDays(cairoToday(), days), nextSupplier());
   const receiveAll = async (id: string) => {
     const lines = await prisma.productionRequestLine.findMany({ where: { requestId: id } });
     await receiveProduction(wm, { requestId: rid(), productionRequestId: id, warehouseId: WH.id, lines: lines.map((l) => ({ lineId: l.id, qty: l.qty - l.qtyReceived })) });
@@ -425,7 +429,7 @@ export async function seedDemo() {
     for (const [a, code] of [[uph, "CLASSIC-WALD"], [wood, "SPACE-GRY"]] as const) {
       const pr = await produceVariant("HLW", r.contractId, code);
       await startIn(a, pr.id, 2);
-      await advanceProduction(a, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+      await markReady(a, pr.id);
       await receiveAll(pr.id);
     }
   }
@@ -440,17 +444,16 @@ export async function seedDemo() {
   await prodSimple("MAD", "DISPLAY", "ROMA-WALD", 1);
   const d2 = await prodSimple("ALX", "DISPLAY", "BERLIN-GRY", 1);
   // DECISIONS 103: upholstery is ordered from a supplier; the warehouse receives it from IN_PROGRESS.
-  await setProductionSupplier(fm, { requestId: rid(), productionRequestId: d2.id, supplier: "عهد" });
-  await orderFromSupplier(fm, { requestId: rid(), productionRequestId: d2.id });
+  await startRequest(fm, d2.id, addDays(cairoToday(), 10), "عهد");
   const d3 = await prodSimple("NSR", "DISPLAY", "SPACE-GRY", 1);
-  await advanceProduction(fm, { requestId: rid(), productionRequestId: d3.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
-  await advanceProduction(fm, { requestId: rid(), productionRequestId: d3.id, to: "READY" });
+  await startRequest(fm, d3.id, addDays(cairoToday(), 10), nextSupplier());
+  await markReady(fm, d3.id);
   const d3lines = await prisma.productionRequestLine.findMany({ where: { requestId: d3.id } });
   await receiveProduction(wm, { requestId: rid(), productionRequestId: d3.id, warehouseId: WH.id, lines: d3lines.map((l) => ({ lineId: l.id, qty: l.qty })) });
   await prodSimple("FSL", "STOCK", "MILANO-BLK", 2);
   const s2 = await prodSimple("HLW", "STOCK", "FLORENCE-WALD", 1);
-  await advanceProduction(fm, { requestId: rid(), productionRequestId: s2.id, to: "IN_PROGRESS", expectedReadyDate: addDays(cairoToday(), 10) });
-  await advanceProduction(fm, { requestId: rid(), productionRequestId: s2.id, to: "READY" });
+  await startRequest(fm, s2.id, addDays(cairoToday(), 10), nextSupplier());
+  await markReady(fm, s2.id);
 
   // ---- transfers (3 besides the DISPLAY one created by the receipt) ----
   const freeIn = async (locationId: string, model: string, take: number) =>

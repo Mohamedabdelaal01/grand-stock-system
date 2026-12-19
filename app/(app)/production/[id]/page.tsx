@@ -91,7 +91,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         action={
           isFactory && supplierFlow && r.status === "NEW" ? (
             <OrderFromSupplier id={r.id} supplier={r.supplier} suppliers={(await getSettings(prisma)).suppliers} />
-          ) : isFactory && r.supplierOrderedAt ? undefined : isFactory && r.status === "NEW" ? (
+          ) : isFactory && (supplierFlow || r.supplierOrderedAt) ? undefined : isFactory && r.status === "NEW" ? (
             <StartProduction id={r.id} expected={isoDay(r.expectedReadyDate) || plan?.endDay || ""} planned={plan?.endDay ?? null} today={cairoToday()} />
           ) : isFactory && r.status === "IN_PROGRESS" ? (
             <ConfirmAction label="جاهز للاستلام" variant="primary" title="الطلب خلص وجاهز للمخزن؟" confirmLabel="جاهز" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "READY" }} success="المخزن جاله إشعار بالاستلام" />

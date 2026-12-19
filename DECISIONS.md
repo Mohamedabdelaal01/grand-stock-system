@@ -491,6 +491,17 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     the manual steps. The sheet's "تاريخ كتابة العقد" column (owner's wording) is the day the contract was written (the
     request's own day when there is no contract); a new column "اتطلب من المورد" holds the
     order day, with the same date filters.
+104. **Upholstery never goes "ready" by hand; the warehouse sees what each supplier is making**
+    (owner 2026-12-19: the supplier sends the pieces straight to the warehouse). For the UPH
+    division `advanceProduction` refuses both steps (start and ready): the only way forward is
+    "اتطلب من المورد", then the warehouse receipt. A one-time migration marks UPH requests that
+    were already started by hand as ordered on their start day, so the warehouse can receive
+    them. The warehouse home has a section "جايلي من موردين الانتريهات" (`warehouseFeed().fromSuppliers`)
+    with a chip per supplier and its count to filter (`?supplier=`): model, pieces still due,
+    supplier, order day, expected day (red when past), branch and destination; opening one is
+    where the warehouse records the arrival. "جاهز في المصنع" now lists wood READY only. Demo seed
+    and tests drive requests through `prisma/demo-flow.ts` (`startRequest` / `markReady`), which
+    follows the division's real path.
 105. **No QR labels or serials for now: one admin switch** (owner, 2026-12-19: "مش هيعرفو دلوقتي
     يعملو الموضوع دا"). Setting `labelsEnabled` (الإعدادات → «الملصقات والسيريال»), default off.
     Units are still created one by one with a serial and a print-queue row, so turning it on later

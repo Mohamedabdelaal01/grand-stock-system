@@ -2,12 +2,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma, withTx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { createContractRequest, updatePromisedDate } from "@/domain/contracts/service";
-import { advanceProduction, createProductionRequest, setFactoryInfo } from "@/domain/production/service";
+import { advanceProduction, createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
+import { startRequest } from "@/prisma/demo-flow";
 import { ceoDigest, coordinationSweep, evaluateCoordination } from "@/domain/factory/coordination";
 import { sharedContracts, waitingRequestIds } from "@/domain/factory/shared";
-import { inDays, makePdf, makeUser, makeVariant, reqStatus, rid, withSetting } from "../helpers/fixtures";
+import { inDays, loc, makePdf, makeUser, makeVariant, reqStatus, rid, withSetting } from "../helpers/fixtures";
 
-let sales: Actor, manager: Actor, uph: Actor, wood: Actor, both: Actor, ceo: Actor;
+let sales: Actor, manager: Actor, uph: Actor, wood: Actor, both: Actor, ceo: Actor, wh: Actor;
 
 beforeAll(async () => {
   sales = await makeUser("SALES", "MAD");
@@ -16,6 +17,7 @@ beforeAll(async () => {
   wood = await makeUser("FACTORY_MANAGER", undefined, "WOOD");
   both = await makeUser("FACTORY_MANAGER");
   ceo = await makeUser("CEO");
+  wh = await makeUser("WAREHOUSE_MANAGER");
 });
 
 /** A contract with a sofa (UPH) and a bed (WOOD), both short, one production request each. */
@@ -44,7 +46,7 @@ async function shared(promisedInDays = 30) {
 
 const count = (user: Actor, type: string, number: string) =>
   prisma.notification.count({ where: { userId: user.id, type, OR: [{ titleAr: { contains: number } }, { bodyAr: { contains: number } }] } });
-const start = (a: Actor, id: string, days: number) => advanceProduction(a, { requestId: rid(), productionRequestId: id, to: "IN_PROGRESS", expectedReadyDate: inDays(days) });
+const start = (a: Actor, id: string, days: number) => startRequest(a, id, inDays(days));
 const setDate = (a: Actor, id: string, days: number) => setFactoryInfo(a, { requestId: rid(), productionRequestId: id, expectedReadyDate: inDays(days) });
 
 describe("follow-up 03 C4: expected date to start", () => {
@@ -64,7 +66,9 @@ describe("follow-up 03 C5: coordination notifications", () => {
     const s = await shared();
     await start(uph, s.sofaPr.id, 3);
     await start(wood, s.bedPr.id, 4);
-    await advanceProduction(uph, { requestId: rid(), productionRequestId: s.sofaPr.id, to: "READY" });
+    // DECISIONS 104: the supplier sends the sofa to the warehouse; its receipt is the moment UPH is done.
+    const sofaLine = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: s.sofaPr.id } });
+    await receiveProduction(wh, { requestId: rid(), productionRequestId: s.sofaPr.id, warehouseId: (await loc("WH1")).id, lines: [{ lineId: sofaLine.id, qty: 1 }] });
     expect(await count(wood, "contract.waiting_on_division", s.number)).toBe(1);
     expect(await count(both, "contract.waiting_on_division", s.number)).toBe(1);
     expect(await count(uph, "contract.waiting_on_division", s.number)).toBe(0);

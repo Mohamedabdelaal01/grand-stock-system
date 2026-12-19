@@ -261,6 +261,11 @@ export async function advanceProduction(
     if (pr.supplierOrderedAt) {
       throw new DomainError("الطلب ده اتطلب من المورد، والحالة بتتحدث لوحدها لما المخزن يستلم", "SUPPLIER_FLOW");
     }
+    // Owner 2026-12-19 (DECISIONS 104): the supplier sends upholstery straight to the warehouse,
+    // so its manager never starts it by hand or marks it ready; the warehouse records the arrival.
+    if (await isSupplierDivision(tx, pr.divisionId)) {
+      throw new DomainError("الانتريهات والركنات بتتطلب من المورد بزرار «اتطلب من المورد»، والمخزن بيسجل الاستلام لما العربية توصل", "SUPPLIER_FLOW");
+    }
     productionMachine.assert(pr.status, input.to);
     const now = new Date();
     let expectedReadyDate = pr.expectedReadyDate;

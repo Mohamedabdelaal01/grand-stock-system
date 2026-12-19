@@ -13,6 +13,7 @@ import {
 } from "@/domain/production/service";
 import { acceptFreedOffer } from "@/domain/production/offers";
 import { factorySheet, sheetStatusText } from "@/domain/queries/production";
+import { warehouseFeed } from "@/domain/queries/ops";
 import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, manager2: Actor, otherBranchManager: Actor, factory: Actor, wh: Actor;
@@ -387,5 +388,19 @@ describe("DECISIONS 103 upholstery: one button orders from the supplier, the rec
     expect(sheetStatusText("RECEIVED", "DISPLAY", { status: "DISPATCHED", toLocation: { nameAr: "فرع حلوان" } })).toBe("في الطريق لـ فرع حلوان");
     expect(sheetStatusText("RECEIVED", "DISPLAY", { status: "RECEIVED", toLocation: { nameAr: "فرع حلوان" } })).toBe("اتسلّم في فرع حلوان");
     expect(sheetStatusText("RECEIVED", "CONTRACT")).toBe("اتسلّم في المخزن");
+  });
+});
+
+describe("DECISIONS 104 upholstery never goes ready by hand; the warehouse sees what each supplier is making", () => {
+  it("the upholstery manager can't start or mark ready by hand; the warehouse lists it under its supplier", async () => {
+    const c = await shortContract(sales, [["كنبة 3", 1], ["فوتيه", 2]], { "كنبة 3": 1 }, "انتريهات");
+    const pr = await contractRequest(manager, c, "فوتيه");
+    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(3) })).rejects.toThrow(/اتطلب من المورد/);
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "ايوب" });
+    await orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id });
+    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" })).rejects.toThrow();
+    const feed = await warehouseFeed();
+    expect(feed.fromSuppliers.find((r) => r.id === pr.id)?.supplier).toBe("ايوب");
+    expect(feed.ready.some((r) => r.id === pr.id)).toBe(false);
   });
 });
