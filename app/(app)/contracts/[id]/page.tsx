@@ -24,10 +24,11 @@ import { PromisedDateEdit } from "./promised-date";
 import { PartialApproval } from "./partial-approval";
 import { ContractTimeline } from "@/components/domain/contract-timeline";
 import { ContractDates } from "@/components/domain/contract-dates";
+import { contractDeliveries } from "@/domain/queries/places";
 import { contractMilestones } from "@/domain/contracts/milestones";
 import { contractState } from "@/domain/contracts/readiness";
 import { cairoToday, dayLabel } from "@/domain/contracts/dates";
-import { countdown, formatDateTime } from "@/lib/format";
+import { countdown, formatDateTime, formatNumber } from "@/lib/format";
 import { TRAIL_LABEL, contractUnits } from "@/domain/queries/unit-trail";
 
 export const metadata = { title: "العقد" };
@@ -56,7 +57,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const fillable = shortPieces.filter((p) => !p.custom);
   // DECISIONS 93: other showrooms that display the short pieces (the CEO approves taking them).
   const canBorrow = open && bm("shortage.fillFromStock") && !isDeferred(c);
-  const [returns, canReturn, free, settings, state, trail, elsewhere, dates] = await Promise.all([
+  const [returns, canReturn, free, settings, state, trail, elsewhere, dates, handovers] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
     open && bm("shortage.fillFromStock") ? freeCounts(prisma, fillable.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
@@ -65,6 +66,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
     contractUnits(c.id),
     canBorrow ? displayPiecesElsewhere(prisma, fillable.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, PieceBorrowOption[]>()),
     contractMilestones(prisma, [c.id]),
+    contractDeliveries(c.id),
   ]);
   const milestones = dates.get(c.id);
   // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
@@ -139,6 +141,25 @@ export default async function ContractPage({ params, searchParams }: { params: P
       </Card>
 
       {milestones ? <ContractDates m={milestones} cancelled={c.status === "CANCELLED"} /> : null}
+
+      {handovers.length ? (
+        <Section title="التسليم للعميل">
+          <ul className="space-y-2" data-testid="contract-handovers">
+            {handovers.map((h) => (
+              <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]">
+                <p>
+                  <span className="num">{formatNumber(h.units)}</span> قطعة من {h.place} — {formatDateTime(h.at)}
+                </p>
+                <p className="text-ink-2">
+                  سجّله {h.by}
+                  {h.handedBy ? <> — سلّمها <b className="text-ink">{h.handedBy}</b></> : null}
+                  {h.shippedBy ? <> — الشحن: <b className="text-ink">{h.shippedBy}</b></> : null}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       {open && c.reserveFrom && !c.farReservedAt ? (
         <div className="mb-5 rounded-[10px] border border-transit bg-transit-tint px-3 py-3 text-[15px] text-transit" data-testid="far-banner">

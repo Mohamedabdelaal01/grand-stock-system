@@ -11,6 +11,9 @@ import { PageHeader, Section, Code } from "@/components/domain/page";
 import { ContractProgress } from "@/components/domain/contract-progress";
 import { ContractBadge } from "@/components/domain/status-badge";
 import { DeliverScanner } from "./scanner";
+import { getSettings } from "@/domain/core/settings";
+import { contractDeliveries, unitPlaces } from "@/domain/queries/places";
+import { formatDateTime } from "@/lib/format";
 
 export const metadata = { title: "تسليم عقد" };
 
@@ -38,6 +41,10 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
       refusal = e.message;
     }
   }
+  // DECISIONS 106: each piece's bay and missing parts; who hands over and who carries it.
+  const places = plan ? await unitPlaces(plan.units.map((u) => u.unitId)) : new Map();
+  const { deliveryStaff, shippers } = await getSettings(prisma);
+  const handovers = await contractDeliveries(id);
   const state = refusal?.startsWith("العقد لسه مش جاهز") ? await contractState(prisma, id) : null;
   const delivered = c.pieces.reduce((s, p) => s + p.segments.filter((x) => x.kind === "delivered").reduce((a, x) => a + x.qty, 0), 0);
   const required = c.pieces.reduce((s, p) => s + p.qtyRequired, 0);
@@ -61,7 +68,13 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
                   الباقي بيتسلّم من مكانه: {plan.others.map((o) => `${o.locationName} (${o.count} قطعة)`).join("، ")}.
                 </p>
               ) : null}
-              <DeliverScanner contractId={c.id} units={plan.units.map((u) => ({ unitId: u.unitId, serial: u.serial, piece: u.piece }))} partial={!!plan.approvalId} />
+              <DeliverScanner
+                contractId={c.id}
+                units={plan.units.map((u) => ({ unitId: u.unitId, serial: u.serial, piece: u.piece, bin: places.get(u.unitId)?.bin ?? null, parts: (places.get(u.unitId)?.parts ?? []).map((p: { note: string }) => p.note) }))}
+                partial={!!plan.approvalId}
+                staff={deliveryStaff}
+                shippers={shippers}
+              />
             </>
           ) : refusal ? (
             <div role="alert" className="rounded-[10px] border border-danger bg-danger-tint px-4 py-3 text-danger">
@@ -84,6 +97,19 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
           <Section title={`التقدم: ${delivered} من ${required}`}>
             <ContractProgress pieces={c.pieces} />
           </Section>
+          {handovers.length ? (
+            <Section title="اتسلّم قبل كده">
+              <ul className="space-y-1 text-[15px]" data-testid="handovers">
+                {handovers.map((h) => (
+                  <li key={h.id}>
+                    {formatDateTime(h.at)} — {h.units} قطعة من {h.place}
+                    {h.handedBy ? ` — سلّمها ${h.handedBy}` : ""}
+                    {h.shippedBy ? ` — شحن ${h.shippedBy}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
         </div>
       </div>
     </>

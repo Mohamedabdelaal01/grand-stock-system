@@ -10,6 +10,8 @@ const BUSINESS_TABLES = [
   "integrity_alerts", "app_settings", "freed_stock_offers",
   // follow-up 01
   "production_rejections", "entity_attachments", "customer_returns", "customer_return_items",
+  // DECISIONS 106
+  "unit_missing_parts", "contract_deliveries",
 ];
 
 describe("attachments kind CHECK", () => {

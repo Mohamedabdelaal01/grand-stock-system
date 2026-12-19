@@ -137,6 +137,9 @@ const deliverSchema = z.object({
   unitIds: z.array(z.string().uuid()).min(1, { message: "امسح القطع الأول" }),
   /** Units ticked with the "اتمسح" button instead of a scan (owner 2026-12-18); audited. */
   byHand: z.array(z.string().uuid()).default([]),
+  /** DECISIONS 106: who handed it over and who carried it (the old sheet's إذن صرف). */
+  handedBy: z.string().trim().max(30).nullish().transform((x) => (x ? x : null)),
+  shippedBy: z.string().trim().max(30).nullish().transform((x) => (x ? x : null)),
 });
 
 /**
@@ -170,6 +173,9 @@ export async function deliverContract(actor: Actor, raw: z.input<typeof deliverS
       await tx.allocation.update({ where: { id: alloc.id }, data: { isActive: false, releasedAt: new Date(), releaseReason: DELIVERED_RELEASE_REASON } });
       await tx.contractRequirement.update({ where: { id: alloc.requirementId }, data: { qtyDelivered: { increment: 1 } } });
     }
+    await tx.contractDelivery.create({
+      data: { contractId: contract.id, locationId: plan.locationId, userId: actor.id, unitCount: plan.units.length, handedBy: input.handedBy, shippedBy: input.shippedBy },
+    });
     if (plan.approvalId) {
       await tx.partialDeliveryApproval.update({ where: { id: plan.approvalId }, data: { usedAt: new Date(), usedBy: actor.id } });
     }
@@ -201,6 +207,8 @@ export async function deliverContract(actor: Actor, raw: z.input<typeof deliverS
       byHand: plan.units.filter((u) => input.byHand.includes(u.unitId)).map((u) => u.serial),
       locationId: plan.locationId,
       partialApprovalId: plan.approvalId,
+      handedBy: input.handedBy,
+      shippedBy: input.shippedBy,
     });
     await emit(tx, { type: "contract", ids: [contract.id], branchId: contract.branchId });
     await emit(tx, { type: "stock" });

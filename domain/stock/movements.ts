@@ -58,7 +58,8 @@ export async function moveUnit(
   const next = planTransition(type, unit, opts);
   const updated = await tx.stockUnit.updateMany({
     where: { id: unit.id, version: unit.version },
-    data: { status: next.status, commitment: next.commitment, locationId: next.locationId, version: { increment: 1 } },
+    // DECISIONS 106: a bay belongs to a shelf; leaving it (place or status) forgets it.
+    data: { status: next.status, commitment: next.commitment, locationId: next.locationId, ...(leavesBin(unit, next) ? { bin: null } : {}), version: { increment: 1 } },
   });
   if (updated.count !== 1) {
     throw new DomainError("القطعة اتغيرت من حد تاني دلوقتي — جرّب تاني", "CONCURRENT_UPDATE", 409);
@@ -97,7 +98,7 @@ export async function applyCustomerReturn(
   const next = planCustomerReturn(unit, opts.toStatus, opts.toLocationId);
   const updated = await tx.stockUnit.updateMany({
     where: { id: unit.id, version: unit.version },
-    data: { status: next.status, commitment: next.commitment, locationId: next.locationId, version: { increment: 1 } },
+    data: { status: next.status, commitment: next.commitment, locationId: next.locationId, ...(leavesBin(unit, next) ? { bin: null } : {}), version: { increment: 1 } },
   });
   if (updated.count !== 1) throw new DomainError("القطعة اتغيرت من حد تاني دلوقتي — جرّب تاني", "CONCURRENT_UPDATE", 409);
   await tx.stockMovement.create({
@@ -133,6 +134,8 @@ export async function createUnit(
     status?: UnitStatus;
     type: Extract<MovementType, "OPENING_BALANCE" | "PRODUCTION_RECEIPT" | "COUNT_ADJUST_FOUND">;
     productionRequestId?: string | null;
+    /** DECISIONS 106: the warehouse bay it was put in, if any. */
+    bin?: string | null;
     refType?: string;
     refId?: string;
     note?: string;
@@ -151,6 +154,7 @@ export async function createUnit(
       status,
       commitment: "FREE",
       productionRequestId: input.productionRequestId ?? null,
+      bin: input.bin ?? null,
     },
   });
   await tx.stockMovement.create({
@@ -171,4 +175,42 @@ export async function createUnit(
   });
   await tx.labelQueue.create({ data: { unitId: unit.id, queuedBy: actor.id === SYSTEM_ACTOR.id ? null : actor.id } });
   return unit;
+}
+
+/**
+ * DECISIONS 106: put a locked unit in another bay of the place it is in (or take it out of any
+ * bay). Location, status and commitment stay; the BIN_CHANGE movement records from → to.
+ */
+/**
+ * DECISIONS 106: a piece keeps its bay only while it stays on a shelf in the same place. Moving it,
+ * delivering, losing, voiding or sending it on a transfer clears the bay.
+ */
+function leavesBin(unit: { locationId: string }, next: { locationId: string; status: string }) {
+  return next.locationId !== unit.locationId || !["IN_STOCK", "DAMAGED"].includes(next.status);
+}
+
+export async function setUnitBin(tx: Tx, actor: Actor, unit: LockedUnit, bin: string | null, opts: { refType?: string; refId?: string } = {}) {
+  const row = await tx.stockUnit.findUnique({ where: { id: unit.id }, select: { bin: true } });
+  const from = row?.bin ?? null;
+  if (from === bin) return false;
+  const updated = await tx.stockUnit.updateMany({ where: { id: unit.id, version: unit.version }, data: { bin, version: { increment: 1 } } });
+  if (updated.count !== 1) throw new DomainError("القطعة اتغيرت من حد تاني دلوقتي — جرّب تاني", "CONCURRENT_UPDATE", 409);
+  await tx.stockMovement.create({
+    data: {
+      unitId: unit.id,
+      type: "BIN_CHANGE",
+      fromLocationId: unit.locationId,
+      toLocationId: unit.locationId,
+      fromStatus: unit.status,
+      toStatus: unit.status,
+      fromCommitment: unit.commitment,
+      toCommitment: unit.commitment,
+      refType: opts.refType ?? null,
+      refId: opts.refId ?? null,
+      userId: actor.id === SYSTEM_ACTOR.id ? null : actor.id,
+      note: `${from ?? "من غير مكان"} ← ${bin ?? "من غير مكان"}`,
+    },
+  });
+  unit.version += 1;
+  return true;
 }

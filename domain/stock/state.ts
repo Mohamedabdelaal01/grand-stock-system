@@ -22,7 +22,7 @@ interface Rule {
 const ALIVE: readonly UnitStatus[] = ["IN_STOCK", "ON_DISPLAY", "IN_TRANSIT", "DAMAGED"];
 const ANY_C: readonly Commitment[] = ["FREE", "HELD", "RESERVED"];
 
-export const UNIT_RULES: Record<Exclude<MovementType, "OPENING_BALANCE" | "PRODUCTION_RECEIPT" | "CUSTOMER_RETURN">, Rule> = {
+export const UNIT_RULES: Record<Exclude<MovementType, "OPENING_BALANCE" | "PRODUCTION_RECEIPT" | "CUSTOMER_RETURN" | "BIN_CHANGE">, Rule> = {
   HOLD: { from: { status: ["IN_STOCK", "ON_DISPLAY"], commitment: ["FREE"] }, toStatus: "keep", toCommitment: "HELD", moves: "never" },
   RESERVE: {
     from: { status: ["IN_STOCK", "ON_DISPLAY", "IN_TRANSIT"], commitment: ["FREE", "HELD"] },

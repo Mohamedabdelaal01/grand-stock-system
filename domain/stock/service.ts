@@ -13,6 +13,7 @@ import { createUnit, lockUnit, moveUnit } from "./movements";
 import { releaseAllocation } from "@/domain/reservations/allocate";
 import { afterRelease } from "@/domain/production/offers";
 import { linkPhotosToEach, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
+import { assertBin, BIN_MESSAGES, binSchema, recordMissingParts } from "./places";
 
 export const openingBalanceSchema = z.object({
   requestId: requestIdSchema,
@@ -25,6 +26,10 @@ export const openingBalanceSchema = z.object({
         status: z.enum(["IN_STOCK", "ON_DISPLAY", "DAMAGED"]).default("IN_STOCK"),
         /** Photos of these pieces (e.g. a display set in another colour); rows with the same photos share them. */
         photoIds: z.array(uuidSchema).max(PHOTO_MAX_PER_ITEM).optional(),
+        /** DECISIONS 106: the warehouse bay these pieces are put in. */
+        bin: binSchema,
+        /** DECISIONS 106: a part missing from each of these pieces (e.g. "برواز"). */
+        missingPart: z.string().trim().max(200).nullish().transform((x) => (x ? x : null)),
       }),
     )
     .min(1, { message: "ضيف سطر واحد على الأقل" })
@@ -72,6 +77,9 @@ export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openin
       const sku = await tx.pieceSku.findUnique({ where: { id: r.pieceSkuId } });
       if (!sku || !sku.isActive) throw new DomainError("فيه قطعة مش موجودة في الكتالوج");
       const status = openingStatus(loc.type, r.status);
+      if (r.bin && loc.type !== "WAREHOUSE") throw new DomainError(BIN_MESSAGES.notWarehouse);
+      const bin = await assertBin(tx, r.bin);
+      const rowIds: string[] = [];
       for (let i = 0; i < r.qty; i++) {
         const serial = await codes.unitSerial(tx);
         const u = await createUnit(tx, actor, {
@@ -81,11 +89,13 @@ export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openin
           locationId: loc.id,
           status,
           type: "OPENING_BALANCE",
+          bin,
           refType: "opening_balance",
           refId: input.requestId,
         });
         serials.push(serial);
         ids.push(u.id);
+        rowIds.push(u.id);
         if (r.photoIds?.length) {
           const key = [...new Set(r.photoIds)].sort().join(",");
           const g = photoGroups.get(key) ?? { photoIds: [...new Set(r.photoIds)], unitIds: [] };
@@ -93,6 +103,7 @@ export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openin
           photoGroups.set(key, g);
         }
       }
+      if (r.missingPart) await recordMissingParts(tx, actor, rowIds, r.missingPart);
     }
     for (const g of photoGroups.values()) await linkPhotosToEach(tx, actor, g.photoIds, "UNIT_PHOTO", "stock_unit", g.unitIds);
     const rows = input.rows.map((r) => ({ ...r, status: openingStatus(loc.type, r.status) }));

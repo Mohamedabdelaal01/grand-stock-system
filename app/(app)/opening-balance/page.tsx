@@ -1,7 +1,7 @@
 import { requireActor } from "@/lib/auth/session";
 import { actsAs, assertCan, can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
-import { labelsEnabled } from "@/domain/core/settings";
+import { getSettings, labelsEnabled } from "@/domain/core/settings";
 import { catalogTree } from "@/domain/queries/catalog";
 import { openingPlaces } from "@/domain/stock/service";
 import { EmptyState, PageHeader } from "@/components/domain/page";
@@ -18,6 +18,7 @@ export default async function OpeningBalancePage() {
     prisma.location.findMany({ where: { isActive: true, ...openingPlaces(actor) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true, type: true } }),
     labelsEnabled(prisma),
   ]);
+  const { warehouseBins } = await getSettings(prisma);
   return (
     <>
       <PageHeader
@@ -31,7 +32,7 @@ export default async function OpeningBalancePage() {
       {tree.variants.length === 0 ? (
         <EmptyState title="الكتالوج فاضي" hint="ضيف الموديلات والألوان ومكونات الطقم من الكتالوج الأول." />
       ) : (
-        <OpeningBalanceForm tree={tree} locations={locations} labels={labels} canPrint={labels && can(actor, "labels.print")} showroom={own} />
+        <OpeningBalanceForm tree={tree} locations={locations} labels={labels} canPrint={labels && can(actor, "labels.print")} showroom={own} bins={warehouseBins} />
       )}
     </>
   );

@@ -137,6 +137,12 @@ export async function saveLocation(actor: Actor, raw: z.input<typeof locationSch
   });
 }
 
+const nameList = (tooLong: string, tooMany: string) =>
+  z
+    .array(z.string().trim().max(30, { message: tooLong }))
+    .max(80, { message: tooMany })
+    .transform((l) => [...new Set(l.filter(Boolean))]);
+
 export const settingsSchema = z.object({
   approvalHoldHours: z.coerce.number().int().min(1).max(168),
   reservationAgingDays: z.coerce.number().int().min(1).max(365),
@@ -172,6 +178,10 @@ export const settingsSchema = z.object({
     .max(60, { message: "قايمة الموردين كبيرة أوي" })
     .transform((l) => [...new Set(l.filter(Boolean))])
     .default(companyDefaults.suppliers),
+  /** Owner 2026-12-19 (DECISIONS 106): warehouse bays, delivery staff and shippers. */
+  warehouseBins: nameList("اسم المكان طويل أوي", "قايمة الأماكن كبيرة أوي").default(companyDefaults.warehouseBins),
+  deliveryStaff: nameList("الاسم طويل أوي", "القايمة كبيرة أوي").default(companyDefaults.deliveryStaff),
+  shippers: nameList("الاسم طويل أوي", "القايمة كبيرة أوي").default(companyDefaults.shippers),
   /** Owner 2026-12-19 (DECISIONS 105): QR labels and serials (off until the pieces are labelled). */
   labelsEnabled: z.boolean().default(companyDefaults.labelsEnabled),
 });
