@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { supplierDivisions } from "@/config/company";
+import { getSettings } from "@/domain/core/settings";
 import type { Actor } from "@/domain/core/actor";
 import { advanceProduction, orderFromSupplier, setFactoryInfo, setProductionSupplier } from "@/domain/production/service";
 
@@ -21,7 +22,12 @@ export async function startRequest(actor: Actor, id: string, expectedDay: string
   if (!supplierFlow) {
     return advanceProduction(actor, { requestId: randomUUID(), productionRequestId: id, to: "IN_PROGRESS", expectedReadyDate: expectedDay });
   }
-  if (!pr.supplier) await setProductionSupplier(actor, { requestId: randomUUID(), productionRequestId: id, supplier });
+  if (!pr.supplier) {
+    // The admin may have changed the list: fall back to its first name.
+    const listed = (await getSettings(prisma)).suppliers;
+    const pick = listed.includes(supplier) ? supplier : listed[0]!;
+    await setProductionSupplier(actor, { requestId: randomUUID(), productionRequestId: id, supplier: pick });
+  }
   const out = await orderFromSupplier(actor, { requestId: randomUUID(), productionRequestId: id });
   await setFactoryInfo(actor, { requestId: randomUUID(), productionRequestId: id, expectedReadyDate: expectedDay, factoryNote: pr.factoryNote });
   return out;
