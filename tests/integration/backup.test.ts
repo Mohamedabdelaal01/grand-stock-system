@@ -136,6 +136,23 @@ describe("D4 truncated dump detection", () => {
   });
 });
 
+describe("PRE_DEPLOY backup before a migration adds a table", () => {
+  it("counts only the tables that exist yet, and the restore test still matches", async () => {
+    // Production 2026-12-19: the pre-deploy backup ran before the migration that created
+    // contract_deliveries and refused to migrate ("relation does not exist").
+    await prisma.$executeRawUnsafe(`ALTER TABLE contract_deliveries RENAME TO contract_deliveries_later`);
+    try {
+      const file = path.join(work, "before-migration.dump");
+      const snap = await dumpDatabase(dbUrl(), file);
+      expect(snap.counts).not.toHaveProperty("contract_deliveries");
+      expect(snap.counts).toHaveProperty("stock_units");
+      await expect(restoreTest(dbUrl(), file, snap, new Date(Date.now() + 3000))).resolves.toMatchObject({ tables: BUSINESS_TABLES.length });
+    } finally {
+      await prisma.$executeRawUnsafe(`ALTER TABLE contract_deliveries_later RENAME TO contract_deliveries`);
+    }
+  });
+});
+
 describe("D5 PDF mirror checksum", () => {
   it("refuses to mirror a PDF whose bytes no longer match its checksum and leaves it pending", async () => {
     const bad = await makePdf(true, true);
