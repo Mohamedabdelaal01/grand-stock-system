@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { Scanner, type ScanOutcome } from "@/components/domain/scanner";
 import { Button } from "@/components/ui/button";
+import { Field, Select } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
 import { checkDeliveryScanAction, deliverContractAction } from "@/app/actions/contracts";
 import { cn } from "@/lib/utils";
@@ -14,6 +15,9 @@ interface PlanUnit {
   unitId: string;
   serial: string;
   piece: string;
+  /** DECISIONS 106: the warehouse bay to fetch it from, and parts still missing from it. */
+  bin: string | null;
+  parts: string[];
 }
 
 /**
@@ -23,11 +27,14 @@ interface PlanUnit {
  * pieces are recorded as ticked by hand in the delivery's audit. Without labels (DECISIONS 105)
  * there is no scanner: every piece is ticked "اتسلّمت" from the list.
  */
-export function DeliverScanner({ contractId, units, partial }: { contractId: string; units: PlanUnit[]; partial: boolean }) {
+export function DeliverScanner({ contractId, units, partial, staff, shippers }: { contractId: string; units: PlanUnit[]; partial: boolean; staff: string[]; shippers: string[] }) {
   const router = useRouter();
   const labels = useLabels();
   const [scanned, setScanned] = useState<string[]>([]);
   const [byHand, setByHand] = useState<string[]>([]);
+  const [handedBy, setHandedBy] = useState("");
+  const [shippedBy, setShippedBy] = useState("");
+  const missing = units.filter((u) => u.parts.length);
   const seen = useRef(new Set<string>());
   const deliver = useAction(deliverContractAction, {
     success: (r) => (r.contractDelivered ? "العقد اتسلّم بالكامل" : `اتسلّم ${r.units} قطعة`),
@@ -63,7 +70,11 @@ export function DeliverScanner({ contractId, units, partial }: { contractId: str
           return (
             <li key={u.unitId} className={cn("flex items-center gap-2 rounded-[10px] px-3 py-2", ok ? "bg-success-tint text-success" : "bg-surface")}>
               {ok ? <Check className="size-5" aria-label={labels ? "اتمسحت" : "اتعلّمت"} /> : <span className="inline-block size-5" aria-hidden />}
-              <Serial>{u.serial}</Serial>{u.piece}
+              <span className="min-w-0">
+                <Serial>{u.serial}</Serial>{u.piece}
+                {u.bin ? <span className="ms-2 rounded-full bg-band px-2 text-[14px] text-ink" data-testid="unit-bin-chip">{u.bin}</span> : null}
+                {u.parts.length ? <span className="block text-[14px] text-danger">ناقص: {u.parts.join("، ")}</span> : null}
+              </span>
               {ok ? null : (
                 <Button variant="secondary" size="sm" className="ms-auto" onClick={() => tick(u.unitId)} data-testid="tick-unit">
                   {labels ? "اتمسح" : "اتسلّمت"}
@@ -73,8 +84,33 @@ export function DeliverScanner({ contractId, units, partial }: { contractId: str
           );
         })}
       </ul>
+      {missing.length ? (
+        <p role="alert" className="rounded-[10px] border border-danger bg-danger-tint px-3 py-2 text-[15px] text-danger" data-testid="deliver-missing-parts">
+          خلي بالك: {missing.length === 1 ? "قطعة ناقصها جزء" : `${missing.length} قطع ناقصها أجزاء`} ({missing.map((u) => `${u.piece}: ${u.parts.join("، ")}`).join(" — ")}). اتفق مع العميل قبل ما تسلّم، أو كمّلها الأول.
+        </p>
+      ) : null}
+      {staff.length || shippers.length ? (
+        <div className="grid gap-x-3 sm:grid-cols-2">
+          {staff.length ? (
+            <Field label="مين بيسلّم" htmlFor="d-handed">
+              <Select id="d-handed" value={handedBy} onChange={(e) => setHandedBy(e.target.value)}>
+                <option value="">اختار</option>
+                {staff.map((x) => <option key={x} value={x}>{x}</option>)}
+              </Select>
+            </Field>
+          ) : null}
+          {shippers.length ? (
+            <Field label="الشحن" htmlFor="d-shipped">
+              <Select id="d-shipped" value={shippedBy} onChange={(e) => setShippedBy(e.target.value)}>
+                <option value="">اختار</option>
+                {shippers.map((x) => <option key={x} value={x}>{x}</option>)}
+              </Select>
+            </Field>
+          ) : null}
+        </div>
+      ) : null}
       {deliver.error ? <p role="alert" className="text-danger">{deliver.error}</p> : null}
-      <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned, byHand })}>
+      <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned, byHand, handedBy: handedBy || null, shippedBy: shippedBy || null })}>
         {deliver.pending ? "بيتسلّم..." : partial ? `سلّم ${units.length} قطعة (تسليم جزئي بموافقة)` : "سلّم العقد كله"}
       </Button>
       {!done ? (

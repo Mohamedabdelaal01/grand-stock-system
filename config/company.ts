@@ -80,6 +80,15 @@ export const settings = {
    * so turning this on later brings the labels back (the print queue keeps every new unit).
    */
   labelsEnabled: false as boolean,
+  /**
+   * Owner 2026-12-19 (DECISIONS 106): the bays inside the main warehouse, from the old warehouse
+   * sheet's "أماكن التسكين". A piece in the warehouse may carry one; ADMIN edits the list.
+   */
+  warehouseBins: ["ب1", "ب2", "ب3", "ب4", "ب5", "ح1", "ح2", "ح3", "ح4", "ح5", "مكتب", "ح مكتب"] as string[],
+  /** …who hands a delivery over to the customer (the sheet's "مسئولي التسليم"). */
+  deliveryStaff: ["يوسف", "حسام", "احمد اسماعيل", "محمد صلاح", "ياسين"] as string[],
+  /** …who carries it (the sheet's "مسئولي الشحن": drivers, the company car, an outside car). */
+  shippers: ["شريف", "هاني", "سعيد", "عمرو فايز", "الشركه", "عربيه غريبه"] as string[],
   suppliers: ["المصنع", "ايوب", "عهد", "النمراوي", "حسام", "علي", "نوح", "الفايد", "كريم", "محمد علي", "حمزه", "زغلول", "عيش", "الجحر", "ابو النور"] as string[],
 } as const;
 

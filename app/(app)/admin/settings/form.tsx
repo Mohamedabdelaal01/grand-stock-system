@@ -38,6 +38,10 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
     Object.fromEntries(factoryDivisions.map((d) => [d.code, String((initial.factoryDailySets as Record<string, number>)[d.code] ?? 0)])) as Record<DivCode, string>,
   );
   const [suppliers, setSuppliers] = useState((initial.suppliers ?? []).join("\n"));
+  const [bins, setBins] = useState((initial.warehouseBins ?? []).join("\n"));
+  const [staff, setStaff] = useState((initial.deliveryStaff ?? []).join("\n"));
+  const [shippers, setShippers] = useState((initial.shippers ?? []).join("\n"));
+  const lines = (t: string) => t.split("\n").map((x) => x.trim()).filter(Boolean);
   const [offDays, setOffDays] = useState<number[]>([...(initial.factoryOffDays ?? [])]);
   const a = useAction(saveSettingsAction, { success: "الإعدادات اتحفظت" });
   const set = <K extends keyof typeof s>(k: K, v: (typeof s)[K]) => setS((x) => ({ ...x, [k]: v }));
@@ -51,7 +55,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       className="max-w-xl rounded-[10px] border border-sand bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays, suppliers: suppliers.split("\n").map((x) => x.trim()).filter(Boolean) });
+        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays, suppliers: lines(suppliers), warehouseBins: lines(bins), deliveryStaff: lines(staff), shippers: lines(shippers) });
       }}
     >
       {num("approvalHoldHours", "مهلة مسك القطع لحد موافقة مدير الفرع (بالساعات)", "لو المدير ما وافقش في المهلة دي القطع بترجع متاحة")}
@@ -125,6 +129,17 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       </fieldset>
       <Field label="الموردين (اسم في كل سطر)" htmlFor="suppliers" hint="دي القايمة اللي بتظهر في عمود المورد في طلبات الفروع. لو شلت اسم، الطلبات القديمة بتفضل شايلاه." error={a.fieldErrors.suppliers}>
         <Textarea id="suppliers" rows={8} disabled={readOnly} value={suppliers} onChange={(e) => setSuppliers(e.target.value)} />
+      </Field>
+      <h2 className="mb-1 mt-2 text-[17px] font-bold">المخزن والتسليم</h2>
+      <p className="mb-3 text-[15px] text-ink-2">زي قوايم الشيت القديم. لو شلت اسم، القطع والتسليمات القديمة بتفضل شايلاه.</p>
+      <Field label="أماكن التسكين في المخزن (مكان في كل سطر)" htmlFor="bins" hint="الباكيات اللي المخزنجي بيختار منها مكان القطعة." error={a.fieldErrors.warehouseBins}>
+        <Textarea id="bins" rows={6} disabled={readOnly} value={bins} onChange={(e) => setBins(e.target.value)} />
+      </Field>
+      <Field label="مسئولين التسليم (اسم في كل سطر)" htmlFor="staff" error={a.fieldErrors.deliveryStaff}>
+        <Textarea id="staff" rows={5} disabled={readOnly} value={staff} onChange={(e) => setStaff(e.target.value)} />
+      </Field>
+      <Field label="الشحن (سواق أو عربية، اسم في كل سطر)" htmlFor="shippers" error={a.fieldErrors.shippers}>
+        <Textarea id="shippers" rows={5} disabled={readOnly} value={shippers} onChange={(e) => setShippers(e.target.value)} />
       </Field>
       <label className="mb-4 flex min-h-12 items-center gap-2">
         <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.partialDeliveryException} onChange={(e) => set("partialDeliveryException", e.target.checked)} />

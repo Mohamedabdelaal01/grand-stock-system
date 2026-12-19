@@ -25,6 +25,7 @@ export function ReceiveForm({
   lines,
   canReject,
   labels,
+  bins = [],
 }: {
   id: string;
   purpose: "CONTRACT" | "DISPLAY" | "STOCK";
@@ -33,8 +34,11 @@ export function ReceiveForm({
   canReject: boolean;
   /** DECISIONS 105: QR labels in use (else no print button). */
   labels: boolean;
+  /** DECISIONS 106: warehouse bays to put the good pieces in. */
+  bins?: string[];
 }) {
   const [wh, setWh] = useState(warehouses[0]?.id ?? "");
+  const [bin, setBin] = useState("");
   const [st, setSt] = useState<Record<string, LineState>>(
     Object.fromEntries(lines.map((l) => [l.id, { good: String(l.remaining), rejected: "0", reason: "", note: "", photoIds: [] }])),
   );
@@ -104,6 +108,14 @@ export function ReceiveForm({
           ))}
         </Select>
       </Field>
+      {bins.length ? (
+        <Field label="هتتسكّن في" htmlFor="rbin">
+          <Select id="rbin" value={bin} onChange={(e) => setBin(e.target.value)} className="max-w-xs">
+            <option value="">من غير مكان</option>
+            {bins.map((b) => <option key={b} value={b}>{b}</option>)}
+          </Select>
+        </Field>
+      ) : null}
       <p className="mb-1 font-medium">اللي وصل فعلاً</p>
       <ul className="mb-4 space-y-3">
         {lines.map((l) => {
@@ -183,6 +195,7 @@ export function ReceiveForm({
           a.run({
             productionRequestId: id,
             warehouseId: wh,
+            bin: bin || null,
             lines: lines.map((l) => {
               const s = st[l.id]!;
               const r = n(s.rejected);

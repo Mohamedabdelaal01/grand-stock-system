@@ -65,6 +65,7 @@ enum MovementType {
   COUNT_RELOCATE
   CUSTOMER_RETURN
   ENTRY_VOID
+  BIN_CHANGE
 }
 
 enum ContractStatus {
@@ -448,12 +449,12 @@ model PieceSku {
   qtyPerSet   Int     @default(1) @map("qty_per_set")
   isActive    Boolean @default(true) @map("is_active")
 
-  variant       Variant                 @relation(fields: [variantId], references: [id])
-  pieceType     PieceType               @relation(fields: [pieceTypeId], references: [id])
-  units         StockUnit[]
-  requirements  ContractRequirement[]
-  contractLines ContractLine[]
-  prodLines     ProductionRequestLine[]
+  variant         Variant                 @relation(fields: [variantId], references: [id])
+  pieceType       PieceType               @relation(fields: [pieceTypeId], references: [id])
+  units           StockUnit[]
+  requirements    ContractRequirement[]
+  contractLines   ContractLine[]
+  prodLines       ProductionRequestLine[]
   countQuantities CountQuantity[]
   countVariances  CountVariance[]
 
@@ -473,6 +474,8 @@ model StockUnit {
   commitment          Commitment @default(FREE)
   productionRequestId String?    @map("production_request_id") @db.Uuid
   labelPrintedAt      DateTime?  @map("label_printed_at") @db.Timestamptz(3)
+  /// Owner 2026-12-19 (DECISIONS 106): the bay inside the warehouse (ب1، ح2…); cleared when the unit leaves the place.
+  bin                 String?
   version             Int        @default(0)
   createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -487,6 +490,7 @@ model StockUnit {
   countVariances    CountVariance[]
   integrityAlerts   IntegrityAlert[]
   returnItems       CustomerReturnItem[]
+  missingParts      UnitMissingPart[]
 
   @@index([pieceSkuId, locationId, status, commitment])
   @@map("stock_units")
@@ -560,6 +564,7 @@ model Contract {
   prodRequests     ProductionRequest[]
   partialApprovals PartialDeliveryApproval[]
   returns          CustomerReturn[]
+  deliveries       ContractDelivery[]
 
   @@unique([branchId, contractNumber])
   @@index([contractNumber])
@@ -606,32 +611,31 @@ model ContractRequirement {
 }
 
 model Reservation {
-  id              String            @id @default(uuid()) @db.Uuid
-  code            String            @unique
-  contractId      String            @map("contract_id") @db.Uuid
-  branchId        String            @map("branch_id") @db.Uuid
-  requestedBy     String            @map("requested_by") @db.Uuid
-  source          ReservationSource
-  status          ReservationStatus
-  holdExpiresAt   DateTime?         @map("hold_expires_at") @db.Timestamptz(3)
-  reminderSentAt  DateTime?         @map("reminder_sent_at") @db.Timestamptz(3)
-  agingAlertedAt  DateTime?         @map("aging_alerted_at") @db.Timestamptz(3)
-  decidedBy       String?           @map("decided_by") @db.Uuid
-  decidedAt       DateTime?         @map("decided_at") @db.Timestamptz(3)
-  reason          String?
-  clientRequestId String            @unique @map("client_request_id") @db.Uuid
+  id                 String            @id @default(uuid()) @db.Uuid
+  code               String            @unique
+  contractId         String            @map("contract_id") @db.Uuid
+  branchId           String            @map("branch_id") @db.Uuid
+  requestedBy        String            @map("requested_by") @db.Uuid
+  source             ReservationSource
+  status             ReservationStatus
+  holdExpiresAt      DateTime?         @map("hold_expires_at") @db.Timestamptz(3)
+  reminderSentAt     DateTime?         @map("reminder_sent_at") @db.Timestamptz(3)
+  agingAlertedAt     DateTime?         @map("aging_alerted_at") @db.Timestamptz(3)
+  decidedBy          String?           @map("decided_by") @db.Uuid
+  decidedAt          DateTime?         @map("decided_at") @db.Timestamptz(3)
+  reason             String?
+  clientRequestId    String            @unique @map("client_request_id") @db.Uuid
   /// Owner 2026-12-17: DISPLAY_BORROW only — the showroom whose manager decides (where the set is shown).
-  approverLocationId String?        @map("approver_location_id") @db.Uuid
-  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  approverLocationId String?           @map("approver_location_id") @db.Uuid
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  contract    Contract     @relation(fields: [contractId], references: [id])
-  branch      Location     @relation("ReservationBranch", fields: [branchId], references: [id])
-  approverLocation Location? @relation("ReservationApprover", fields: [approverLocationId], references: [id])
-  allocations Allocation[]
+  contract         Contract     @relation(fields: [contractId], references: [id])
+  branch           Location     @relation("ReservationBranch", fields: [branchId], references: [id])
+  approverLocation Location?    @relation("ReservationApprover", fields: [approverLocationId], references: [id])
+  allocations      Allocation[]
 
   @@index([approverLocationId, status])
-
   @@index([status, holdExpiresAt])
   @@index([contractId])
   @@map("reservations")
@@ -935,7 +939,7 @@ model CountSession {
   createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  location  Location        @relation(fields: [locationId], references: [id])
+  location   Location        @relation(fields: [locationId], references: [id])
   entries    CountEntry[]
   variances  CountVariance[]
   quantities CountQuantity[]
@@ -1016,17 +1020,17 @@ model Notification {
 }
 
 model AuditLog {
-  id         BigInt   @id @default(autoincrement())
-  userId     String?  @map("user_id") @db.Uuid
-  action     String
-  entityType String   @map("entity_type")
-  entityId   String?  @map("entity_id")
-  before     Json?
-  after      Json?
-  ip         String?
+  id           BigInt   @id @default(autoincrement())
+  userId       String?  @map("user_id") @db.Uuid
+  action       String
+  entityType   String   @map("entity_type")
+  entityId     String?  @map("entity_id")
+  before       Json?
+  after        Json?
+  ip           String?
   /// Owner 2026-12-17: the real person when someone acted as `userId` (lib/auth/switch.ts).
-  actingUserId String? @map("acting_user_id") @db.Uuid
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  actingUserId String?  @map("acting_user_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([entityType, entityId])
   @@index([createdAt])
@@ -1281,4 +1285,41 @@ model PushDelivery {
   @@index([status, nextAttemptAt])
   @@index([userId, createdAt])
   @@map("push_deliveries")
+}
+
+/// Owner 2026-12-19 (DECISIONS 106): a small part missing from a piece that is there (برواز، رف،
+/// قرصة…), followed until the warehouse marks it completed. Never deleted; resolving fills resolved_*.
+model UnitMissingPart {
+  id          String    @id @default(uuid()) @db.Uuid
+  unitId      String    @map("unit_id") @db.Uuid
+  note        String
+  createdBy   String?   @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt  DateTime? @map("resolved_at") @db.Timestamptz(3)
+  resolvedBy  String?   @map("resolved_by") @db.Uuid
+  resolveNote String?   @map("resolve_note")
+
+  unit StockUnit @relation(fields: [unitId], references: [id])
+
+  @@index([unitId])
+  @@index([resolvedAt])
+  @@map("unit_missing_parts")
+}
+
+/// Owner 2026-12-19 (DECISIONS 106): one hand-over of a contract (or one place's part of it): who
+/// handed it over and who carried it, like the old warehouse sheet's إذن صرف. Append-only.
+model ContractDelivery {
+  id         String   @id @default(uuid()) @db.Uuid
+  contractId String   @map("contract_id") @db.Uuid
+  locationId String   @map("location_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  unitCount  Int      @map("unit_count")
+  handedBy   String?  @map("handed_by")
+  shippedBy  String?  @map("shipped_by")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  contract Contract @relation(fields: [contractId], references: [id])
+
+  @@index([contractId])
+  @@map("contract_deliveries")
 }

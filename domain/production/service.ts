@@ -25,6 +25,7 @@ import type { ReleasedUnit } from "@/domain/reservations/allocate";
 import { assertCanCancelProduction, assertReworkFromReceipt, isReceivable, productionMachine } from "./state";
 import { linkPhotos, PHOTO_MAX_PER_ITEM } from "./attachments";
 import { REJECTION_REASON_AR, REJECTION_REASONS } from "./labels";
+import { assertBin, binSchema } from "@/domain/stock/places";
 
 export const productionRequestSchema = z
   .object({
@@ -550,6 +551,8 @@ export const receiptSchema = z.object({
   requestId: requestIdSchema,
   productionRequestId: uuidSchema,
   warehouseId: uuidSchema,
+  /** DECISIONS 106: the bay the good pieces are put in (optional). */
+  bin: binSchema,
   lines: z
     .array(
       z
@@ -592,6 +595,7 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
     const supplierFlow = pr.status === "IN_PROGRESS";
     const wh = await tx.location.findUnique({ where: { id: input.warehouseId } });
     if (!wh || wh.type !== "WAREHOUSE" || !wh.isActive) throw new DomainError("اختار مخزن صحيح");
+    const bin = await assertBin(tx, input.bin);
     const receipt = await tx.productionReceipt.create({
       data: { requestId: pr.id, warehouseId: wh.id, receivedBy: actor.id },
     });
@@ -635,6 +639,7 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
           locationId: wh.id,
           type: "PRODUCTION_RECEIPT",
           productionRequestId: pr.id,
+          bin,
           refType: "production_receipt",
           refId: receipt.id,
           note: pr.code,

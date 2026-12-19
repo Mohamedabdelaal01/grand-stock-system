@@ -181,6 +181,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
             lines={r.lines.filter((l) => l.qty - l.qtyReceived > 0).map((l) => ({ id: l.id, name: l.pieceSku.pieceType.nameAr, remaining: l.qty - l.qtyReceived }))}
             canReject={can(actor, "production.reject")}
             labels={labels && can(actor, "labels.print")}
+            bins={(await getSettings(prisma)).warehouseBins}
           />
         </Section>
       ) : null}
