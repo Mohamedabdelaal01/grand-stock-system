@@ -107,6 +107,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
           <p><span className="text-ink-2">رايح لـ: </span>{r.destination.nameAr}</p>
           <p><span className="text-ink-2">اتعمل: </span>{formatDateTime(r.createdAt)}</p>
           {r.neededBy ? <p><span className="text-ink-2">محتاجه يوم: </span>{formatDay(r.neededBy)}</p> : null}
+          {r.supplier ? <p><span className="text-ink-2">المورد: </span>{r.supplier}</p> : null}
           {r.expectedReadyDate ? <p><span className="text-ink-2">المصنع متوقع يخلص: </span>{formatDay(r.expectedReadyDate)}</p> : null}
           {plan ? (
             <p className="sm:col-span-2" data-testid="queue-plan">

@@ -1,6 +1,11 @@
 import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/domain/core/errors";
-import { factoryDemand, listProduction } from "@/domain/queries/production";
+import { factoryDemand, factorySheet, listProduction } from "@/domain/queries/production";
+import { FactorySheet } from "./sheet";
+import { getSettings } from "@/domain/core/settings";
+import { cairoToday } from "@/domain/contracts/dates";
+import Link from "next/link";
+import { cn } from "@/lib/utils";
 import { EmptyState, PageHeader } from "@/components/domain/page";
 import { DemandRow } from "./demand-row";
 import { DivisionFilter } from "@/components/domain/division-filter";
@@ -16,18 +21,23 @@ import { ScheduleSummary } from "./schedule/schedule-view";
 
 export const metadata = { title: "المطلوب من المصنع" };
 
-export default async function FactoryPage({ searchParams }: { searchParams: Promise<{ div?: string }> }) {
+export default async function FactoryPage({ searchParams }: { searchParams: Promise<{ div?: string; view?: string }> }) {
   const actor = await requireActor();
   if (!canSeeFactory(actor)) throw new ForbiddenError();
-  const v = await factoryView(actor, (await searchParams).div);
+  const sp = await searchParams;
+  const v = await factoryView(actor, sp.div);
+  // Owner 2026-12-19 (DECISIONS 102): the sheet (one row per request) is the default; by model is the old view.
+  const byModel = sp.view === "models";
   const divisionIds = v.divisionId
     ? [v.divisionId]
     : (await prisma.factoryDivision.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true } })).map((d) => d.id);
-  const [demand, open, restock, schedules] = await Promise.all([
+  const [demand, open, restock, schedules, sheet, settings] = await Promise.all([
     factoryDemand(v.divisionId),
     listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined }),
     restockNeeds(v.divisionId),
     Promise.all(divisionIds.map((id) => divisionSchedule(prisma, id))).then((x) => x.filter((s): s is DivisionSchedule => !!s)),
+    byModel ? Promise.resolve([]) : factorySheet(actor, v.divisionId),
+    getSettings(prisma),
   ]);
   const waiting = await waitingRequestIds(open);
   // C3: requests whose contract waits only on this division go first (urgent still leads).
@@ -38,13 +48,48 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <PageHeader title={v.locked && v.divisionName ? `المطلوب — ${v.divisionName}` : "المطلوب"} subtitle="الطلبات المفتوحة من مديرين الفروع، متجمعة بالموديل" />
-      {!v.locked ? <DivisionFilter base="/factory" current={v.code} divisions={v.options} /> : null}
+      {!v.locked ? <DivisionFilter base={byModel ? "/factory?view=models" : "/factory"} current={v.code} divisions={v.options} /> : null}
       {schedules.map((s) => (
         <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
       ))}
       <RestockSection rows={restock} canMake={can(actor, "production.restock")} warehouse={company.warehouses[0]!.name} />
-      <h2 className="mb-2 text-lg">طلبات الفروع</h2>
-      {demand.length === 0 ? (
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg">طلبات الفروع</h2>
+        <nav aria-label="طريقة العرض" className="flex gap-2">
+          {[
+            { label: "شيت (كل طلب في سطر)", models: false },
+            { label: "بالموديل", models: true },
+          ].map((t) => {
+            const q = new URLSearchParams({ ...(t.models ? { view: "models" } : {}), ...(sp.div ? { div: sp.div } : {}) }).toString();
+            return (
+              <Link
+                key={t.label}
+                href={q ? `/factory?${q}` : "/factory"}
+                aria-current={byModel === t.models ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-11 items-center rounded-full border px-4 text-[15px]",
+                  byModel === t.models ? "border-ink bg-ink text-surface" : "border-sand-2 bg-surface hover:border-ink-2",
+                )}
+              >
+                {t.label}
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+      {!byModel ? (
+        sheet.length === 0 ? (
+          <EmptyState title="مفيش طلبات مفتوحة" hint="أول ما مدير فرع يبعت طلب تصنيع هيظهر هنا على طول." />
+        ) : (
+          <FactorySheet
+            rows={sheet}
+            suppliers={settings.suppliers}
+            canEdit={can(actor, "production.advance")}
+            canCancel={can(actor, "production.cancel")}
+            today={cairoToday()}
+          />
+        )
+      ) : demand.length === 0 ? (
         <EmptyState title="مفيش طلبات مفتوحة" hint="أول ما مدير فرع يبعت طلب تصنيع هيظهر هنا على طول." />
       ) : (
         <div className="space-y-2">

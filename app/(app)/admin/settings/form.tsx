@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
 import { saveSettingsAction } from "@/app/actions/admin";
 import type { EffectiveSettings } from "@/domain/core/settings";
@@ -36,6 +36,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
   const [daily, setDaily] = useState<Record<DivCode, string>>(
     Object.fromEntries(factoryDivisions.map((d) => [d.code, String((initial.factoryDailySets as Record<string, number>)[d.code] ?? 0)])) as Record<DivCode, string>,
   );
+  const [suppliers, setSuppliers] = useState((initial.suppliers ?? []).join("\n"));
   const [offDays, setOffDays] = useState<number[]>([...(initial.factoryOffDays ?? [])]);
   const a = useAction(saveSettingsAction, { success: "الإعدادات اتحفظت" });
   const set = <K extends keyof typeof s>(k: K, v: (typeof s)[K]) => setS((x) => ({ ...x, [k]: v }));
@@ -49,7 +50,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       className="max-w-xl rounded-[10px] border border-sand bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays });
+        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays, suppliers: suppliers.split("\n").map((x) => x.trim()).filter(Boolean) });
       }}
     >
       {num("approvalHoldHours", "مهلة مسك القطع لحد موافقة مدير الفرع (بالساعات)", "لو المدير ما وافقش في المهلة دي القطع بترجع متاحة")}
@@ -111,6 +112,9 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
         </div>
         {a.fieldErrors.factoryOffDays ? <p className="mt-1 text-danger">{a.fieldErrors.factoryOffDays}</p> : null}
       </fieldset>
+      <Field label="الموردين (اسم في كل سطر)" htmlFor="suppliers" hint="دي القايمة اللي بتظهر في عمود المورد في طلبات الفروع. لو شلت اسم، الطلبات القديمة بتفضل شايلاه." error={a.fieldErrors.suppliers}>
+        <Textarea id="suppliers" rows={8} disabled={readOnly} value={suppliers} onChange={(e) => setSuppliers(e.target.value)} />
+      </Field>
       <label className="mb-4 flex min-h-12 items-center gap-2">
         <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.partialDeliveryException} onChange={(e) => set("partialDeliveryException", e.target.checked)} />
         مدير الفرع يقدر يوافق على تسليم جزئي مرة واحدة بسبب مكتوب (استثناء)

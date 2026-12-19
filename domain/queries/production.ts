@@ -154,3 +154,69 @@ export async function factoryDemand(divisionId?: string | null) {
     })
     .sort((a, b) => (a.oldest?.getTime() ?? 0) - (b.oldest?.getTime() ?? 0));
 }
+
+export interface SheetRow {
+  id: string;
+  code: string;
+  contractNumber: string | null;
+  purpose: "CONTRACT" | "DISPLAY" | "STOCK";
+  model: string;
+  finish: string;
+  pieces: string;
+  branch: string;
+  /** The contract's promised day, else the request's "needed by" (YYYY-MM-DD). */
+  deliveryDate: string | null;
+  status: "NEW" | "IN_PROGRESS" | "READY" | "RECEIVED" | "CANCELLED";
+  supplier: string | null;
+  expected: string | null;
+  note: string | null;
+  urgent: boolean;
+  createdAt: string;
+  /** Cairo day the request was made (YYYY-MM-DD). */
+  createdDay: string;
+}
+
+const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+
+/**
+ * Owner 2026-12-19 (DECISIONS 102): the factory's "طلبات الفروع" as one sheet, one row per request
+ * like the old delivery sheet. Every open request, plus the ones closed in the last `closedDays`.
+ */
+export async function factorySheet(actor: Actor, divisionId?: string | null, closedDays = 30): Promise<SheetRow[]> {
+  const since = new Date(Date.now() - closedDays * 86_400_000);
+  const rows = await prisma.productionRequest.findMany({
+    where: {
+      AND: [
+        scopeProduction(actor),
+        divisionId ? { divisionId } : {},
+        { OR: [{ status: { in: ["NEW", "IN_PROGRESS", "READY"] } }, { updatedAt: { gte: since } }] },
+      ],
+    },
+    include: {
+      branch: true,
+      contract: { select: { contractNumber: true, promisedDeliveryDate: true } },
+      variant: { include: { model: true, finish: true } },
+      lines: { include: { pieceSku: { include: { pieceType: true } } } },
+    },
+    orderBy: [{ createdAt: "asc" }],
+    take: 1000,
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    code: r.code,
+    contractNumber: r.contract?.contractNumber ?? null,
+    purpose: r.purpose,
+    model: r.variant.model.nameAr,
+    finish: r.variant.finish.nameAr,
+    pieces: r.lines.map((l) => `${l.pieceSku.pieceType.nameAr} ${l.qty}`).join("، "),
+    branch: r.branch.nameAr,
+    deliveryDate: day(r.contract?.promisedDeliveryDate) ?? day(r.neededBy),
+    status: r.status,
+    supplier: r.supplier,
+    expected: day(r.expectedReadyDate),
+    note: r.factoryNote,
+    urgent: r.priority === "URGENT",
+    createdAt: r.createdAt.toISOString(),
+    createdDay: new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(r.createdAt),
+  }));
+}

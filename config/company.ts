@@ -69,6 +69,11 @@ export const settings = {
   leadDaysUph: 10,
   /** Days before the customer's delivery the salesperson is reminded to collect 100% (0 = off). */
   paymentReminderDays: 5,
+  /**
+   * Owner 2026-12-19 (DECISIONS 102): who makes a production request, picked per request in the
+   * factory sheet (the owner's old delivery sheet's "المورد" list). ADMIN edits it in settings.
+   */
+  suppliers: ["المصنع", "ايوب", "عهد", "النمراوي", "حسام", "علي", "نوح", "الفايد", "كريم", "محمد علي", "حمزه", "زغلول", "عيش", "الجحر", "ابو النور"] as string[],
 } as const;
 
 export type Settings = typeof settings;

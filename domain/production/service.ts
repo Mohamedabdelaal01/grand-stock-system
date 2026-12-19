@@ -16,6 +16,7 @@ import { assertCan, assertOwnBranch, roleFor } from "@/lib/permissions";
 import { assertDivisionAccess, divisionForVariant } from "@/domain/factory/divisions";
 import { evaluateCoordination } from "@/domain/factory/coordination";
 import { cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
+import { getSettings } from "@/domain/core/settings";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { afterRelease, closeOffersForRequest } from "./offers";
@@ -343,6 +344,36 @@ export async function setFactoryInfo(actor: Actor, raw: z.input<typeof factoryIn
     if (pr.contractId) await evaluateCoordination(tx, pr.contractId);
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
     return { ok: true };
+  });
+}
+
+export const supplierSchema = z.object({
+  requestId: requestIdSchema,
+  productionRequestId: uuidSchema,
+  supplier: z.string().trim().max(40).nullish(),
+});
+
+/**
+ * Owner 2026-12-19 (DECISIONS 102): the factory sheet's "المورد" column. Whoever moves the
+ * request (production.advance) picks who makes it from the settings list; empty clears it.
+ * Internal to the factory: nobody is notified.
+ */
+export async function setProductionSupplier(actor: Actor, raw: z.input<typeof supplierSchema>) {
+  assertCan(actor, "production.advance", "اختيار المورد لمدير المصنع بس");
+  const input = supplierSchema.parse(raw);
+  const supplier = input.supplier || null;
+  return idempotent(input.requestId, actor.id, "production.supplier", async (tx) => {
+    const pr = await lockRequest(tx, input.productionRequestId);
+    assertDivisionAccess(actor, pr.divisionId);
+    if (pr.status === "CANCELLED") throw new DomainError("الطلب ده ملغي");
+    if (supplier && supplier !== pr.supplier && !(await getSettings(tx)).suppliers.includes(supplier)) {
+      throw new DomainError("المورد ده مش في القايمة — الأدمن يزوده من الإعدادات", "UNKNOWN_SUPPLIER");
+    }
+    if (supplier === pr.supplier) return { supplier };
+    await tx.productionRequest.update({ where: { id: pr.id }, data: { supplier } });
+    await audit(tx, actor, "production.supplier", "production_request", pr.id, { supplier: pr.supplier }, { supplier });
+    await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
+    return { supplier };
   });
 }
 

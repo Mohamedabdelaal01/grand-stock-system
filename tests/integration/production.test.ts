@@ -8,8 +8,10 @@ import {
   createProductionRequest,
   receiveProduction,
   setFactoryInfo,
+  setProductionSupplier,
 } from "@/domain/production/service";
 import { acceptFreedOffer } from "@/domain/production/offers";
+import { factorySheet } from "@/domain/queries/production";
 import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, manager2: Actor, otherBranchManager: Actor, factory: Actor, wh: Actor;
@@ -290,5 +292,40 @@ describe("R10 contract cancel converts in-progress requests to STOCK", () => {
     expect(b.originalContractId).toBe(c.res.contractId);
     expect(b.lines.every((l) => l.requirementId === null)).toBe(true);
     expect(await prisma.notification.count({ where: { userId: factory.id, type: "production.contract_cancelled" } })).toBeGreaterThan(0);
+  });
+});
+
+describe("DECISIONS 102 factory sheet: supplier per request", () => {
+  it("factory picks a supplier from the list, clears it; others and unknown names are refused; audited", async () => {
+    const c = await shortContract();
+    const pr = await contractRequest(manager, c);
+    await expect(setProductionSupplier(manager, { requestId: rid(), productionRequestId: pr.id, supplier: "عهد" })).rejects.toThrow();
+    await expect(setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "مش موجود" })).rejects.toThrow(/مش في القايمة/);
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "عهد" });
+    expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).supplier).toBe("عهد");
+    const sheet = await factorySheet(factory);
+    const row = sheet.find((r) => r.id === pr.id)!;
+    expect(row).toMatchObject({ supplier: "عهد", status: "NEW", contractNumber: expect.any(String), pieces: "كومود 2" });
+    expect(row.deliveryDate).toBe(inDays(30));
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "" });
+    expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).supplier).toBeNull();
+    expect(await prisma.auditLog.count({ where: { entityId: pr.id, action: "production.supplier" } })).toBe(2);
+  });
+
+  it("a name later removed from the list stays on the request; cancelled requests are closed", async () => {
+    const c = await shortContract();
+    const pr = await contractRequest(manager, c);
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "ايوب" });
+    await prisma.appSetting.upsert({ where: { key: "suppliers" }, create: { key: "suppliers", value: ["المصنع"] }, update: { value: ["المصنع"] } });
+    try {
+      // Saving the same (now unlisted) name again is a no-op, not an error.
+      await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "ايوب" });
+      await expect(setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "عهد" })).rejects.toThrow(/مش في القايمة/);
+    } finally {
+      await prisma.appSetting.update({ where: { key: "suppliers" }, data: { value: ["المصنع", "ايوب", "عهد"] } });
+    }
+    await cancelProduction(factory, { requestId: rid(), productionRequestId: pr.id, reason: "الخامة مش متوفرة" });
+    await expect(setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "المصنع" })).rejects.toThrow(/ملغي/);
+    expect((await factorySheet(factory)).find((r) => r.id === pr.id)?.status).toBe("CANCELLED");
   });
 });
