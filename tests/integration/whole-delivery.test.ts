@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma, withTx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { createContractRequest, decideReservation } from "@/domain/contracts/service";
-import { advanceProduction, createProductionRequest, receiveProduction } from "@/domain/production/service";
+import { createProductionRequest, receiveProduction } from "@/domain/production/service";
+import { markReady, startRequest } from "@/prisma/demo-flow";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract, deliveryPlan } from "@/domain/contracts/delivery";
 import { contractState } from "@/domain/contracts/readiness";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
@@ -38,8 +39,8 @@ async function sofaInStockBedInFactory() {
 }
 
 async function makeAndReceive(factory: Actor, prId: string) {
-  await advanceProduction(factory, { requestId: rid(), productionRequestId: prId, to: "IN_PROGRESS", expectedReadyDate: inDays(5) });
-  await advanceProduction(factory, { requestId: rid(), productionRequestId: prId, to: "READY" });
+  await startRequest(factory, prId, inDays(5));
+  await markReady(factory, prId);
   const line = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: prId } });
   return receiveProduction(wh, { requestId: rid(), productionRequestId: prId, warehouseId: (await loc("WH1")).id, lines: [{ lineId: line.id, qty: 1 }] });
 }

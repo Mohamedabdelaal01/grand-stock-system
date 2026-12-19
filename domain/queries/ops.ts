@@ -133,13 +133,20 @@ export async function getCount(actor: Actor, id: string) {
 
 /** Warehouse manager home feed (W5–W9, R12). */
 export async function warehouseFeed() {
-  const [ready, dispatched, drafts, toApprove, labels, toDeliver, damaged] = await Promise.all([
+  const [ready, fromSuppliers, dispatched, drafts, toApprove, labels, toDeliver, damaged] = await Promise.all([
     prisma.productionRequest.findMany({
-      // DECISIONS 103: upholstery ordered from a supplier is received straight from IN_PROGRESS.
-      where: { OR: [{ status: "READY" }, { status: "IN_PROGRESS", supplierOrderedAt: { not: null } }] },
+      where: { status: "READY" },
       include: { branch: true, variant: { include: { model: true, finish: true } }, contract: { select: { contractNumber: true } } },
       orderBy: [{ priority: "desc" }, { readyAt: "asc" }],
       take: 50,
+    }),
+    // DECISIONS 103/104: upholstery ordered from a supplier comes straight to the warehouse and is
+    // received from IN_PROGRESS when the truck arrives.
+    prisma.productionRequest.findMany({
+      where: { status: "IN_PROGRESS", supplierOrderedAt: { not: null } },
+      include: { branch: true, destination: true, variant: { include: { model: true, finish: true } }, contract: { select: { contractNumber: true } }, lines: { include: { pieceSku: { include: { pieceType: true } } } } },
+      orderBy: [{ priority: "desc" }, { expectedReadyDate: "asc" }, { supplierOrderedAt: "asc" }],
+      take: 300,
     }),
     prisma.transfer.findMany({
       where: { status: "DISPATCHED", toLocation: { type: "WAREHOUSE" } },
@@ -163,7 +170,7 @@ export async function warehouseFeed() {
   ]);
   const completion = await contractsAwaitingCompletion();
   return {
-    ready, dispatched, drafts, toApprove, labels,
+    ready, fromSuppliers, dispatched, drafts, toApprove, labels,
     deliverReservations: toDeliver.length,
     deliverUnits: toDeliver.reduce((s, r) => s + r._count._all, 0),
     readyContracts: completion.ready,
