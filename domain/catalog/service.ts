@@ -237,3 +237,25 @@ export async function setVariantPieces(actor: Actor, raw: { variantId: string; i
     return { ok: true };
   });
 }
+
+/**
+ * Owner 2026-12-19 (DECISIONS 100): show only the models he sells. Every active model whose code is
+ * not in `keep` is turned off (never deleted): it leaves the contract form and catalog lists, its
+ * units stay on record. Turning a model back on is the usual catalog edit. Returns what changed.
+ */
+export async function keepOnlyModels(actor: Actor, keep: string[]) {
+  assertCan(actor, "catalog.edit");
+  const codes = [...new Set(keep.map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  if (!codes.length) throw new DomainError("لازم موديل واحد على الأقل يفضل شغال");
+  return withTx(async (tx) => {
+    const known = await tx.productModel.findMany({ where: { code: { in: codes } }, select: { code: true } });
+    const missing = codes.filter((c) => !known.some((k) => k.code === c));
+    if (missing.length) throw new DomainError(`الموديلات دي مش موجودة: ${missing.join("، ")}`);
+    const off = await tx.productModel.findMany({ where: { isActive: true, code: { notIn: codes } }, orderBy: { code: "asc" } });
+    for (const m of off) {
+      const after = await tx.productModel.update({ where: { id: m.id }, data: { isActive: false } });
+      await done(tx, actor, "model.update", "product_model", m.id, m, after);
+    }
+    return { kept: codes.length, turnedOff: off.map((m) => m.code) };
+  });
+}

@@ -70,6 +70,13 @@ async function main() {
     const { seedDemoAccounts } = await import("./seed-demo");
     await seedDemoAccounts();
   }
+  // Owner 2026-12-19 (DECISIONS 100): only these model codes stay on; the rest are turned off.
+  if (process.env.CATALOG_KEEP_MODELS) {
+    const { keepOnlyModels } = await import("../domain/catalog/service");
+    const { SYSTEM_ACTOR } = await import("../domain/core/actor");
+    const r = await keepOnlyModels(SYSTEM_ACTOR, process.env.CATALOG_KEEP_MODELS.split(","));
+    console.log("seed: catalog keep-only", JSON.stringify(r));
+  }
   // One-time stock load ordered by the owner (DECISIONS 73). Runs once per file marker.
   if (process.env.STOCK_LOAD_FILE) {
     const { readFileSync } = await import("node:fs");
