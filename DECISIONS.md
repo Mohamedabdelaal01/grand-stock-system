@@ -488,6 +488,6 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     status then reads where it went (`sheetStatusText`): "اتسلّم في المخزن", or for a showroom
     display "في الطريق لـ <فرع>" until that showroom receives the transfer, then "اتسلّم في <فرع>".
     Cancel (NEW only, from the sheet's status list or the request page) is unchanged. Wood keeps
-    the manual steps. The sheet's "اتطلب يوم" column is the day the contract was written (the
+    the manual steps. The sheet's "تاريخ كتابة العقد" column (owner's wording) is the day the contract was written (the
     request's own day when there is no contract); a new column "اتطلب من المورد" holds the
     order day, with the same date filters.

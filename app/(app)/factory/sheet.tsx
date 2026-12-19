@@ -47,7 +47,7 @@ const COLS: Col[] = [
   { key: "branch", label: "الفرع", value: (r) => r.branch, width: "min-w-24" },
   { key: "expected", label: "متوقع يجهز", value: (r) => r.expected ?? EMPTY, width: "min-w-36" },
   { key: "note", label: "ملاحظة", value: (r) => r.note ?? EMPTY, width: "min-w-48" },
-  { key: "created", label: "اتطلب يوم (العقد)", value: (r) => r.createdDay, width: "min-w-28" },
+  { key: "created", label: "تاريخ كتابة العقد", value: (r) => r.createdDay, width: "min-w-28" },
 ];
 const DATE_COLS = new Set(["delivery", "expected", "created", "ordered"]);
 const SUPPLIER_COLS = new Set(["supplier", "ordered"]);
