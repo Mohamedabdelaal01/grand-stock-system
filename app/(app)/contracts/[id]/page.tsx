@@ -23,6 +23,8 @@ import { FillFromStock } from "./fill-from-stock";
 import { PromisedDateEdit } from "./promised-date";
 import { PartialApproval } from "./partial-approval";
 import { ContractTimeline } from "@/components/domain/contract-timeline";
+import { ContractDates } from "@/components/domain/contract-dates";
+import { contractMilestones } from "@/domain/contracts/milestones";
 import { contractState } from "@/domain/contracts/readiness";
 import { cairoToday, dayLabel } from "@/domain/contracts/dates";
 import { countdown, formatDateTime } from "@/lib/format";
@@ -52,7 +54,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const shortPieces = c.pieces.filter((p) => p.qtyShort > 0);
   // DECISIONS 93: other showrooms that display the short pieces (the CEO approves taking them).
   const canBorrow = open && bm("shortage.fillFromStock") && !isDeferred(c);
-  const [returns, canReturn, free, settings, state, trail, elsewhere] = await Promise.all([
+  const [returns, canReturn, free, settings, state, trail, elsewhere, dates] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
     open && bm("shortage.fillFromStock") ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
@@ -60,7 +62,9 @@ export default async function ContractPage({ params, searchParams }: { params: P
     contractState(prisma, c.id),
     contractUnits(c.id),
     canBorrow ? displayPiecesElsewhere(prisma, shortPieces.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, PieceBorrowOption[]>()),
+    contractMilestones(prisma, [c.id]),
   ]);
+  const milestones = dates.get(c.id);
   // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
   const partlyDelivered = trail.some((u) => u.state === "DELIVERED" || u.state === "RETURNED");
   const cancelledAfterDelivery = c.status === "CANCELLED" && returns.length > 0;
@@ -131,6 +135,8 @@ export default async function ContractPage({ params, searchParams }: { params: P
           {c.cancelReason ? <p className="sm:col-span-3 text-danger">{c.status === "DELIVERED" ? "الباقي اتلغى" : "سبب الإلغاء"}: {c.cancelReason}</p> : null}
         </CardBody>
       </Card>
+
+      {milestones ? <ContractDates m={milestones} cancelled={c.status === "CANCELLED"} /> : null}
 
       {open && c.reserveFrom && !c.farReservedAt ? (
         <div className="mb-5 rounded-[10px] border border-transit bg-transit-tint px-3 py-3 text-[15px] text-transit" data-testid="far-banner">

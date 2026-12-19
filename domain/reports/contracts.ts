@@ -2,7 +2,8 @@ import { prisma, type Prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { canSeeCustomerPhone, roleFor, scopeContracts } from "@/lib/permissions";
 import { contractStates } from "@/domain/contracts/readiness";
-import { formatDate, formatDay } from "@/lib/format";
+import { contractMilestones, milestoneLabel, promisedLabel } from "@/domain/contracts/milestones";
+import { formatDate } from "@/lib/format";
 import { dayRange, queryOf, sum, type ReportColumn, type ReportDoc, type ReportParams, type ReportRow, type ReportTone } from "./doc";
 
 export type ContractBucket = "waiting" | "preparing" | "ready" | "delivered" | "cancelled";
@@ -71,11 +72,17 @@ export async function contractsReportDoc(actor: Actor, params: ReportParams): Pr
       { key: "pieces", label: "القطع", kind: "num", width: 9 },
       { key: "ready", label: "جاهز منها", kind: "num", width: 10 },
       { key: "done", label: "اتسلّم", kind: "num", width: 9 },
+      { key: "fac", label: "خلص في المصنع", kind: "date", width: 17 },
+      { key: "wh", label: "وصل المخزن", kind: "date", width: 17 },
+      { key: "cust", label: "استلمه العميل", kind: "date", width: 17 },
       { key: "promised", label: "ميعاد العميل", kind: "date", width: 13 },
       { key: "at", label: "اتعمل", kind: "date", width: 12 },
     ];
+    const dates = await contractMilestones(prisma, shown.map((r) => r.c.id));
     const tableRows: ReportRow[] = shown.map(({ c, s, bucket, late }) => {
       const b = bucketOf.get(bucket)!;
+      const m = dates.get(c.id);
+      const cancelled = c.status === "CANCELLED";
       return {
         href: `/contracts/${c.id}`,
         cells: {
@@ -88,7 +95,10 @@ export async function contractsReportDoc(actor: Actor, params: ReportParams): Pr
           pieces: c.requirements.reduce((a, r) => a + r.qtyRequired, 0),
           ready: s ? s.reserved : 0,
           done: c.requirements.reduce((a, r) => a + r.qtyDelivered, 0),
-          promised: c.promisedDeliveryDate ? formatDay(c.promisedDeliveryDate) : "—",
+          fac: m ? milestoneLabel(m.factory, cancelled) : "—",
+          wh: m ? milestoneLabel(m.warehouse, cancelled) : "—",
+          cust: m ? milestoneLabel(m.customer, cancelled) : "—",
+          promised: promisedLabel(c.promisedDeliveryDate),
           at: formatDate(c.createdAt),
         },
       };
