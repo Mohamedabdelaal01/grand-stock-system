@@ -18,7 +18,8 @@ export default async function CountsPage() {
   const manage = can(actor, "count.manage");
   const [locations, categories, counters] = manage
     ? await Promise.all([
-        prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] } }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true } }),
+        // Owner 2026-12-19: the warehouse only; showrooms are all display and aren't counted here.
+        prisma.location.findMany({ where: { isActive: true, type: "WAREHOUSE" }, orderBy: { sort: "asc" }, select: { id: true, nameAr: true } }),
         prisma.category.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true, nameAr: true } }),
         prisma.user.findMany({ where: { isActive: true, role: { in: ["COUNTER", "WAREHOUSE_MANAGER"] } }, orderBy: { nameAr: "asc" }, select: { id: true, nameAr: true, role: true } }),
       ])

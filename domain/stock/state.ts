@@ -37,7 +37,8 @@ export const UNIT_RULES: Record<Exclude<MovementType, "OPENING_BALANCE" | "PRODU
   DISPLAY_ON: { from: { status: ["IN_STOCK"], commitment: ANY_C }, toStatus: "ON_DISPLAY", toCommitment: "keep", moves: "never" },
   DISPLAY_OFF: { from: { status: ["ON_DISPLAY"], commitment: ANY_C }, toStatus: "IN_STOCK", toCommitment: "keep", moves: "never" },
   MARK_DAMAGED: { from: { status: ["IN_STOCK", "ON_DISPLAY"], commitment: ["FREE"] }, toStatus: "DAMAGED", toCommitment: "keep", moves: "never" },
-  REPAIRED: { from: { status: ["DAMAGED"], commitment: ["FREE"] }, toStatus: "IN_STOCK", toCommitment: "keep", moves: "never" },
+  /** Back to stock in the warehouse, back on display in a showroom (the caller picks). */
+  REPAIRED: { from: { status: ["DAMAGED"], commitment: ["FREE"] }, toStatus: ["IN_STOCK", "ON_DISPLAY"], toCommitment: "keep", moves: "never" },
   COUNT_ADJUST_LOST: { from: { status: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"], commitment: ["FREE"] }, toStatus: "LOST", toCommitment: "keep", moves: "never" },
   COUNT_ADJUST_FOUND: { from: { status: ["LOST"], commitment: ["FREE"] }, toStatus: "IN_STOCK", toCommitment: "FREE", moves: "optional" },
   COUNT_RELOCATE: { from: { status: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"], commitment: ANY_C }, toStatus: "keep", toCommitment: "keep", moves: "required" },

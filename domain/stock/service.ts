@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Prisma } from "@/lib/generated/prisma/client";
 import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { codes } from "@/domain/core/codes";
@@ -30,7 +31,28 @@ export const openingBalanceSchema = z.object({
     .max(200),
 });
 
-/** Opening balance / add units (WAREHOUSE_MANAGER, ADMIN). Labels are queued for printing. */
+/**
+ * Owner 2026-12-19: a showroom has no stock, everything there is on display; the warehouse has
+ * no display. A sound piece entered for a showroom is therefore ON_DISPLAY, and ON_DISPLAY is
+ * refused for the warehouse.
+ */
+export function openingStatus(locationType: string, status: "IN_STOCK" | "ON_DISPLAY" | "DAMAGED") {
+  if (locationType === "BRANCH") return status === "DAMAGED" ? "DAMAGED" : "ON_DISPLAY";
+  if (status === "ON_DISPLAY") throw new DomainError("المخزن مفيهوش معروض: القطعة يا سليمة يا تالفة");
+  return status;
+}
+
+/**
+ * Where this account records an opening balance (owner 2026-12-19): a branch manager his own
+ * showroom, the warehouse manager the warehouse only (the showrooms are not his), ADMIN any.
+ */
+export function openingPlaces(actor: Actor): Prisma.LocationWhereInput {
+  if (actsAs(actor, "units.opening", "BRANCH_MANAGER")) return { type: "BRANCH", id: actor.locationId ?? "00000000-0000-0000-0000-000000000000" };
+  if (actsAs(actor, "units.opening", "WAREHOUSE_MANAGER")) return { type: "WAREHOUSE" };
+  return { type: { in: ["WAREHOUSE", "BRANCH"] } };
+}
+
+/** Opening balance / add units (WAREHOUSE_MANAGER, ADMIN; a branch manager for his showroom). */
 export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openingBalanceSchema>) {
   assertCan(actor, "units.opening", "مش مسموحلك تضيف رصيد افتتاحي");
   const input = openingBalanceSchema.parse(raw);
@@ -40,13 +62,16 @@ export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openin
   return idempotent(input.requestId, actor.id, "units.opening", async (tx) => {
     const loc = await tx.location.findUnique({ where: { id: input.locationId } });
     if (!loc || !loc.isActive || !["WAREHOUSE", "BRANCH"].includes(loc.type)) throw new DomainError("اختار مكان صحيح");
+    if (actsAs(actor, "units.opening", "WAREHOUSE_MANAGER") && loc.type !== "WAREHOUSE") {
+      throw new ForbiddenError("مدير المخزن بيسجّل رصيد المخزن بس، ورصيد كل معرض بيسجّله مدير الفرع");
+    }
     const serials: string[] = [];
     const ids: string[] = [];
     const photoGroups = new Map<string, { photoIds: string[]; unitIds: string[] }>();
     for (const r of input.rows) {
       const sku = await tx.pieceSku.findUnique({ where: { id: r.pieceSkuId } });
       if (!sku || !sku.isActive) throw new DomainError("فيه قطعة مش موجودة في الكتالوج");
-      if (r.status === "ON_DISPLAY" && loc.type !== "BRANCH") throw new DomainError("القطع المعروضة بتكون في الفروع بس");
+      const status = openingStatus(loc.type, r.status);
       for (let i = 0; i < r.qty; i++) {
         const serial = await codes.unitSerial(tx);
         const u = await createUnit(tx, actor, {
@@ -54,7 +79,7 @@ export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openin
           qrToken: crypto.randomUUID(),
           pieceSkuId: sku.id,
           locationId: loc.id,
-          status: r.status,
+          status,
           type: "OPENING_BALANCE",
           refType: "opening_balance",
           refId: input.requestId,
@@ -70,13 +95,14 @@ export async function addOpeningBalance(actor: Actor, raw: z.input<typeof openin
       }
     }
     for (const g of photoGroups.values()) await linkPhotosToEach(tx, actor, g.photoIds, "UNIT_PHOTO", "stock_unit", g.unitIds);
-    await audit(tx, actor, "units.opening", "location", loc.id, null, { rows: input.rows, serials });
+    const rows = input.rows.map((r) => ({ ...r, status: openingStatus(loc.type, r.status) }));
+    await audit(tx, actor, "units.opening", "location", loc.id, null, { rows, serials });
     await emit(tx, { type: "stock" });
     return { count: serials.length, first: serials[0], last: serials.at(-1), unitIds: ids };
   });
 }
 
-export type ConditionAction = "MARK_DAMAGED" | "REPAIRED" | "DISPLAY_ON" | "DISPLAY_OFF";
+export type ConditionAction = "MARK_DAMAGED" | "REPAIRED";
 
 /**
  * Physical-condition changes by the warehouse manager. Marking a held/reserved unit damaged
@@ -88,6 +114,9 @@ export async function changeCondition(
   input: { requestId: string; unitId: string; action: ConditionAction; note?: string | null },
 ) {
   assertCan(actor, "units.condition", "تغيير حالة القطعة لمدير المخزن");
+  // Owner 2026-12-19: showrooms are all display and the warehouse never is, so nothing is put
+  // on or taken off display by hand any more.
+  if (input.action !== "MARK_DAMAGED" && input.action !== "REPAIRED") throw new DomainError("الحركة دي مش موجودة");
   return idempotent(input.requestId, actor.id, `unit.${input.action}`, async (tx) => {
     let unit = await lockUnit(tx, input.unitId);
     const released = [];
@@ -108,7 +137,14 @@ export async function changeCondition(
       unit = await lockUnit(tx, unit.id);
     }
     const before = { status: unit.status, commitment: unit.commitment };
-    const after = await moveUnit(tx, actor, unit, input.action, { note: input.note ?? undefined, refType: "unit", refId: unit.id });
+    // A repaired showroom piece goes back on display, a warehouse piece back to stock.
+    const place = await tx.location.findUniqueOrThrow({ where: { id: unit.locationId }, select: { type: true } });
+    const after = await moveUnit(tx, actor, unit, input.action, {
+      note: input.note ?? undefined,
+      refType: "unit",
+      refId: unit.id,
+      ...(input.action === "REPAIRED" ? { toStatus: place.type === "BRANCH" ? ("ON_DISPLAY" as const) : ("IN_STOCK" as const) } : {}),
+    });
     if (input.action === "REPAIRED") released.push({ unitId: unit.id, pieceSkuId: unit.pieceSkuId });
     await audit(tx, actor, `unit.${input.action.toLowerCase()}`, "stock_unit", unit.id, before, {
       status: after.status,

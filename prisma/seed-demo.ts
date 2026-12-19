@@ -194,16 +194,17 @@ export async function seedDemo() {
   // Display sets in the branches.
   const display: [string, string][] = [["NSR", "LOTUS-WHT"], ["MAD", "MODERN-BEI"], ["HLW", "FLORENCE-OAK"], ["ALX", "OSLO-GRY"], ["FSL", "SPACE-WHT"], ["AIN", "CLASSIC-BEI"]];
   let units = opening.count;
+  // Owner 2026-12-19: a showroom's balance isn't the warehouse manager's; the admin enters it here.
   for (const [b, code] of display) {
-    const r = await addOpeningBalance(wm, {
+    const r = await addOpeningBalance(admin, {
       requestId: rid(),
       locationId: loc[b]!.id,
       rows: setOf(code).map(([p, q]) => ({ pieceSkuId: variant[code]!.skus[p]!, qty: q, status: "ON_DISPLAY" as const })),
     });
     units += r.count;
   }
-  // Loose spare pieces in two branches (count demo + transfers).
-  const alxSpare = await addOpeningBalance(wm, {
+  // Loose spare pieces in a branch (on display, like everything in a showroom), for the transfers.
+  const alxSpare = await addOpeningBalance(admin, {
     requestId: rid(),
     locationId: loc.ALX!.id,
     rows: [
@@ -457,7 +458,7 @@ export async function seedDemo() {
 
   // ---- transfers (3 besides the DISPLAY one created by the receipt) ----
   const freeIn = async (locationId: string, model: string, take: number) =>
-    (await prisma.stockUnit.findMany({ where: { locationId, status: "IN_STOCK", commitment: "FREE", pieceSku: { variant: { model: { code: model } } } }, take, orderBy: { serial: "asc" } })).map((u) => u.serial);
+    (await prisma.stockUnit.findMany({ where: { locationId, status: { in: ["IN_STOCK", "ON_DISPLAY"] }, commitment: "FREE", pieceSku: { variant: { model: { code: model } } } }, take, orderBy: { serial: "asc" } })).map((u) => u.serial);
   await createTransfer(wm, { requestId: rid(), fromLocationId: WH.id, toLocationId: loc.HLW!.id, reason: "REBALANCE", note: "نقل ركنات للفرع", scans: await freeIn(WH.id, "BERLIN", 2) });
   const t2 = await createTransfer(wm, { requestId: rid(), fromLocationId: WH.id, toLocationId: loc.FSL!.id, reason: "DISPLAY", scans: await freeIn(WH.id, "STAR", 2) });
   // Owner 2026-12-16: the CEO approves every transfer; the first one above is left waiting for him.
@@ -469,10 +470,10 @@ export async function seedDemo() {
   await dispatchTransfer(wm, { requestId: rid(), transferId: t3.id });
   for (const s of t3serials) await receiveTransferScan(wm, { requestId: rid(), transferId: t3.id, scan: s });
 
-  // ---- an approved count with variances (ALX, "مكملات") ----
+  // ---- an approved count with variances (the warehouse, "مكملات"; showrooms aren't counted) ----
   const cat = categories["مكملات"]!;
-  const count = await createCountSession(wm, { requestId: rid(), locationId: loc.ALX!.id, categoryId: cat, assignedTo: counter.id, isBlind: true });
-  const expected = await prisma.stockUnit.findMany({ where: { locationId: loc.ALX!.id, status: { in: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"] }, pieceSku: { variant: { model: { categoryId: cat } } } }, orderBy: { serial: "asc" } });
+  const count = await createCountSession(wm, { requestId: rid(), locationId: WH.id, categoryId: cat, assignedTo: counter.id, isBlind: true });
+  const expected = await prisma.stockUnit.findMany({ where: { locationId: WH.id, status: { in: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"] }, pieceSku: { variant: { model: { categoryId: cat } } } }, orderBy: { serial: "asc" } });
   if ((await prisma.countSession.findUniqueOrThrow({ where: { id: count.id } })).mode === "SCAN") {
     for (const u of expected.slice(1)) await scanCount(counter, { requestId: rid(), sessionId: count.id, scan: u.serial });
     await scanCount(counter, { requestId: rid(), sessionId: count.id, scan: "U-999999" });

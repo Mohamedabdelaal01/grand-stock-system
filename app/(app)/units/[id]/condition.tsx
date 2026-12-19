@@ -3,7 +3,8 @@
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { conditionAction, voidUnitAction } from "@/app/actions/ops";
 
-export function UnitConditionActions({ unitId, status, commitment }: { unitId: string; status: string; commitment: string }) {
+/** Owner 2026-12-19: a showroom piece is always on display, a warehouse piece never; no display buttons. */
+export function UnitConditionActions({ unitId, status, commitment, atBranch }: { unitId: string; status: string; commitment: string; atBranch: boolean }) {
   const actions: React.ReactNode[] = [];
   if (status === "IN_STOCK" || status === "ON_DISPLAY") {
     actions.push(
@@ -24,23 +25,9 @@ export function UnitConditionActions({ unitId, status, commitment }: { unitId: s
   }
   if (status === "DAMAGED") {
     actions.push(
-      <ConfirmAction key="fix" label="اتصلحت" variant="primary" title="القطعة اتصلحت ورجعت سليمة؟" confirmLabel="رجّعها للمخزون" reason="optional"
+      <ConfirmAction key="fix" label="اتصلحت" variant="primary" title="القطعة اتصلحت ورجعت سليمة؟" confirmLabel={atBranch ? "رجّعها للعرض" : "رجّعها للمخزون"} reason="optional"
         action={(i: { requestId: string; reason?: string }) => conditionAction({ requestId: i.requestId, unitId, action: "REPAIRED", note: i.reason })}
-        payload={{}} success="رجعت للمخزون" />,
-    );
-  }
-  if (status === "IN_STOCK") {
-    actions.push(
-      <ConfirmAction key="on" label="حطها في العرض" title="القطعة هتتحط في العرض؟" confirmLabel="حطها في العرض"
-        action={(i: { requestId: string }) => conditionAction({ requestId: i.requestId, unitId, action: "DISPLAY_ON" })}
-        payload={{}} success="بقت معروضة" />,
-    );
-  }
-  if (status === "ON_DISPLAY") {
-    actions.push(
-      <ConfirmAction key="off" label="شيلها من العرض" title="القطعة هتتشال من العرض؟" confirmLabel="شيلها"
-        action={(i: { requestId: string }) => conditionAction({ requestId: i.requestId, unitId, action: "DISPLAY_OFF" })}
-        payload={{}} success="اتشالت من العرض" />,
+        payload={{}} success={atBranch ? "رجعت للعرض" : "رجعت للمخزون"} />,
     );
   }
   if (!actions.length) return null;
