@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addContractLine, confirm, go, login, sql, uniq, inDays } from "./helpers";
+import { addContractLine, confirm, go, login, sql, uniq, pickPromised } from "./helpers";
 
 /**
  * Follow-up 02, Section 10 E2E: a sales contract queues a WhatsApp delivery for the branch
@@ -40,10 +40,10 @@ async function registerContract(page: Page, cn: string, v: VariantRow) {
   await page.locator("#cn").fill(cn);
   await page.locator("#cname").fill("عميل واتساب");
   await page.locator("#cphone").fill("01012345678");
-  await page.locator("#cpromised").fill(inDays(21));
   await page.getByRole("button", { name: "التالي: القطع" }).click();
   await addContractLine(page, { modelId: v.model_id, variantId: v.variant_id, qty: 1 });
   await page.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await pickPromised(page, 21);
   await page.getByRole("button", { name: "ابعت لمدير الفرع" }).click();
   await expect(page).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
   return page.url().match(/contracts\/([0-9a-f-]{36})/)![1]!;

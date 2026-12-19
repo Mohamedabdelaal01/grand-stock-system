@@ -5,6 +5,7 @@ import type { Prisma } from "@/lib/generated/prisma/client";
 import type { Actor } from "@/domain/core/actor";
 import { NotFoundError } from "@/domain/core/errors";
 import { actsAs, canSeeCustomerPhone, scopeContracts } from "@/lib/permissions";
+import { isCustomFinishCode } from "@/domain/catalog/color-spec";
 import { requirementStatus } from "@/domain/contracts/requirements";
 
 export type SegmentKind = "held" | "reserved" | "ready" | "production" | "delivered" | "returned" | "short";
@@ -27,6 +28,8 @@ export interface PieceProgress {
   modelImage: string | null;
   finishName: string;
   variantId: string;
+  /** Custom colour: made by the factory for this contract, never filled from stock (DECISIONS 101). */
+  custom: boolean;
   qtyRequired: number;
   qtyShort: number;
   segments: Segment[];
@@ -109,6 +112,7 @@ export async function contractProgress(contractIds: string[]): Promise<Map<strin
       modelImage: r.pieceSku.variant.model.imageUrl,
       finishName: r.pieceSku.variant.finish.nameAr,
       variantId: r.pieceSku.variantId,
+      custom: isCustomFinishCode(r.pieceSku.variant.finish.code),
       qtyRequired: r.qtyRequired,
       qtyShort: s.qtyShort,
       segments: segs,

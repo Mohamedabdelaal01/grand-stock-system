@@ -10,6 +10,7 @@ import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { lockRequirements } from "./requirements";
 import { isDeferred } from "./far";
 import { createBorrowReservation, holdBorrowedUnits, lockDisplayPieces, notifyBorrowRequested } from "@/domain/reservations/borrow";
+import { CUSTOM_MADE_MESSAGE, isCustomPiece } from "@/domain/reservations/allocate";
 
 export const borrowShortageSchema = z.object({
   requestId: requestIdSchema,
@@ -49,6 +50,7 @@ export async function borrowShortageFromDisplay(actor: Actor, raw: z.input<typeo
       const st = statuses.get(id);
       if (!st || st.contractId !== contract.id) throw new NotFoundError("القطعة دي مش في العقد ده");
       if (st.qtyShort <= 0) continue;
+      if (await isCustomPiece(tx, st.pieceSkuId)) throw new DomainError(CUSTOM_MADE_MESSAGE, "CUSTOM_MADE");
       const units = await lockDisplayPieces(tx, st.pieceSkuId, st.qtyShort, from.id);
       stillShort += st.qtyShort - units.length;
       if (!units.length) continue;

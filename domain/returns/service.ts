@@ -17,7 +17,7 @@ import { applyCustomerReturn, lockUnit, moveUnit } from "@/domain/stock/movement
 import { parseScan } from "@/domain/contracts/delivery";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { assertCancelAfterReturns, assertReopenForReplacement, contractMachine } from "@/domain/contracts/state";
-import { pickFreeUnits, type ReleasedUnit } from "@/domain/reservations/allocate";
+import { CUSTOM_MADE_MESSAGE, isCustomPiece, pickFreeUnits, type ReleasedUnit } from "@/domain/reservations/allocate";
 import { afterRelease } from "@/domain/production/offers";
 import { linkPhotos, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
 import { RETURN_REASON_AR, RETURN_REASONS } from "./labels";
@@ -313,6 +313,7 @@ export async function fillShortageFromStock(actor: Actor, raw: z.input<typeof fi
     const status = (await lockRequirements(tx, [input.requirementId])).get(input.requirementId);
     if (!status || status.contractId !== contract.id) throw new NotFoundError("القطعة دي مش في العقد ده");
     if (status.qtyShort <= 0) throw new DomainError("القطعة دي مش ناقصة خلاص", "NOT_SHORT");
+    if (await isCustomPiece(tx, status.pieceSkuId)) throw new DomainError(CUSTOM_MADE_MESSAGE, "CUSTOM_MADE");
     const settings = await getSettings(tx);
     const units = await pickFreeUnits(tx, {
       pieceSkuId: status.pieceSkuId,

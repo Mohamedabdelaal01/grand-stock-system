@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { addContractLine, inDays, login, sql, uniq } from "./helpers";
+import { addContractLine, login, sql, uniq, pickPromised } from "./helpers";
 
 test("a new salesperson registers, waits, the branch manager approves, then he logs in", async ({ browser }) => {
   const ctx = await browser.newContext();
@@ -63,10 +63,10 @@ test("a contract delivered in 20 days holds nothing; the manager sends it to the
     await sales.locator("#cn").fill(no);
     await sales.locator("#cname").fill("عميل بعيد");
     await sales.locator("#cphone").fill("01012345678");
-    await sales.locator("#cpromised").fill(inDays(20));
     await sales.getByRole("button", { name: "التالي: القطع" }).click();
     await addContractLine(sales, { modelId: p!.model_id, variantId: p!.variant_id, pieceSkuId: p!.piece_sku_id, qty: 1 });
     await sales.getByRole("button", { name: "التالي: مراجعة" }).click();
+    await pickPromised(sales, 20);
     await expect(sales.getByTestId("far-note")).toContainText("مش هيتمسك حاجة من المخزن");
     await expect(sales.locator("li[data-piece]").first()).toContainText("هيتعمل في المصنع");
     await sales.getByRole("button", { name: "ابعت لمدير الفرع" }).click();

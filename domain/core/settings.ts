@@ -21,6 +21,10 @@ export const SETTING_KEYS = [
   "farReserveDays",
   "factoryDailySets",
   "factoryOffDays",
+  "leadDaysWoodStandard",
+  "leadDaysWoodCustom",
+  "leadDaysUph",
+  "paymentReminderDays",
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 

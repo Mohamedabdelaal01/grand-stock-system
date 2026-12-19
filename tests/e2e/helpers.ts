@@ -162,3 +162,17 @@ export async function addContractLine(page: Page, l: { modelId: string; variantI
   }
   await page.getByRole("button", { name: /^ضيف .*للعقد$/ }).click();
 }
+
+/**
+ * Contract review step (DECISIONS 101): the delivery date comes after the pieces and can't be
+ * before the earliest day shown. Pick `days` from today, or that earliest day if it is later.
+ */
+export async function pickPromised(page: Page, days: number) {
+  const input = page.locator("#cpromised");
+  await expect(input).toBeVisible();
+  await expect(input).toHaveAttribute("min", /\d{4}-\d\d-\d\d/);
+  const min = (await input.getAttribute("min"))!;
+  const want = inDays(days);
+  await input.fill(want > min ? want : min);
+  await expect(page.getByRole("button", { name: /سجّل|ابعت لمدير الفرع/ }).first()).toBeEnabled();
+}

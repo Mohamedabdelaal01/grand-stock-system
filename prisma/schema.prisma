@@ -529,6 +529,8 @@ model Contract {
   datesGapKey          String?        @map("dates_gap_key")
   /// Follow-up 03 D: contract.ready_for_delivery already sent for the current readiness.
   readyNotifiedAt      DateTime?      @map("ready_notified_at") @db.Timestamptz(3)
+  /// Owner 2026-12-19 (DECISIONS 101): the salesperson was reminded to collect 100% before delivery.
+  paymentRemindedAt    DateTime?      @map("payment_reminded_at") @db.Timestamptz(3)
   /// Owner 2026-12-16 (far contract): reserve stock from this day (promised − farReserveDays).
   reserveFrom          DateTime?      @map("reserve_from") @db.Date
   farApprovedAt        DateTime?      @map("far_approved_at") @db.Timestamptz(3)

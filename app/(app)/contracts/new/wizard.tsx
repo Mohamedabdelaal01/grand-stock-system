@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
 import type { ContractRequestResult, PreviewBorrow, PreviewFactory, PreviewPiece } from "@/domain/contracts/service";
+import type { EarliestDelivery } from "@/domain/contracts/earliest";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Card, CardBody } from "@/components/ui/card";
@@ -39,8 +40,6 @@ export function ContractWizard({
   isManager,
   holdHours,
   promisedRequired,
-  today,
-  factoryHints = [],
 }: {
   tree: CatalogTree;
   displayAllowed: boolean;
@@ -48,10 +47,6 @@ export function ContractWizard({
   holdHours: number;
   /** Follow-up 03 B: PROMISED_DATE_REQUIRED. */
   promisedRequired: boolean;
-  /** Cairo day (YYYY-MM-DD), the earliest allowed promised date. */
-  today: string;
-  /** Owner 2026-12-18: earliest customer delivery of one new set, per division with a daily limit. */
-  factoryHints?: { division: string; deliveryDay: string }[];
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -71,6 +66,8 @@ export function ContractWizard({
   const [far, setFar] = useState<{ reserveFrom: string; days: number } | null>(null);
   const [borrow, setBorrow] = useState<PreviewBorrow[]>([]);
   const [factory, setFactory] = useState<(PreviewFactory & { tooEarly: boolean })[]>([]);
+  // Owner 2026-12-19 (DECISIONS 101): the date comes after the pieces, never before the earliest.
+  const [earliest, setEarliest] = useState<EarliestDelivery | null>(null);
 
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<ContractRequestResult | null>(null);
@@ -81,6 +78,7 @@ export function ContractWizard({
       setFar(d.far);
       setBorrow(d.borrow);
       setFactory(d.factory);
+      setEarliest(d.earliest);
       setChanged(new Set());
     },
   });
@@ -111,7 +109,8 @@ export function ContractWizard({
   useEffect(() => {
     previewRef.current = preview;
   });
-  useLiveReview(step === 2 && !!preview && !far && !result && !createA.pending, preview, lines, (next) => {
+  useLiveReview(step === 2 && !!preview && !far && !result && !createA.pending, preview, lines, (next, nextEarliest) => {
+    setEarliest(nextEarliest);
     const prev = new Map((previewRef.current ?? []).map((p) => [p.key, p]));
     const moved = next.filter((p) => {
       const o = prev.get(p.key);
@@ -131,8 +130,6 @@ export function ContractWizard({
     if (customerName.trim().length < 2) e.customerName = "اكتب اسم العميل";
     const p = normalizeDigits(customerPhone).replace(/[\s-]/g, "");
     if (!EG_MOBILE.test(p)) e.customerPhone = "رقم الموبايل لازم يكون 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015";
-    if (promisedRequired && !promised) e.promisedDeliveryDate = "اكتب ميعاد التسليم المتفق عليه مع العميل";
-    else if (promised && promised < today) e.promisedDeliveryDate = "الميعاد لازم يكون النهارده أو بعد كده";
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -140,8 +137,27 @@ export function ContractWizard({
   async function goReview() {
     setPreview(null);
     setStep(2);
-    await previewA.run({ lines, promisedDeliveryDate: promised || null });
+    const d = await previewA.run({ lines, promisedDeliveryDate: null });
+    if (!d) return;
+    // Start on the earliest day (or keep a later day already picked) and re-check with it.
+    const day = promised && promised >= d.earliest.day ? promised : d.earliest.day;
+    setPromised(day);
+    await previewA.run({ lines, promisedDeliveryDate: day });
   }
+
+  async function choosePromised(day: string) {
+    setPromised(day);
+    if (earliest && day >= earliest.day) await previewA.run({ lines, promisedDeliveryDate: day });
+  }
+  const promisedError = !earliest
+    ? null
+    : !promised
+      ? promisedRequired
+        ? "اختار ميعاد التسليم"
+        : null
+      : promised < earliest.day
+        ? `أقرب ميعاد متاح ${weekdayLabel(earliest.day)} — مينفعش قبله`
+        : null;
 
   /** Pick (or drop) another showroom's displayed set for one SET line and re-check. */
   async function chooseBorrow(lineIndex: number, locationId: string | null) {
@@ -179,25 +195,6 @@ export function ContractWizard({
             <Field label="موبايل العميل" htmlFor="cphone" error={errors.customerPhone}>
               <Input id="cphone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} dir="ltr" inputMode="tel" placeholder="01xxxxxxxxx" aria-invalid={!!errors.customerPhone} />
             </Field>
-            <Field
-              label="ميعاد التسليم المتفق عليه مع العميل"
-              htmlFor="cpromised"
-              error={errors.promisedDeliveryDate}
-              hint="العقد بيتسلّم للعميل مرة واحدة كامل، والمصنع بيشتغل على الميعاد ده."
-            >
-              <Input id="cpromised" type="date" min={today} value={promised} onChange={(e) => setPromised(e.target.value)} dir="ltr" aria-invalid={!!errors.promisedDeliveryDate} className="w-48" />
-            </Field>
-            {factoryHints.length ? (
-              <p className="-mt-2 mb-4 text-[15px] text-ink-2" data-testid="factory-hint">
-                لو العميل عايز حاجة مش موجودة وهتتصنع: {factoryHints.map((h, i) => (
-                  <span key={h.division}>
-                    {i ? "، و" : ""}
-                    أقرب ميعاد لطقم جديد من {h.division} <b>{weekdayLabel(h.deliveryDay)}</b>
-                  </span>
-                ))}
-                .
-              </p>
-            ) : null}
             <Button variant="primary" className="w-full sm:w-auto" onClick={() => validateStep1() && setStep(1)}>
               التالي: القطع
             </Button>
@@ -246,9 +243,34 @@ export function ContractWizard({
               <p>
                 عقد رقم <bdi dir="ltr" className="font-mono">{contractNumber}</bdi> — {customerName} — <bdi dir="ltr">{customerPhone}</bdi>
               </p>
-              {promised ? <p className="text-ink-2">ميعاد التسليم: <bdi dir="ltr" className="num">{promised}</bdi></p> : null}
             </CardBody>
           </Card>
+          {earliest ? (
+            <Card className="mb-4">
+              <CardBody>
+                <p data-testid="earliest-delivery">
+                  أقرب ميعاد تسليم متاح: <b>{weekdayLabel(earliest.day)}</b>
+                </p>
+                <p className="text-[15px] text-ink-2">
+                  {earliest.longest
+                    ? `علشان ${earliest.longest.label} هيتعمل في المصنع (${earliest.longest.days} يوم)${earliest.queueDay ? "، والمصنع عنده شغل قبله" : ""}.`
+                    : "كل القطع موجودة."}
+                </p>
+                <Field label="ميعاد التسليم للعميل" htmlFor="cpromised" error={promisedError ?? undefined} hint="لو العميل عايز ميعاد أبعد غيّره. العقد بيتسلّم مرة واحدة كامل.">
+                  <Input
+                    id="cpromised"
+                    type="date"
+                    min={earliest.day}
+                    value={promised}
+                    onChange={(e) => void choosePromised(e.target.value)}
+                    dir="ltr"
+                    aria-invalid={!!promisedError}
+                    className="w-48"
+                  />
+                </Field>
+              </CardBody>
+            </Card>
+          ) : null}
           {far ? (
             <p className="mb-3 rounded-[10px] border border-transit bg-transit-tint px-3 py-2 text-[15px] text-transit" data-testid="far-note">
               ميعاد التسليم بعد أكتر من {far.days} يوم، فمش هيتمسك حاجة من المخزن. {isManager ? "القطع هتتبعت للمصنع على طول" : "بعد موافقة مدير الفرع القطع هتتبعت للمصنع"}، وهتتحجز للعقد أوتوماتيك يوم {dayLabel(far.reserveFrom)}.
@@ -354,7 +376,7 @@ export function ContractWizard({
             </Button>
             <Button
               variant="primary"
-              disabled={!preview || createA.pending}
+              disabled={!preview || !earliest || !!promisedError || previewA.pending || createA.pending}
               onClick={() =>
                 createA.run({
                   contractNumber,
@@ -387,7 +409,7 @@ export function ContractWizard({
  * A1: while the review step is open, re-run the read-only availability check whenever a stock
  * or hold event arrives for one of the pieces on screen. Nothing on the form is reset.
  */
-function useLiveReview(active: boolean, preview: PreviewPiece[] | null, lines: Line[], onFresh: (p: PreviewPiece[]) => void) {
+function useLiveReview(active: boolean, preview: PreviewPiece[] | null, lines: Line[], onFresh: (p: PreviewPiece[], earliest: EarliestDelivery) => void) {
   const { subscribe } = useLive();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(onFresh);
@@ -397,7 +419,7 @@ function useLiveReview(active: boolean, preview: PreviewPiece[] | null, lines: L
   const pieceIds = useMemo(() => new Set(preview?.map((p) => p.pieceSkuId) ?? []), [preview]);
   const recheck = useCallback(async () => {
     const res = await previewContractAction({ lines, requestId: crypto.randomUUID() }).catch(() => null);
-    if (res?.ok) latest.current(res.data.pieces);
+    if (res?.ok) latest.current(res.data.pieces, res.data.earliest);
   }, [lines]);
   useEffect(() => {
     if (!active) return;
@@ -564,12 +586,13 @@ function AddItem({
       const pieceLine = (name: string, color: string, qty: number) => {
         const v = variantFor(color);
         const ps = v.pieces.find((p) => p.name === name);
-        if (ps && qty > 0) lines.push({ variantId: v.id, kind: "PIECE", pieceSkuId: ps.id, qty, fromDisplay: d.fromDisplay });
+        // A custom colour piece is made for the contract, never taken from a showroom (DECISIONS 101).
+        if (ps && qty > 0) lines.push({ variantId: v.id, kind: "PIECE", pieceSkuId: ps.id, qty, fromDisplay: d.fromDisplay && !color });
       };
       if (d.kind === "PIECE") {
         for (const { piece, color } of picked) pieceLine(piece.name, color, info.pieceN(piece.name));
       } else if (picked.every((x) => x.color === picked[0]!.color && x.per === x.piece.qtyPerSet)) {
-        lines.push({ variantId: variantFor(picked[0]!.color).id, kind: "SET", qty: info.n, fromDisplay: d.fromDisplay });
+        lines.push({ variantId: variantFor(picked[0]!.color).id, kind: "SET", qty: info.n, fromDisplay: d.fromDisplay && !picked[0]!.color });
       } else {
         // Different colours or quantities in one set: one line per piece, each in its colour.
         for (const { piece, color, per } of picked) pieceLine(piece.name, color, per * info.n);
@@ -766,7 +789,7 @@ function DraftEditor({
           {displayAllowed ? (
             <label className="flex min-h-12 items-center gap-3">
               <input type="checkbox" checked={d.fromDisplay} onChange={(e) => onChange({ fromDisplay: e.target.checked })} className="size-5 accent-[#1C1917]" />
-              <span>من المعروض في الفروع</span>
+              <span>من المعروض في الفروع{custom ? " (للقطع الاستاندر بس، اللون الخاص بيتصنع)" : ""}</span>
             </label>
           ) : null}
         </>

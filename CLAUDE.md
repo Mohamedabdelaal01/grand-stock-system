@@ -149,6 +149,13 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Queue order changes only through `moveInQueue` (`production.reorder`, NEW requests, same
   priority). Limits live in settings `factoryDailySets` / `factoryOffDays` (0 = no queue).
 
+## Delivery dates (DECISIONS 101)
+- The promised date is picked on the contract review, never before `previewContract().earliest`
+  (`domain/contracts/earliest.ts`, enforced again in `createContractRequest`). Tests run with the
+  lead days and the wood queue at 0 (global-setup); `earliest-delivery.test.ts` turns them on.
+- Custom colour finishes (`isCustomFinishCode`: C-… / X-OTHER) are never taken from stock or a
+  showroom: keep that filter in any new unit picker.
+
 ## Reports (DECISIONS 96)
 - Each report is a builder in `domain/reports/<kind>.ts` returning a `ReportDoc` (tiles, views,
   filters, sections of cards or tables). `/reports/[kind]` renders it with `ReportView`; the API

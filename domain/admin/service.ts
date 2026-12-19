@@ -4,7 +4,7 @@ import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { DomainError, NotFoundError } from "@/domain/core/errors";
 import { SETTING_KEYS } from "@/domain/core/settings";
-import { factoryDivisions } from "@/config/company";
+import { factoryDivisions, settings as companyDefaults } from "@/config/company";
 import type { DivisionCode } from "@/domain/factory/divisions";
 import { normalizeDigits, phoneSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan } from "@/lib/permissions";
@@ -161,6 +161,11 @@ export const settingsSchema = z.object({
     .array(z.number().int().min(0).max(6))
     .max(6, { message: "المصنع لازم يشتغل يوم واحد على الأقل" })
     .transform((d) => [...new Set(d)].sort()),
+  /** Owner 2026-12-19 (DECISIONS 101): factory days per kind of piece, and the 100% payment reminder. */
+  leadDaysWoodStandard: z.coerce.number().int().min(0).max(120).default(companyDefaults.leadDaysWoodStandard),
+  leadDaysWoodCustom: z.coerce.number().int().min(0).max(120).default(companyDefaults.leadDaysWoodCustom),
+  leadDaysUph: z.coerce.number().int().min(0).max(120).default(companyDefaults.leadDaysUph),
+  paymentReminderDays: z.coerce.number().int().min(0).max(60).default(companyDefaults.paymentReminderDays),
 });
 
 export async function saveSettings(actor: Actor, raw: z.input<typeof settingsSchema>) {

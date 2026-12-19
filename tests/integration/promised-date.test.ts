@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
-import { createContractRequest, updatePromisedDate } from "@/domain/contracts/service";
+import { createContractRequest, previewContract, updatePromisedDate } from "@/domain/contracts/service";
 import { advanceProduction, createProductionRequest, setFactoryInfo } from "@/domain/production/service";
 import { contractState } from "@/domain/contracts/readiness";
 import { fillShortageFromStock } from "@/domain/returns/service";
@@ -38,9 +38,13 @@ describe("follow-up 03 B: promised delivery date on the contract", () => {
     const base = { contractNumber: number(), customerName: "عميل", customerPhone: phone, lines: [{ variantId: variant.id, kind: "SET" as const, qty: 1 }] };
     await expect(createContractRequest(sales, { ...base, requestId: rid() })).rejects.toThrow(/ميعاد التسليم المتفق عليه/);
     await expect(createContractRequest(sales, { ...base, requestId: rid(), promisedDeliveryDate: inDays(-1) })).rejects.toThrow(/النهارده أو بعد/);
-    const ok = await createContractRequest(sales, { ...base, requestId: rid(), promisedDeliveryDate: cairoToday() });
+    // DECISIONS 101: never before the earliest day we can deliver (at least tomorrow).
+    const { earliest } = await previewContract(prisma, sales, { lines: base.lines });
+    expect(earliest.day > cairoToday()).toBe(true);
+    await expect(createContractRequest(sales, { ...base, requestId: rid(), promisedDeliveryDate: cairoToday() })).rejects.toThrow(/أقرب ميعاد تسليم متاح/);
+    const ok = await createContractRequest(sales, { ...base, requestId: rid(), promisedDeliveryDate: earliest.day });
     const c = await prisma.contract.findUniqueOrThrow({ where: { id: ok.contractId } });
-    expect(c.promisedDeliveryDate!.toISOString().slice(0, 10)).toBe(cairoToday());
+    expect(c.promisedDeliveryDate!.toISOString().slice(0, 10)).toBe(earliest.day);
   });
 
   it("is optional when PROMISED_DATE_REQUIRED is false", async () => {

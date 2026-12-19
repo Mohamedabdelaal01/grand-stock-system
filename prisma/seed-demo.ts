@@ -12,7 +12,7 @@ import { hashPassword } from "@/lib/auth/password";
 import type { Actor } from "@/domain/core/actor";
 import { seedBase } from "./seed";
 import { addOpeningBalance, changeCondition } from "@/domain/stock/service";
-import { createContractRequest, decideReservation, cancelContract } from "@/domain/contracts/service";
+import { createContractRequest, decideReservation, cancelContract, previewContract } from "@/domain/contracts/service";
 import { addDays, cairoToday } from "@/domain/contracts/dates";
 import { requirementStatus } from "@/domain/contracts/requirements";
 import { deliverContract, deliveryPlan } from "@/domain/contracts/delivery";
@@ -222,12 +222,15 @@ export async function seedDemo() {
       ...codes.map((c) => ({ variantId: variant[c]!.id, kind: "SET" as const, qty: 1 })),
       ...(opts.pieces ?? []).map(([c, p, q]) => ({ variantId: variant[c]!.id, kind: "PIECE" as const, pieceSkuId: variant[c]!.skus[p]!, qty: q })),
     ];
+    // DECISIONS 101: never before the earliest day the form would allow.
+    const want = addDays(cairoToday(), opts.promisedInDays ?? 14 + (i % 4) * 7);
+    const { earliest } = await previewContract(prisma, actor, { lines });
     return createContractRequest(actor, {
       requestId: rid(),
       contractNumber: String(24100 + i * 7),
       customerName: CUSTOMERS[i % CUSTOMERS.length]!,
       customerPhone: customerPhone(i),
-      promisedDeliveryDate: addDays(cairoToday(), opts.promisedInDays ?? 14 + (i % 4) * 7),
+      promisedDeliveryDate: want < earliest.day ? earliest.day : want,
       lines,
     });
   };
