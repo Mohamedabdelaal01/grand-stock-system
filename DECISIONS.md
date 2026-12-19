@@ -426,3 +426,9 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     step shows the earliest delivery of one new set per division; the review shows, for the short
     pieces, the day the factory would finish them at the end of today's queue plus
     `productionBufferDays`, and warns (does not block) when the promised date is earlier.
+98. **Four dates on every contract** (owner, 2026-12-19): the contract page and the contracts
+    report (page + Excel) show "خلص في المصنع" (latest `ready_at` of the contract's production
+    requests), "وصل المخزن" (latest production receipt), "استلمه العميل" (`delivered_at`, or the
+    latest DELIVER movement while part is delivered) and "ميعاد العميل" (promised date). A date
+    with "(جزء)" means some of it happened and the rest hasn't yet; "لسه" = not yet; "من المخزون" =
+    nothing on the contract went to the factory. Computed on read in `domain/contracts/milestones.ts`.
