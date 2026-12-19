@@ -42,7 +42,7 @@ test("factory picks a supplier in the sheet, filters by it and by delivery dates
 });
 
 /** Owner 2026-12-19 (DECISIONS 103): one button orders upholstery from the supplier; the warehouse receives it next. */
-test("upholstery: pick a supplier, press اتطلب من المورد, the warehouse can receive it", async ({ browser }) => {
+test("upholstery: pick a supplier, press اتطلب من المورد, the warehouse finds it under that supplier", async ({ browser }) => {
   // A branch manager asks for one upholstery display set.
   const [v] = await sql<{ variant_id: string; model_id: string; code: string }>(
     `SELECT v.id variant_id, m.id model_id, m.code FROM variants v JOIN product_models m ON m.id = v.model_id
@@ -77,7 +77,18 @@ test("upholstery: pick a supplier, press اتطلب من المورد, the wareh
   expect(db[0]).toMatchObject({ status: "IN_PROGRESS" });
   expect(db[0]!.ordered).not.toBeNull();
 
+  // DECISIONS 104: no "جاهز للاستلام" for upholstery; the warehouse sees it under its supplier.
+  await go(factory, `/production/${id}`, "main");
+  await expect(factory.getByRole("button", { name: "جاهز للاستلام" })).toHaveCount(0);
+
   const wh = await login(browser, "warehouse");
-  await go(wh, `/production/${id}`, "main");
+  await go(wh, "/warehouse", "#suppliers");
+  await wh.locator("#suppliers a").filter({ hasText: "ايوب" }).click();
+  await expect(wh).toHaveURL(/supplier=/);
+  const list = wh.getByTestId("supplier-list").filter({ visible: true });
+  await expect(list.locator("a").filter({ hasText: code })).toBeVisible();
+  await expect(list.getByText("بيتصنع عند")).not.toHaveCount(0);
+  await list.locator("a").filter({ hasText: code }).click();
+  await expect(wh).toHaveURL(new RegExp(`/production/${id}`));
   await expect(wh.getByRole("heading", { name: "استلام في المخزن" })).toBeVisible();
 });
