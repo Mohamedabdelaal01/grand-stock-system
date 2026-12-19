@@ -23,7 +23,7 @@ export default async function WarehousePage() {
         action={<Button asChild variant="primary"><Link href="/deliver">سلّم لعميل</Link></Button>}
       />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="جاهز في المصنع" value={formatNumber(f.ready.length)} href="#ready" />
+        <Stat label="مستني استلام" value={formatNumber(f.ready.length)} href="#ready" />
         <Stat label="عقود جاهزة للتسليم" value={formatNumber(f.readyContracts)} href="/deliver" />
         <Stat label="ملصقات مستنية طباعة" value={formatNumber(f.labels)} href="/labels" />
         <Stat label="قطع تالفة في المخزن" value={formatNumber(f.damaged)} href="/units?status=DAMAGED" />
@@ -53,7 +53,7 @@ export default async function WarehousePage() {
       ) : null}
 
       {f.ready.length ? (
-        <Section title="جاهز للاستلام من المصنع">
+        <Section title="مستني استلام من المصنع أو المورد">
           <ul id="ready" className="space-y-2">
             {f.ready.map((r) => (
               <li key={r.id}>
@@ -66,7 +66,8 @@ export default async function WarehousePage() {
                     </span>
                   </div>
                   <p className="text-[15px] text-ink-2">
-                    <Code>{r.code}</Code> — {r.branch.nameAr} — جاهز {r.readyAt ? timeAgo(r.readyAt) : ""}
+                    <Code>{r.code}</Code> — {r.branch.nameAr} —{" "}
+                    {r.supplierOrderedAt ? `اتطلب من ${r.supplier ?? "المورد"} ${timeAgo(r.supplierOrderedAt)}` : `جاهز ${r.readyAt ? timeAgo(r.readyAt) : ""}`}
                   </p>
                 </Link>
               </li>

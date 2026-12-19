@@ -135,7 +135,8 @@ export async function getCount(actor: Actor, id: string) {
 export async function warehouseFeed() {
   const [ready, dispatched, drafts, toApprove, labels, toDeliver, damaged] = await Promise.all([
     prisma.productionRequest.findMany({
-      where: { status: "READY" },
+      // DECISIONS 103: upholstery ordered from a supplier is received straight from IN_PROGRESS.
+      where: { OR: [{ status: "READY" }, { status: "IN_PROGRESS", supplierOrderedAt: { not: null } }] },
       include: { branch: true, variant: { include: { model: true, finish: true } }, contract: { select: { contractNumber: true } } },
       orderBy: [{ priority: "desc" }, { readyAt: "asc" }],
       take: 50,

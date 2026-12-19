@@ -476,3 +476,18 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     `suppliers` (default = the old sheet's list: المصنع، ايوب، عهد، النمراوي …), edited by ADMIN in
     الإعدادات; `setProductionSupplier` refuses other divisions, names not on the list and cancelled
     requests, audited, nobody notified. Shown on the request page and in the production report.
+103. **Upholstery is ordered from the supplier with one button; the status moves by itself**
+    (owner, 2026-12-19). In the factory sheet (and on the request page) a NEW انتريهات / ركنات
+    request has "اتطلب من المورد" (needs a supplier; the request page picks it in the same step).
+    `orderFromSupplier` stamps `production_requests.supplier_ordered_at`, sets IN_PROGRESS
+    (`started_at`), expected day = today + `leadDaysUph` unless a later one is set, closes R8 offers,
+    notifies the branch, audited (`production.supplier_order`). From then nothing is manual: no
+    status dropdown, no "جاهز", `advanceProduction` refuses it; the warehouse sees it in "مستني
+    استلام" and receives it straight from IN_PROGRESS (`isReceivable`: READY, or IN_PROGRESS with
+    `supplier_ordered_at`). A partial receipt stays IN_PROGRESS; complete → RECEIVED. The sheet's
+    status then reads where it went (`sheetStatusText`): "اتسلّم في المخزن", or for a showroom
+    display "في الطريق لـ <فرع>" until that showroom receives the transfer, then "اتسلّم في <فرع>".
+    Cancel (NEW only, from the sheet's status list or the request page) is unchanged. Wood keeps
+    the manual steps. The sheet's "اتطلب يوم" column is the day the contract was written (the
+    request's own day when there is no contract); a new column "اتطلب من المورد" holds the
+    order day, with the same date filters.

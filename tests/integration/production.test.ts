@@ -9,9 +9,10 @@ import {
   receiveProduction,
   setFactoryInfo,
   setProductionSupplier,
+  orderFromSupplier,
 } from "@/domain/production/service";
 import { acceptFreedOffer } from "@/domain/production/offers";
-import { factorySheet } from "@/domain/queries/production";
+import { factorySheet, sheetStatusText } from "@/domain/queries/production";
 import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, manager2: Actor, otherBranchManager: Actor, factory: Actor, wh: Actor;
@@ -336,5 +337,55 @@ describe("DECISIONS 102 factory sheet: supplier per request (انتريهات و
     await cancelProduction(factory, { requestId: rid(), productionRequestId: pr.id, reason: "الخامة مش متوفرة" });
     await expect(setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "المصنع" })).rejects.toThrow(/ملغي/);
     expect((await factorySheet(factory)).find((r) => r.id === pr.id)?.status).toBe("CANCELLED");
+  });
+});
+
+describe("DECISIONS 103 upholstery: one button orders from the supplier, the receipt moves the status", () => {
+  const sofa = () => shortContract(sales, [["كنبة 3", 1], ["فوتيه", 2]], { "كنبة 3": 1 }, "انتريهات");
+
+  it("needs a supplier; records the day, IN_PROGRESS with a default expected day; no manual step after", async () => {
+    const c = await sofa();
+    const pr = await contractRequest(manager, c, "فوتيه");
+    await expect(orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id })).rejects.toThrow(/اختار المورد/);
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "عهد" });
+    await expect(orderFromSupplier(manager, { requestId: rid(), productionRequestId: pr.id })).rejects.toThrow();
+    const res = await orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id });
+    const p = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } });
+    expect(p.status).toBe("IN_PROGRESS");
+    expect(p.supplierOrderedAt).not.toBeNull();
+    expect(res.expectedReadyDate).toBe(inDays(0)); // leadDaysUph is 0 in the test settings
+    await expect(orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id })).rejects.toThrow(/خلاص/);
+    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" })).rejects.toThrow(/لوحدها/);
+    const row = (await factorySheet(factory)).find((r) => r.id === pr.id)!;
+    expect(row).toMatchObject({ status: "IN_PROGRESS", statusText: "تحت التصنيع", orderedDay: inDays(0) });
+    const contract = await prisma.contract.findUniqueOrThrow({ where: { id: c.res.contractId } });
+    expect(row.createdDay).toBe(new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(contract.createdAt));
+    expect(await prisma.auditLog.count({ where: { entityId: pr.id, action: "production.supplier_order" } })).toBe(1);
+  });
+
+  it("the warehouse receives it straight from IN_PROGRESS: partial stays IN_PROGRESS, complete → RECEIVED on the contract", async () => {
+    const c = await sofa();
+    const pr = await contractRequest(manager, c, "فوتيه");
+    const wh1 = await loc("WH1");
+    const line = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: pr.id } });
+    await expect(receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] })).rejects.toThrow(/مش جاهز/);
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "ايوب" });
+    await orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id });
+    await receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] });
+    expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).status).toBe("IN_PROGRESS");
+    await receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] });
+    expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).status).toBe("RECEIVED");
+    const rs = await reqStatus(c.res.contractId);
+    expect(rs.find((x) => x.pieceSkuId === c.skus["فوتيه"]!.id)!.qtyShort).toBe(0);
+    expect((await factorySheet(factory)).find((r) => r.id === pr.id)?.statusText).toBe("اتسلّم في المخزن");
+  });
+
+  it("wood is not ordered from a supplier; a showroom display reads where it is", async () => {
+    const c = await shortContract();
+    const pr = await contractRequest(manager, c);
+    await expect(orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id })).rejects.toThrow(/للانتريهات والركنات بس/);
+    expect(sheetStatusText("RECEIVED", "DISPLAY", { status: "DISPATCHED", toLocation: { nameAr: "فرع حلوان" } })).toBe("في الطريق لـ فرع حلوان");
+    expect(sheetStatusText("RECEIVED", "DISPLAY", { status: "RECEIVED", toLocation: { nameAr: "فرع حلوان" } })).toBe("اتسلّم في فرع حلوان");
+    expect(sheetStatusText("RECEIVED", "CONTRACT")).toBe("اتسلّم في المخزن");
   });
 });

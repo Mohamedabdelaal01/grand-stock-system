@@ -15,6 +15,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Table, TD, TH, THead, TR } from "@/components/ui/table";
 import { advanceProductionAction, cancelProductionAction } from "@/app/actions/production";
+import { OrderFromSupplier } from "./order-supplier";
+import { getSettings } from "@/domain/core/settings";
+import { isReceivable } from "@/domain/production/state";
+import { supplierDivisions } from "@/config/company";
 import { bytes, formatDateTime, formatDay, isoDay } from "@/lib/format";
 import { FactoryInfoForm } from "./factory-info";
 import { ReceiveForm } from "./receive-form";
@@ -54,7 +58,10 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
   const cancelAs = roleFor(actor, "production.cancel");
   const isOwnBM = cancelAs === "BRANCH_MANAGER" && actor.locationId === r.branchId;
   const isWH = can(actor, "production.receive");
-  const warehouses = isWH && r.status === "READY" ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
+  const receivable = isReceivable(r.status, r.supplierOrderedAt);
+  // DECISIONS 103: upholstery is ordered from a supplier with one button; no manual status after that.
+  const supplierFlow = (supplierDivisions as readonly string[]).includes(r.division.code);
+  const warehouses = isWH && receivable ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
   const rest = r.contract && r.status !== "CANCELLED" ? await contractState(prisma, r.contract.id) : null;
   const plan = await requestPlan(prisma, r);
   const backHref = isFactory ? "/factory/requests" : isWH ? "/warehouse" : "/production";
@@ -81,7 +88,9 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
           </span>
         }
         action={
-          isFactory && r.status === "NEW" ? (
+          isFactory && supplierFlow && r.status === "NEW" ? (
+            <OrderFromSupplier id={r.id} supplier={r.supplier} suppliers={(await getSettings(prisma)).suppliers} />
+          ) : isFactory && r.supplierOrderedAt ? undefined : isFactory && r.status === "NEW" ? (
             <StartProduction id={r.id} expected={isoDay(r.expectedReadyDate) || plan?.endDay || ""} planned={plan?.endDay ?? null} today={cairoToday()} />
           ) : isFactory && r.status === "IN_PROGRESS" ? (
             <ConfirmAction label="جاهز للاستلام" variant="primary" title="الطلب خلص وجاهز للمخزن؟" confirmLabel="جاهز" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "READY" }} success="المخزن جاله إشعار بالاستلام" />
@@ -108,6 +117,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
           <p><span className="text-ink-2">اتعمل: </span>{formatDateTime(r.createdAt)}</p>
           {r.neededBy ? <p><span className="text-ink-2">محتاجه يوم: </span>{formatDay(r.neededBy)}</p> : null}
           {r.supplier ? <p><span className="text-ink-2">المورد: </span>{r.supplier}</p> : null}
+          {r.supplierOrderedAt ? <p><span className="text-ink-2">اتطلب من المورد: </span>{formatDateTime(r.supplierOrderedAt)}</p> : null}
           {r.expectedReadyDate ? <p><span className="text-ink-2">المصنع متوقع يخلص: </span>{formatDay(r.expectedReadyDate)}</p> : null}
           {plan ? (
             <p className="sm:col-span-2" data-testid="queue-plan">
@@ -161,7 +171,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         </Section>
       ) : null}
 
-      {isWH && r.status === "READY" ? (
+      {isWH && receivable ? (
         <Section title="استلام في المخزن">
           <ReceiveForm
             id={r.id}

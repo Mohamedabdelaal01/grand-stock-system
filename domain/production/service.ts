@@ -15,14 +15,14 @@ import { qtySchema, reasonSchema, requestIdSchema, uuidSchema } from "@/domain/c
 import { assertCan, assertOwnBranch, roleFor } from "@/lib/permissions";
 import { assertDivisionAccess, divisionForVariant } from "@/domain/factory/divisions";
 import { evaluateCoordination } from "@/domain/factory/coordination";
-import { cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
+import { addDays, cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
 import { getSettings } from "@/domain/core/settings";
 import { supplierDivisions } from "@/config/company";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { afterRelease, closeOffersForRequest } from "./offers";
 import type { ReleasedUnit } from "@/domain/reservations/allocate";
-import { assertCanCancelProduction, assertReworkFromReceipt, productionMachine } from "./state";
+import { assertCanCancelProduction, assertReworkFromReceipt, isReceivable, productionMachine } from "./state";
 import { linkPhotos, PHOTO_MAX_PER_ITEM } from "./attachments";
 import { REJECTION_REASON_AR, REJECTION_REASONS } from "./labels";
 
@@ -258,6 +258,9 @@ export async function advanceProduction(
   return idempotent(input.requestId, actor.id, `production.${input.to}`, async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
     assertDivisionAccess(actor, pr.divisionId);
+    if (pr.supplierOrderedAt) {
+      throw new DomainError("الطلب ده اتطلب من المورد، والحالة بتتحدث لوحدها لما المخزن يستلم", "SUPPLIER_FLOW");
+    }
     productionMachine.assert(pr.status, input.to);
     const now = new Date();
     let expectedReadyDate = pr.expectedReadyDate;
@@ -368,8 +371,7 @@ export async function setProductionSupplier(actor: Actor, raw: z.input<typeof su
     const pr = await lockRequest(tx, input.productionRequestId);
     assertDivisionAccess(actor, pr.divisionId);
     if (pr.status === "CANCELLED") throw new DomainError("الطلب ده ملغي");
-    const division = await tx.factoryDivision.findUniqueOrThrow({ where: { id: pr.divisionId }, select: { code: true } });
-    if (!(supplierDivisions as readonly string[]).includes(division.code)) {
+    if (!(await isSupplierDivision(tx, pr.divisionId))) {
       throw new DomainError("المورد للانتريهات والركنات بس", "SUPPLIER_DIVISION");
     }
     if (supplier && supplier !== pr.supplier && !(await getSettings(tx)).suppliers.includes(supplier)) {
@@ -380,6 +382,65 @@ export async function setProductionSupplier(actor: Actor, raw: z.input<typeof su
     await audit(tx, actor, "production.supplier", "production_request", pr.id, { supplier: pr.supplier }, { supplier });
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
     return { supplier };
+  });
+}
+
+async function isSupplierDivision(tx: Tx, divisionId: string) {
+  const d = await tx.factoryDivision.findUniqueOrThrow({ where: { id: divisionId }, select: { code: true } });
+  return (supplierDivisions as readonly string[]).includes(d.code);
+}
+
+/**
+ * Owner 2026-12-19 (DECISIONS 103): "اتطلب من المورد". An upholstery request with a supplier
+ * goes NEW → IN_PROGRESS by this button only; the day is kept, the expected day defaults to
+ * today + leadDaysUph, and from then the warehouse receipt moves it (no manual READY).
+ */
+export async function orderFromSupplier(actor: Actor, input: { requestId: string; productionRequestId: string; supplier?: string | null }) {
+  assertCan(actor, "production.advance", "الطلب من المورد لمدير المصنع بس");
+  return idempotent(input.requestId, actor.id, "production.supplier_order", async (tx) => {
+    const pr = await lockRequest(tx, input.productionRequestId);
+    assertDivisionAccess(actor, pr.divisionId);
+    if (!(await isSupplierDivision(tx, pr.divisionId))) throw new DomainError("الطلب من المورد للانتريهات والركنات بس", "SUPPLIER_DIVISION");
+    if (pr.supplierOrderedAt) throw new DomainError("الطلب ده اتطلب من المورد خلاص", "ALREADY_ORDERED");
+    productionMachine.assert(pr.status, "IN_PROGRESS");
+    // The request page picks the supplier and orders in one step.
+    const picked = input.supplier?.trim() || null;
+    if (picked && picked !== pr.supplier) {
+      if (!(await getSettings(tx)).suppliers.includes(picked)) throw new DomainError("المورد ده مش في القايمة — الأدمن يزوده من الإعدادات", "UNKNOWN_SUPPLIER");
+      await audit(tx, actor, "production.supplier", "production_request", pr.id, { supplier: pr.supplier }, { supplier: picked });
+      pr.supplier = picked;
+    }
+    if (!pr.supplier) throw new DomainError("اختار المورد الأول", "SUPPLIER_REQUIRED");
+    const now = new Date();
+    const today = cairoToday(now);
+    const expected = pr.expectedReadyDate && isoOf(pr.expectedReadyDate) >= today
+      ? pr.expectedReadyDate
+      : dayDate(addDays(today, (await getSettings(tx)).leadDaysUph));
+    await tx.productionRequest.update({
+      where: { id: pr.id },
+      data: { status: "IN_PROGRESS", startedAt: now, supplierOrderedAt: now, expectedReadyDate: expected, supplier: pr.supplier },
+    });
+    await closeOffersForRequest(tx, pr.id);
+    await audit(
+      tx,
+      actor,
+      "production.supplier_order",
+      "production_request",
+      pr.id,
+      { status: pr.status, expectedReadyDate: pr.expectedReadyDate ? isoOf(pr.expectedReadyDate) : null },
+      { status: "IN_PROGRESS", supplier: pr.supplier, supplierOrderedAt: now.toISOString(), expectedReadyDate: isoOf(expected) },
+    );
+    const label = `${pr.variant.model.nameAr} ${pr.variant.finish.nameAr}${pr.contract ? ` — عقد ${pr.contract.contractNumber}` : ""}`;
+    await notifyRequester(tx, pr, `المصنع بدأ في طلب ${pr.code}`, label, {
+      event: "production.status_changed",
+      wa: { params: [pr.code, "بدأ التصنيع"], path: `/production/${pr.id}` },
+    });
+    await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
+    if (pr.contractId) {
+      await evaluateCoordination(tx, pr.contractId);
+      await emit(tx, { type: "contract", ids: [pr.contractId], branchId: pr.branchId });
+    }
+    return { status: "IN_PROGRESS" as const, orderedAt: now.toISOString(), expectedReadyDate: isoOf(expected) };
   });
 }
 
@@ -521,7 +582,9 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
   if (input.lines.some((l) => l.rejectedQty > 0)) assertCan(actor, "production.reject", "رفض القطع لمدير المخزن بس");
   return idempotent(input.requestId, actor.id, "production.receive", async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
-    if (pr.status !== "READY") throw new DomainError("الطلب ده مش جاهز للاستلام");
+    if (!isReceivable(pr.status, pr.supplierOrderedAt)) throw new DomainError("الطلب ده مش جاهز للاستلام");
+    // DECISIONS 103: ordered from a supplier → received straight from IN_PROGRESS, stays there until complete.
+    const supplierFlow = pr.status === "IN_PROGRESS";
     const wh = await tx.location.findUnique({ where: { id: input.warehouseId } });
     if (!wh || wh.type !== "WAREHOUSE" || !wh.isActive) throw new DomainError("اختار مخزن صحيح");
     const receipt = await tx.productionReceipt.create({
@@ -577,8 +640,8 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
     const complete = pr.lines.every((l) => l.qtyReceived >= l.qty);
     // B2: rejected pieces are still owed by the factory → back to IN_PROGRESS (the only backward step).
     const rework = !complete && rejected.length > 0;
-    if (rework) assertReworkFromReceipt(pr.status);
-    const newStatus = complete ? "RECEIVED" : rework ? "IN_PROGRESS" : "READY";
+    if (rework && !supplierFlow) assertReworkFromReceipt(pr.status);
+    const newStatus = complete ? "RECEIVED" : rework || supplierFlow ? "IN_PROGRESS" : "READY";
     await tx.productionRequest.update({
       where: { id: pr.id },
       data: complete
@@ -588,7 +651,7 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
           : {},
     });
     if (rework) {
-      await audit(tx, actor, "production.rework", "production_request", pr.id, { status: "READY", reworkCount: pr.reworkCount }, {
+      await audit(tx, actor, "production.rework", "production_request", pr.id, { status: pr.status, reworkCount: pr.reworkCount }, {
         status: "IN_PROGRESS",
         reworkCount: pr.reworkCount + 1,
         receiptId: receipt.id,
@@ -716,7 +779,7 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
         created.map((c) => ({ unitId: c.unitId, pieceSkuId: c.line.pieceSkuId })),
       );
     }
-    await audit(tx, actor, "production.receive", "production_request", pr.id, { status: "READY" }, {
+    await audit(tx, actor, "production.receive", "production_request", pr.id, { status: pr.status }, {
       status: newStatus,
       receiptId: receipt.id,
       units: created.map((c) => c.serial),

@@ -47,3 +47,11 @@ export function assertCanCancelProduction(role: Role, status: ProductionStatus) 
 }
 
 export const PURPOSE_AR = { CONTRACT: "عقد", DISPLAY: "عرض", STOCK: "مخزون" } as const;
+
+/**
+ * Owner 2026-12-19 (DECISIONS 103): an upholstery request ordered from a supplier
+ * (`supplier_ordered_at`) skips READY: the warehouse receives it straight from IN_PROGRESS.
+ */
+export function isReceivable(status: ProductionStatus, supplierOrderedAt: Date | string | null | undefined) {
+  return status === "READY" || (status === "IN_PROGRESS" && !!supplierOrderedAt);
+}
