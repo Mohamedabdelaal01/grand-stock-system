@@ -520,3 +520,27 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
       layout), no print buttons, no «طباعة ملصقات» link; `/labels` explains the switch. Reports
       drop serial chips and the serial column (`withoutSerials`); the full Excel backup export
       keeps serials. Unit search also matches the piece name.
+106. **Warehouse bays, missing parts, who handed over and who carried** (owner 2026-12-19, after
+    comparing the warehouse's old Google Sheet: "نفذ اللي تشوفه صح"; the owner's team enters the
+    data, nothing is imported). Three things the sheet tracked that the system did not:
+    - **Bay (باكية)**: `stock_units.bin`, from the admin list `warehouseBins` (default ب1–ب5،
+      ح1–ح5، مكتب، ح مكتب, الإعدادات → «المخزن والتسليم»). Only for pieces in a WAREHOUSE place
+      with status IN_STOCK/DAMAGED. Picked on the opening balance (warehouse places only) and on the
+      factory receipt, changed on the unit page or several at once on `/warehouse/bins` (a chip per
+      bay with its count, plus «من غير مكان»). Each change appends a `BIN_CHANGE` movement (same
+      place/status) and an audit row (`units.bin`, WAREHOUSE_MANAGER/ADMIN). `moveUnit` clears the
+      bay when the piece leaves the shelf (another place, transfer, delivery, lost, void). A bay
+      removed from the list stays on its pieces (shown as "مش في القايمة") but takes no new ones.
+      The delivery list shows each piece's bay so the team knows where to pull it from.
+    - **Missing part (ناقصها جزء)**: a whole missing piece is simply not entered; a piece that is
+      here without a small part (برواز، رف، قرصة) gets a `unit_missing_parts` row (note, who,
+      when), open until «اتستكمل» (who, when, optional note). Recorded on the opening balance per
+      row or on the unit page; listed on `/warehouse/parts` (and the warehouse home tile).
+      `units.parts`: WAREHOUSE_MANAGER and ADMIN anywhere, BRANCH_MANAGER on his showroom's pieces
+      only. Delivering a piece with an open missing part is allowed but the delivery page shows a
+      red warning. Rows are never deleted.
+    - **Hand-over (مين سلّم ومين شحن)**: every `deliverContract` appends a `contract_deliveries`
+      row (place, user, piece count, optional `handedBy` from `deliveryStaff`, optional
+      `shippedBy` from `shippers`, both admin lists). Append-only (no update, no delete). Shown on
+      the delivery page («اتسلّم قبل كده») and the contract page («التسليم للعميل»).
+    Factory stages (the sheet's empty «مراحل التصنيع» tab) were left out: nobody filled them.

@@ -37,7 +37,7 @@ export async function borrowShortageAction(input: { requestId: string; contractI
 export async function checkDeliveryScanAction(input: { requestId: string; contractId: string; scan: string }) {
   return act((a) => checkDeliveryScan(a, input), []);
 }
-export async function deliverContractAction(input: { requestId: string; contractId: string; unitIds: string[]; byHand?: string[] }) {
+export async function deliverContractAction(input: { requestId: string; contractId: string; unitIds: string[]; byHand?: string[]; handedBy?: string | null; shippedBy?: string | null }) {
   return act((a) => deliverContract(a, input));
 }
 export async function approvePartialDeliveryAction(input: { requestId: string; contractId: string; unitIds: string[]; reason: string }) {

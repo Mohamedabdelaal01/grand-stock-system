@@ -52,6 +52,8 @@ export const ACTIONS = [
   "units.condition",
   "units.photos",
   "units.void",
+  "units.bin",
+  "units.parts",
   "admin.users",
   "user.signup.decide",
   "admin.locations",
@@ -78,6 +80,8 @@ export const ACTION_AR: Record<Action, { label: string; group: string }> = {
   "units.condition": { label: "يغيّر حالة قطعة (تالفة، مفقودة…)", group: "المخزون" },
   "units.photos": { label: "يضيف صور للقطع", group: "المخزون" },
   "units.void": { label: "يلغي قطعة اتسجلت غلط", group: "المخزون" },
+  "units.bin": { label: "يحدد مكان القطعة في المخزن (الباكية)", group: "المخزون" },
+  "units.parts": { label: "يسجّل الأجزاء الناقصة من قطعة ويقفلها", group: "المخزون" },
   "labels.print": { label: "يطبع الملصقات", group: "المخزون" },
   "catalog.view": { label: "يشوف الكتالوج", group: "المخزون" },
   "catalog.edit": { label: "يعدّل الكتالوج", group: "المخزون" },
@@ -176,6 +180,10 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "units.photos": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "ADMIN"),
   /** Cancel a unit registered by mistake. A branch manager: his own showroom's opening balance only. */
   "units.void": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "ADMIN"),
+  /** DECISIONS 106: the bay inside the warehouse. */
+  "units.bin": R("WAREHOUSE_MANAGER", "ADMIN"),
+  /** DECISIONS 106: a part missing from a piece. A branch manager: pieces in his showroom only. */
+  "units.parts": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER", "ADMIN"),
   "admin.users": R("ADMIN"),
   "user.signup.decide": R("BRANCH_MANAGER", "ADMIN"),
   "admin.locations": R("ADMIN"),

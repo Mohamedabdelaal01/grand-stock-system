@@ -3,6 +3,7 @@
 import { act } from "@/lib/action";
 import { acceptTransfer, cancelTransfer, createTransfer, dispatchTransfer, editTransferItems, finishTransferReceive, receiveTransferAll, receiveTransferScan, rejectTransfer } from "@/domain/transfers/service";
 import { approveCount, createCountSession, reopenOrCancelCount, scanCount, setCountQuantity, submitCount, undoCountEntry } from "@/domain/counts/service";
+import { addMissingPart, resolveMissingPart, setUnitsBin } from "@/domain/stock/places";
 import { addOpeningBalance, addUnitPhotos, changeCondition, markLabelsPrinted, voidUnit, type ConditionAction } from "@/domain/stock/service";
 
 type TransferInput = {
@@ -67,7 +68,7 @@ export async function reopenCountAction(input: { requestId: string; sessionId: s
 export async function openingBalanceAction(input: {
   requestId: string;
   locationId: string;
-  rows: { pieceSkuId: string; qty: number; status?: "IN_STOCK" | "ON_DISPLAY" | "DAMAGED"; photoIds?: string[] }[];
+  rows: { pieceSkuId: string; qty: number; status?: "IN_STOCK" | "ON_DISPLAY" | "DAMAGED"; photoIds?: string[]; bin?: string | null; missingPart?: string | null }[];
 }) {
   return act((a) => addOpeningBalance(a, input));
 }
@@ -94,4 +95,16 @@ export async function lookupUnitAction(input: { requestId: string; scan: string 
 }
 export async function voidUnitAction(input: { requestId: string; unitId: string; reason: string }) {
   return act((a) => voidUnit(a, input));
+}
+
+/** DECISIONS 106: warehouse bays and missing parts. */
+export async function setUnitsBinAction(input: { requestId: string; unitIds: string[]; bin: string | null }) {
+  return act((a) => setUnitsBin(a, input));
+}
+export async function addMissingPartAction(input: { requestId: string; unitId: string; note: string }) {
+  return act((a) => addMissingPart(a, input));
+}
+/** "اتستكمل" from a ConfirmAction: its optional reason box is the note. */
+export async function resolveMissingPartAction(input: { requestId: string; partId: string; reason?: string | null }) {
+  return act((a) => resolveMissingPart(a, { requestId: input.requestId, partId: input.partId, note: input.reason }));
 }

@@ -26,6 +26,9 @@ export const SETTING_KEYS = [
   "leadDaysUph",
   "paymentReminderDays",
   "suppliers",
+  "warehouseBins",
+  "deliveryStaff",
+  "shippers",
   "labelsEnabled",
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];

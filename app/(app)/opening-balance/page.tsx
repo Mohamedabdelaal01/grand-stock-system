@@ -1,7 +1,7 @@
 import { requireActor } from "@/lib/auth/session";
 import { actsAs, assertCan, can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
-import { labelsEnabled } from "@/domain/core/settings";
+import { getSettings, labelsEnabled } from "@/domain/core/settings";
 import { catalogTree } from "@/domain/queries/catalog";
 import { EmptyState, PageHeader } from "@/components/domain/page";
 import { OpeningBalanceForm } from "./form";
@@ -14,9 +14,10 @@ export default async function OpeningBalancePage() {
   const own = actsAs(actor, "units.opening", "BRANCH_MANAGER");
   const [tree, locations, labels] = await Promise.all([
     catalogTree(),
-    prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] }, ...(own ? { id: actor.locationId ?? "" } : {}) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true } }),
+    prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] }, ...(own ? { id: actor.locationId ?? "" } : {}) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true, type: true } }),
     labelsEnabled(prisma),
   ]);
+  const { warehouseBins } = await getSettings(prisma);
   return (
     <>
       <PageHeader
@@ -30,7 +31,7 @@ export default async function OpeningBalancePage() {
       {tree.variants.length === 0 ? (
         <EmptyState title="الكتالوج فاضي" hint="ضيف الموديلات والألوان ومكونات الطقم من الكتالوج الأول." />
       ) : (
-        <OpeningBalanceForm tree={tree} locations={locations} labels={labels} canPrint={labels && can(actor, "labels.print")} showroom={own} />
+        <OpeningBalanceForm tree={tree} locations={locations} labels={labels} canPrint={labels && can(actor, "labels.print")} showroom={own} bins={warehouseBins} />
       )}
     </>
   );

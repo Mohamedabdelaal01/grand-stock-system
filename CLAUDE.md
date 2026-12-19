@@ -168,6 +168,13 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   scan UI when off. Counts made while off are QUANTITY sessions (`setCountQuantity`). E2E runs with
   the switch on (server.sh); `no-labels.spec.ts` turns it off and back on.
 
+## Bays, missing parts, hand-overs (DECISIONS 106)
+- `stock_units.bin` changes only through `setUnitBin` (BIN_CHANGE movement) or `createUnit`;
+  `moveUnit` clears it when the piece leaves the shelf. Bays must be in settings `warehouseBins`
+  (`assertBin`). Services in `domain/stock/places.ts`, reads in `domain/queries/places.ts`.
+- `unit_missing_parts` (open until resolved) and `contract_deliveries` (append-only, one row per
+  `deliverContract`, handedBy/shippedBy from settings `deliveryStaff` / `shippers`).
+
 ## Durability (D1–D10)
 No hard deletes (triggers) · append-only ledgers · migration linter + PRE_DEPLOY backup ·
 nightly encrypted off-site dump (age public key only on the server) · PDF mirror with

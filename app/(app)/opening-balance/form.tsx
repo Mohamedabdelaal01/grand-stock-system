@@ -24,17 +24,22 @@ type Row = {
   status: St;
   color: DraftColor;
   photoIds: string[];
+  /** DECISIONS 106: the warehouse bay, and a part missing from each piece of a kind. */
+  bin: string;
+  parts: Record<string, string>;
+  partOpen: Record<string, boolean>;
 };
 const OTHER = "__other";
-const newRow = (status: St = "IN_STOCK"): Row => ({ key: Date.now() + Math.random(), modelId: "", variantId: "", qty: {}, status, color: [], photoIds: [] });
+const newRow = (status: St = "IN_STOCK"): Row => ({ key: Date.now() + Math.random(), modelId: "", variantId: "", qty: {}, status, color: [], photoIds: [], bin: "", parts: {}, partOpen: {} });
 
 const STATUS: Record<St, string> = { IN_STOCK: "سليمة في المخزن", ON_DISPLAY: "معروضة", DAMAGED: "تالفة" };
 
-export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom = false }: { tree: CatalogTree; locations: { id: string; nameAr: string }[]; labels: boolean; canPrint: boolean; showroom?: boolean }) {
+export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom = false, bins = [] }: { tree: CatalogTree; locations: { id: string; nameAr: string; type: string }[]; labels: boolean; canPrint: boolean; showroom?: boolean; bins?: string[] }) {
   /** A branch manager records his showroom: lines start as "معروضة". */
   const first: St = showroom ? "ON_DISPLAY" : "IN_STOCK";
   const [loc, setLoc] = useState(locations[0]?.id ?? "");
   const [rows, setRows] = useState<Row[]>([newRow(first)]);
+  const inWarehouse = locations.find((l) => l.id === loc)?.type === "WAREHOUSE";
   const [done, setDone] = useState<{ count: number; first?: string; last?: string; unitIds: string[] } | null>(null);
   // Colour variants made here ("لون مختلف"), merged into the catalog until the page reloads.
   const [extra, setExtra] = useState<CatalogTree["variants"]>([]);
@@ -53,9 +58,17 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
     if (!v) return [];
     return v.pieces
       .filter((p) => n(r.qty[p.id]) > 0)
-      .map((p) => ({ pieceSkuId: p.id, qty: n(r.qty[p.id]), status: r.status, photoIds: r.photoIds.length ? r.photoIds : undefined }));
+      .map((p) => ({
+        pieceSkuId: p.id,
+        qty: n(r.qty[p.id]),
+        status: r.status,
+        photoIds: r.photoIds.length ? r.photoIds : undefined,
+        bin: inWarehouse && r.bin ? r.bin : null,
+        missingPart: r.partOpen[p.id] && r.parts[p.id]?.trim() ? r.parts[p.id]!.trim() : null,
+      }));
   });
   const invalid = rows.some((r) => Object.values(r.qty).some((q) => q !== "" && (!Number.isInteger(n(q)) || n(q) < 0 || n(q) > 500)));
+  const shortPart = rows.some((r) => Object.entries(r.partOpen).some(([id, open]) => open && (r.parts[id] ?? "").trim().length === 1));
   const total = payload.reduce((s, p) => s + p.qty, 0);
   const set = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   async function applyColor(r: Row) {
@@ -118,6 +131,14 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
                   {Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </Select>
               </Field>
+              {inWarehouse && bins.length ? (
+                <Field label="مكان التسكين" htmlFor={`b${r.key}`}>
+                  <Select id={`b${r.key}`} value={r.bin} onChange={(e) => set(r.key, { bin: e.target.value })}>
+                    <option value="">من غير مكان</option>
+                    {bins.map((b) => <option key={b} value={b}>{b}</option>)}
+                  </Select>
+                </Field>
+              ) : null}
             </div>
             {r.variantId === OTHER ? (
               <div className="mb-3 space-y-3 rounded-[10px] border border-sand bg-band p-3">
@@ -138,15 +159,30 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
               </div>
             ) : null}
             {v ? (
-              <ul className="grid gap-2 sm:grid-cols-2">
-                {v.pieces.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between gap-3">
-                    <label htmlFor={`q${r.key}${p.id}`}>{p.name}</label>
-                    <Input id={`q${r.key}${p.id}`} className="w-24 text-center num" dir="ltr" inputMode="numeric" placeholder="0"
-                      value={r.qty[p.id] ?? ""} onChange={(e) => set(r.key, { qty: { ...r.qty, [p.id]: e.target.value } })} />
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="grid gap-2 sm:grid-cols-2">
+                  {v.pieces.map((p) => (
+                    <li key={p.id}>
+                      <div className="flex items-center justify-between gap-3">
+                        <label htmlFor={`q${r.key}${p.id}`}>{p.name}</label>
+                        <Input id={`q${r.key}${p.id}`} className="w-24 text-center num" dir="ltr" inputMode="numeric" placeholder="0"
+                          value={r.qty[p.id] ?? ""} onChange={(e) => set(r.key, { qty: { ...r.qty, [p.id]: e.target.value } })} />
+                      </div>
+                      {r.partOpen[p.id] ? (
+                        <Input aria-label={`الجزء الناقص من ${p.name}`} className="mt-1" placeholder="ناقصها إيه؟ مثلاً برواز" maxLength={200}
+                          value={r.parts[p.id] ?? ""} onChange={(e) => set(r.key, { parts: { ...r.parts, [p.id]: e.target.value } })} />
+                      ) : n(r.qty[p.id]) > 0 ? (
+                        <button type="button" className="mt-1 min-h-9 text-[15px] text-ink-2 underline underline-offset-4" onClick={() => set(r.key, { partOpen: { ...r.partOpen, [p.id]: true } })}>
+                          ناقصها جزء؟
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                {Object.values(r.partOpen).some(Boolean) ? (
+                  <p className="mt-2 text-[15px] text-ink-2">الجزء الناقص بيتسجل على كل قطع النوع ده في السطر. لو قطعة واحدة بس اللي ناقصة، سجّلها في سطر لوحدها. ولو القطعة كلها مش موجودة (زي الكراسي) متكتبهاش أصلاً.</p>
+                ) : null}
+              </>
             ) : null}
             {v ? (
               <div className="mt-3">
@@ -167,7 +203,7 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
         <Button variant="secondary" onClick={() => setRows((rs) => [...rs, newRow(first)])}>
           <Plus className="size-4" aria-hidden /> سطر كمان
         </Button>
-        <Button variant="primary" disabled={!loc || !total || invalid || a.pending} onClick={() => a.run({ locationId: loc, rows: payload })}>
+        <Button variant="primary" disabled={!loc || !total || invalid || shortPart || a.pending} onClick={() => a.run({ locationId: loc, rows: payload })}>
           {a.pending ? "بيتسجل..." : `سجّل ${total} قطعة`}
         </Button>
       </div>

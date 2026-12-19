@@ -64,6 +64,7 @@ const MOVE_AR: Record<string, string> = {
   COUNT_RELOCATE: "اتصحح مكانها في الجرد",
   CUSTOMER_RETURN: "مرتجع من عميل",
   ENTRY_VOID: "اتلغت — كانت متسجلة غلط",
+  BIN_CHANGE: "اتغيّر مكانها في المخزن",
 };
 export const movementLabel = (t: string) => MOVE_AR[t] ?? t;
 

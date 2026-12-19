@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { actsAs } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { labelsEnabled } from "@/domain/core/settings";
+import { binsOverview, openMissingPartsCount } from "@/domain/queries/places";
 
 export const metadata = { title: "المخزن" };
 
@@ -26,6 +27,8 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
   const supplierRows = supplierPick ? f.fromSuppliers.filter((r) => (r.supplier ?? "—") === supplierPick) : f.fromSuppliers;
   const today = cairoToday();
   const labels = await labelsEnabled(prisma);
+  // DECISIONS 106: pieces with no bay yet, and parts still missing from pieces here.
+  const [bins, missingParts] = await Promise.all([binsOverview(), openMissingPartsCount(actor)]);
   const nothing = !f.ready.length && !f.fromSuppliers.length && !f.dispatched.length && !f.drafts.length && !f.toApprove.length && !(labels && f.labels) && !f.readyContracts && !f.waiting.length;
   return (
     <>
@@ -34,12 +37,14 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
         subtitle="اللي مستنيك النهارده"
         action={<Button asChild variant="primary"><Link href="/deliver">سلّم لعميل</Link></Button>}
       />
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="جاي من الموردين" value={formatNumber(f.fromSuppliers.length)} href="#suppliers" />
         <Stat label="جاهز في المصنع" value={formatNumber(f.ready.length)} href="#ready" />
         <Stat label="عقود جاهزة للتسليم" value={formatNumber(f.readyContracts)} href="/deliver" />
         {labels ? <Stat label="ملصقات مستنية طباعة" value={formatNumber(f.labels)} href="/labels" /> : <Stat label="تحويلات جاية للمخزن" value={formatNumber(f.dispatched.length)} href="/transfers" />}
         <Stat label="قطع تالفة في المخزن" value={formatNumber(f.damaged)} href="/units?status=DAMAGED" />
+        <Stat label="قطع من غير باكية" value={formatNumber(bins.none)} href="/warehouse/bins?bin=__none" />
+        <Stat label="أجزاء ناقصة" value={formatNumber(missingParts)} href="/warehouse/parts" />
       </div>
 
       {nothing ? <EmptyState title="مفيش حاجة مستنياك دلوقتي" hint="أول ما المصنع يخلّص طلب أو تحويل يوصل هيظهر هنا." /> : null}

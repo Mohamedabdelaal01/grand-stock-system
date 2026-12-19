@@ -15,6 +15,9 @@ import { contractState } from "@/domain/contracts/readiness";
 import { TRAIL_LABEL, unitContract } from "@/domain/queries/unit-trail";
 import { photosOf, PHOTO_MAX_PER_ITEM } from "@/domain/production/attachments";
 import { UnitPhotos } from "./photos";
+import { UnitBin, UnitParts } from "./places";
+import { unitParts } from "@/domain/queries/places";
+import { getSettings } from "@/domain/core/settings";
 
 export const metadata = { title: "قطعة" };
 
@@ -47,6 +50,11 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
     ["IN_STOCK", "ON_DISPLAY", "DAMAGED"].includes(u.status) &&
     (!actsAs(actor, "units.void", "BRANCH_MANAGER") || (u.locationId === actor.locationId && firstMove?.type === "OPENING_BALANCE" && firstMove.toLocationId === actor.locationId));
   const canAddPhotos = can(actor, "units.photos") && (!actsAs(actor, "units.photos", "BRANCH_MANAGER") || actor.locationId === u.locationId);
+  // DECISIONS 106: the warehouse bay, and parts missing from the piece.
+  const inWarehouse = u.location.type === "WAREHOUSE" && ["IN_STOCK", "DAMAGED"].includes(u.status);
+  const alive = !["DELIVERED", "LOST", "VOID"].includes(u.status);
+  const [parts, { warehouseBins }] = await Promise.all([unitParts(u.id), getSettings(prisma)]);
+  const canParts = alive && can(actor, "units.parts") && (!actsAs(actor, "units.parts", "BRANCH_MANAGER") || actor.locationId === u.locationId);
   return (
     <>
       <PageHeader
@@ -61,7 +69,7 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
             <dt className="text-ink-2">الحالة</dt>
             <dd><UnitStatusBadge status={u.status} commitment={u.commitment} /></dd>
             <dt className="text-ink-2">المكان</dt>
-            <dd>{u.location.nameAr}</dd>
+            <dd data-testid="unit-place">{u.location.nameAr}{inWarehouse && u.bin ? <> — <b>{u.bin}</b></> : null}</dd>
             <dt className="text-ink-2">الكود</dt>
             <dd><Code>{u.pieceSku.sku}</Code></dd>
             {showContract ? (
@@ -102,6 +110,8 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
               </>
             ) : null}
           </dl>
+          {inWarehouse ? <UnitBin unitId={u.id} bin={u.bin} bins={warehouseBins} canEdit={can(actor, "units.bin")} /> : null}
+          <UnitParts unitId={u.id} parts={parts} canEdit={canParts} />
           <UnitPhotos unitId={u.id} photoIds={photoIds} canAdd={canAddPhotos} max={PHOTO_MAX_PER_ITEM} />
           {can(actor, "units.condition") ? <UnitConditionActions unitId={u.id} status={u.status} commitment={u.commitment} /> : null}
           {canVoid ? <UnitVoidAction unitId={u.id} serial={labels ? u.serial : pieceName(u)} committed={u.commitment !== "FREE"} /> : null}
