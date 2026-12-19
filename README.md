@@ -442,7 +442,7 @@ pnpm build && pnpm test:e2e                   # Playwright على مقاس مو�
 
 `SEED_DEMO=accounts`: ديمو زي التشغيل الحقيقي. نفس الفروع، ومنتجات الموقع من `prisma/data/website-catalog.xlsx`،
 ونفس حسابات التجربة دي، من غير منتجات أو مخزون أو عقود تجريبية.
-`CATALOG_KEEP_MODELS` (أكواد موديلات مفصولة بفاصلة): أول نشر بيها يقفل كل موديل تاني (من غير مسح). امسحها بعد النشر ده.
+`CATALOG_KEEP_MODELS` (أكواد موديلات مفصولة بفاصلة): أول نشر بيها يقفل كل موديل تاني (من غير مسح)، ولو `CATALOG_KEEP_VOID_REASON` متحطوطة كمان، قطع الموديلات المقفولة بتتلغي بالسبب ده. امسحهم بعد النشر ده.
 لو `DEMO_CATALOG_FILE` متحطوطة (زي `prisma/data/demo-catalog.xlsx`، فيها 29 موديل بس) الديمو بياخد الكتالوج منها بدل ملف الموقع.
 
 باقي التفاصيل التقنية في [CLAUDE.md](CLAUDE.md) و [DECISIONS.md](DECISIONS.md).
