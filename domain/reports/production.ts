@@ -84,6 +84,7 @@ export async function productionReportDoc(actor: Actor, params: ReportParams): P
       { key: "st", label: "الحالة", kind: "badge", width: 18 },
       { key: "q", label: "القطع", kind: "num", width: 9 },
       { key: "rc", label: "اتستلم", kind: "num", width: 9 },
+      { key: "sp", label: "المورد", width: 14 },
       { key: "er", label: "متوقع يجهز", kind: "date", width: 13 },
       { key: "at", label: "اتعمل", kind: "date", width: 12 },
     ];
@@ -100,6 +101,7 @@ export async function productionReportDoc(actor: Actor, params: ReportParams): P
           st: { text: `${s.label}${late ? " · عدّى ميعاده" : ""}${r.priority === "URGENT" ? " · عاجل" : ""}`, tone: late ? "damaged" : s.tone },
           q: qty,
           rc: received,
+          sp: r.supplier ?? "—",
           er: r.expectedReadyDate ? formatDay(r.expectedReadyDate) : "—",
           at: formatDate(r.createdAt),
         },

@@ -459,3 +459,20 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     made for its contract: never picked from the warehouse or any showroom (`pickFreeUnits`,
     borrow queries), never offered when freed (R8), "من المعروض" and fill-from-stock refuse it.
     All four numbers are in الإدارة ← الإعدادات.
+102. **Factory "طلبات الفروع" as a sheet, with a supplier per upholstery request** (owner, 2026-12-19,
+    from his old delivery sheet "تأكيد تسليمات"). `/factory` now opens on a sheet for both divisions:
+    one row per production request (open ones + those closed in the last 30 days, `factorySheet`),
+    columns in the old sheet's order: العقد، الموديل، الحالة، ميعاد التسليم (the contract's promised
+    day, the same one sales picked, else "needed by")، المورد، القطع، الفرع، متوقع يجهز، ملاحظة،
+    اتطلب يوم. Whoever has `production.advance` edits in place: status offers only the machine's
+    next steps (تحت التصنيع asks for the expected date when none is set, ملغي asks for the reason,
+    `production.cancel`); supplier, expected day and note save on change. Every column has an
+    Excel-style filter (sort, search, tick values with counts, filtered by the other columns); date
+    columns also take a range (متأخر، النهارده، بكرة، الـ 7 / 30 يوم الجاية، آخر 7 أيام، من / لحد).
+    The old grouped view is still there as "بالموديل" (`?view=models`).
+    Supplier: only for `supplierDivisions` (UPH, انتريهات وركنات: outside workshops); the wood view
+    has no supplier column and a wood row shows "—". New column `production_requests.supplier`
+    (free text, so a name removed from the list stays on old requests), list in settings
+    `suppliers` (default = the old sheet's list: المصنع، ايوب، عهد، النمراوي …), edited by ADMIN in
+    الإعدادات; `setProductionSupplier` refuses other divisions, names not on the list and cancelled
+    requests, audited, nobody notified. Shown on the request page and in the production report.

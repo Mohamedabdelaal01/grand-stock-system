@@ -9,7 +9,7 @@ export function DivisionFilter({ base, current, divisions }: { base: string; cur
       {items.map((d) => (
         <Link
           key={d.code ?? "all"}
-          href={d.code ? `${base}?div=${d.code}` : base}
+          href={d.code ? `${base}${base.includes("?") ? "&" : "?"}div=${d.code}` : base}
           aria-current={current === d.code ? "page" : undefined}
           className={cn(
             "inline-flex min-h-11 items-center rounded-full border px-4 text-[15px]",

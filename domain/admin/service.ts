@@ -166,6 +166,12 @@ export const settingsSchema = z.object({
   leadDaysWoodCustom: z.coerce.number().int().min(0).max(120).default(companyDefaults.leadDaysWoodCustom),
   leadDaysUph: z.coerce.number().int().min(0).max(120).default(companyDefaults.leadDaysUph),
   paymentReminderDays: z.coerce.number().int().min(0).max(60).default(companyDefaults.paymentReminderDays),
+  /** Owner 2026-12-19 (DECISIONS 102): the factory sheet's supplier list. */
+  suppliers: z
+    .array(z.string().trim().max(40, { message: "اسم المورد طويل أوي" }))
+    .max(60, { message: "قايمة الموردين كبيرة أوي" })
+    .transform((l) => [...new Set(l.filter(Boolean))])
+    .default(companyDefaults.suppliers),
 });
 
 export async function saveSettings(actor: Actor, raw: z.input<typeof settingsSchema>) {

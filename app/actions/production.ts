@@ -11,6 +11,7 @@ import {
   receiveProduction,
   receiptSchema,
   setFactoryInfo,
+  setProductionSupplier,
   type ProductionRequestInput,
 } from "@/domain/production/service";
 
@@ -34,4 +35,7 @@ export async function createRestockAction(input: { requestId: string; variantId:
 }
 export async function moveInQueueAction(input: { requestId: string; productionRequestId: string; to: "UP" | "TOP" }) {
   return act((a) => moveInQueue(a, input));
+}
+export async function setSupplierAction(input: { requestId: string; productionRequestId: string; supplier: string | null }) {
+  return act((a) => setProductionSupplier(a, input));
 }
