@@ -93,6 +93,11 @@ export const factoryDivisions = [
  * contract form lets the salesperson type the colour per piece (تنجيد / قشرة / دهان + code).
  * Owner, 2026-12-14: every category (انتريهات وركنات and نوم / سفرة / شبابي).
  */
+/**
+ * Owner 2026-12-19 (DECISIONS 102): the factory sheet's supplier column is for these divisions
+ * only (upholstery goes to outside workshops); the wood division gets the sheet without it.
+ */
+export const supplierDivisions = ["UPH"] as const;
 export const customColorDivisions = ["UPH", "WOOD"] as const;
 /**
  * Divisions, and extra categories, whose full sets the salesperson may reshape per contract (a

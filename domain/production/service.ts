@@ -17,6 +17,7 @@ import { assertDivisionAccess, divisionForVariant } from "@/domain/factory/divis
 import { evaluateCoordination } from "@/domain/factory/coordination";
 import { cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
 import { getSettings } from "@/domain/core/settings";
+import { supplierDivisions } from "@/config/company";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { afterRelease, closeOffersForRequest } from "./offers";
@@ -354,7 +355,8 @@ export const supplierSchema = z.object({
 });
 
 /**
- * Owner 2026-12-19 (DECISIONS 102): the factory sheet's "المورد" column. Whoever moves the
+ * Owner 2026-12-19 (DECISIONS 102): the factory sheet's "المورد" column, `supplierDivisions` only
+ * (انتريهات وركنات). Whoever moves the
  * request (production.advance) picks who makes it from the settings list; empty clears it.
  * Internal to the factory: nobody is notified.
  */
@@ -366,6 +368,10 @@ export async function setProductionSupplier(actor: Actor, raw: z.input<typeof su
     const pr = await lockRequest(tx, input.productionRequestId);
     assertDivisionAccess(actor, pr.divisionId);
     if (pr.status === "CANCELLED") throw new DomainError("الطلب ده ملغي");
+    const division = await tx.factoryDivision.findUniqueOrThrow({ where: { id: pr.divisionId }, select: { code: true } });
+    if (!(supplierDivisions as readonly string[]).includes(division.code)) {
+      throw new DomainError("المورد للانتريهات والركنات بس", "SUPPLIER_DIVISION");
+    }
     if (supplier && supplier !== pr.supplier && !(await getSettings(tx)).suppliers.includes(supplier)) {
       throw new DomainError("المورد ده مش في القايمة — الأدمن يزوده من الإعدادات", "UNKNOWN_SUPPLIER");
     }

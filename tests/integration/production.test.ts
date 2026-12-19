@@ -26,8 +26,8 @@ beforeAll(async () => {
   wh = await makeUser("WAREHOUSE_MANAGER", "WH1");
 });
 
-async function shortContract(by: Actor = sales, pieces: [string, number][] = [["سرير", 1], ["كومود", 2]], inStock: Record<string, number> = { "سرير": 1 }) {
-  const v = await makeVariant(pieces);
+async function shortContract(by: Actor = sales, pieces: [string, number][] = [["سرير", 1], ["كومود", 2]], inStock: Record<string, number> = { "سرير": 1 }, category?: string) {
+  const v = await makeVariant(pieces, category);
   for (const [name, n] of Object.entries(inStock)) await addUnits(v.skus[name]!.id, "WH1", n);
   const res = await createContractRequest(by, { promisedDeliveryDate: inDays(30),
     requestId: rid(), contractNumber: `S-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, customerName: "عميل", customerPhone: phone,
@@ -295,26 +295,35 @@ describe("R10 contract cancel converts in-progress requests to STOCK", () => {
   });
 });
 
-describe("DECISIONS 102 factory sheet: supplier per request", () => {
+describe("DECISIONS 102 factory sheet: supplier per request (انتريهات وركنات only)", () => {
+  const sofa = () => shortContract(sales, [["كنبة 3", 1], ["فوتيه", 2]], { "كنبة 3": 1 }, "انتريهات");
+
   it("factory picks a supplier from the list, clears it; others and unknown names are refused; audited", async () => {
-    const c = await shortContract();
-    const pr = await contractRequest(manager, c);
+    const c = await sofa();
+    const pr = await contractRequest(manager, c, "فوتيه");
     await expect(setProductionSupplier(manager, { requestId: rid(), productionRequestId: pr.id, supplier: "عهد" })).rejects.toThrow();
     await expect(setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "مش موجود" })).rejects.toThrow(/مش في القايمة/);
     await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "عهد" });
     expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).supplier).toBe("عهد");
     const sheet = await factorySheet(factory);
     const row = sheet.find((r) => r.id === pr.id)!;
-    expect(row).toMatchObject({ supplier: "عهد", status: "NEW", contractNumber: expect.any(String), pieces: "كومود 2" });
+    expect(row).toMatchObject({ supplier: "عهد", supplierOn: true, status: "NEW", contractNumber: expect.any(String), pieces: "فوتيه 2" });
     expect(row.deliveryDate).toBe(inDays(30));
     await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "" });
     expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).supplier).toBeNull();
     expect(await prisma.auditLog.count({ where: { entityId: pr.id, action: "production.supplier" } })).toBe(2);
   });
 
-  it("a name later removed from the list stays on the request; cancelled requests are closed", async () => {
+  it("wood requests are in the sheet but take no supplier", async () => {
     const c = await shortContract();
     const pr = await contractRequest(manager, c);
+    expect((await factorySheet(factory)).find((r) => r.id === pr.id)).toMatchObject({ supplierOn: false, pieces: "كومود 2" });
+    await expect(setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "عهد" })).rejects.toThrow(/للانتريهات والركنات بس/);
+  });
+
+  it("a name later removed from the list stays on the request; cancelled requests are closed", async () => {
+    const c = await sofa();
+    const pr = await contractRequest(manager, c, "فوتيه");
     await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "ايوب" });
     await prisma.appSetting.upsert({ where: { key: "suppliers" }, create: { key: "suppliers", value: ["المصنع"] }, update: { value: ["المصنع"] } });
     try {

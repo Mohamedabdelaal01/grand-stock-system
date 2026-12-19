@@ -56,12 +56,15 @@ const shown = (key: string, v: string) => (DATE_COLS.has(key) && v !== EMPTY ? f
 export function FactorySheet({
   rows,
   suppliers,
+  showSupplier,
   canEdit,
   canCancel,
   today,
 }: {
   rows: SheetRow[];
   suppliers: string[];
+  /** The supplier column (انتريهات وركنات); off when only wood is shown. */
+  showSupplier: boolean;
   canEdit: boolean;
   canCancel: boolean;
   today: string;
@@ -70,9 +73,10 @@ export function FactorySheet({
   const [filters, setFilters] = useState<Record<string, string[]>>({});
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [ranges, setRanges] = useState<Record<string, Range>>({});
+  const cols = showSupplier ? COLS : COLS.filter((c) => c.key !== "supplier");
 
   const passes = (r: SheetRow, skip?: string) => {
-    for (const c of COLS) {
+    for (const c of cols) {
       if (c.key === skip) continue;
       const f = filters[c.key];
       if (f && !f.includes(c.value(r))) return false;
@@ -84,13 +88,13 @@ export function FactorySheet({
     }
     if (!q.trim()) return true;
     const needle = q.trim();
-    return [r.code, ...COLS.map((c) => c.value(r))].some((v) => v.includes(needle));
+    return [r.code, ...cols.map((c) => c.value(r))].some((v) => v.includes(needle));
   };
 
   const visible = useMemo(() => {
     const out = rows.filter((r) => passes(r));
     if (sort) {
-      const col = COLS.find((c) => c.key === sort.key)!;
+      const col = cols.find((c) => c.key === sort.key)!;
       out.sort((a, b) => col.value(a).localeCompare(col.value(b), "ar", { numeric: true }) * sort.dir);
     } else {
       // Like the old sheet: open requests by delivery day first, then the closed ones.
@@ -128,7 +132,7 @@ export function FactorySheet({
         <table className="w-full min-w-[1150px] border-collapse text-[15px]">
           <thead>
             <tr>
-              {COLS.map((c) => (
+              {cols.map((c) => (
                 <th key={c.key} className={cn("sticky top-0 z-10 border-b border-sand bg-band px-2 py-1.5 text-start font-medium", c.key === "contract" && "start-0 z-20", c.width)}>
                   <HeaderFilter
                     col={c}
@@ -158,10 +162,10 @@ export function FactorySheet({
           <tbody>
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={COLS.length} className="px-3 py-6 text-center text-ink-2">مفيش طلبات بالفلاتر دي</td>
+                <td colSpan={cols.length} className="px-3 py-6 text-center text-ink-2">مفيش طلبات بالفلاتر دي</td>
               </tr>
             ) : (
-              visible.map((r) => <SheetLine key={r.id} r={r} suppliers={suppliers} canEdit={canEdit} canCancel={canCancel} today={today} />)
+              visible.map((r) => <SheetLine key={r.id} r={r} suppliers={suppliers} showSupplier={showSupplier} canEdit={canEdit} canCancel={canCancel} today={today} />)
             )}
           </tbody>
         </table>
@@ -298,7 +302,7 @@ function HeaderFilter({
 const cellSelect =
   "h-10 w-full rounded-[8px] border border-sand bg-surface px-2 text-[15px] focus-visible:outline-2 focus-visible:outline-brand disabled:bg-band disabled:text-ink-2";
 
-function SheetLine({ r, suppliers, canEdit, canCancel, today }: { r: SheetRow; suppliers: string[]; canEdit: boolean; canCancel: boolean; today: string }) {
+function SheetLine({ r, suppliers, showSupplier, canEdit, canCancel, today }: { r: SheetRow; suppliers: string[]; showSupplier: boolean; canEdit: boolean; canCancel: boolean; today: string }) {
   const router = useRouter();
   const refresh = () => router.refresh();
   const [dialog, setDialog] = useState<null | "start" | "cancel">(null);
@@ -358,8 +362,11 @@ function SheetLine({ r, suppliers, canEdit, canCancel, today }: { r: SheetRow; s
         )}
       </td>
       <td className={cn(td, "num whitespace-nowrap")}>{formatDay(r.deliveryDate)}</td>
+      {showSupplier ? (
       <td className={td}>
-        {canEdit && r.status !== "CANCELLED" ? (
+        {!r.supplierOn ? (
+          <span className="text-ink-3">—</span>
+        ) : canEdit && r.status !== "CANCELLED" ? (
           <select aria-label={`مورد ${r.code}`} className={cellSelect} value={r.supplier ?? ""} disabled={busy} onChange={(e) => void sup.run({ productionRequestId: r.id, supplier: e.target.value || null })}>
             <option value="">—</option>
             {supplierOptions.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -368,6 +375,7 @@ function SheetLine({ r, suppliers, canEdit, canCancel, today }: { r: SheetRow; s
           r.supplier ?? "—"
         )}
       </td>
+      ) : null}
       <td className={td}>{r.pieces}</td>
       <td className={cn(td, "whitespace-nowrap")}>{r.branch}</td>
       <td className={td}>

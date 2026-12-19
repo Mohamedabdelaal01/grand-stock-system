@@ -6,6 +6,7 @@ import { getSettings } from "@/domain/core/settings";
 import { cairoToday } from "@/domain/contracts/dates";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { supplierDivisions } from "@/config/company";
 import { EmptyState, PageHeader } from "@/components/domain/page";
 import { DemandRow } from "./demand-row";
 import { DivisionFilter } from "@/components/domain/division-filter";
@@ -26,8 +27,10 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
   if (!canSeeFactory(actor)) throw new ForbiddenError();
   const sp = await searchParams;
   const v = await factoryView(actor, sp.div);
-  // Owner 2026-12-19 (DECISIONS 102): the sheet (one row per request) is the default; by model is the old view.
+  // Owner 2026-12-19 (DECISIONS 102): the sheet (one row per request) is the default; by model is the
+  // old view. The supplier column only where a division picks suppliers (انتريهات وركنات).
   const byModel = sp.view === "models";
+  const showSupplier = !v.code || (supplierDivisions as readonly string[]).includes(v.code);
   const divisionIds = v.divisionId
     ? [v.divisionId]
     : (await prisma.factoryDivision.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true } })).map((d) => d.id);
@@ -84,6 +87,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
           <FactorySheet
             rows={sheet}
             suppliers={settings.suppliers}
+            showSupplier={showSupplier}
             canEdit={can(actor, "production.advance")}
             canCancel={can(actor, "production.cancel")}
             today={cairoToday()}

@@ -4,6 +4,7 @@ import type { Actor } from "@/domain/core/actor";
 import { ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { canSeeCustomerPhone, scopeProduction } from "@/lib/permissions";
 import { rejectionsForRequest } from "./quality";
+import { supplierDivisions } from "@/config/company";
 
 /** Open contracts of a branch with their current shortages, grouped by variant (prefill for W4). */
 export async function branchShortages(branchId: string) {
@@ -168,6 +169,7 @@ export interface SheetRow {
   deliveryDate: string | null;
   status: "NEW" | "IN_PROGRESS" | "READY" | "RECEIVED" | "CANCELLED";
   supplier: string | null;
+  supplierOn: boolean;
   expected: string | null;
   note: string | null;
   urgent: boolean;
@@ -181,6 +183,7 @@ const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : 
 /**
  * Owner 2026-12-19 (DECISIONS 102): the factory's "طلبات الفروع" as one sheet, one row per request
  * like the old delivery sheet. Every open request, plus the ones closed in the last `closedDays`.
+ * `supplierOn`: the request's division picks a supplier (`supplierDivisions`, انتريهات وركنات).
  */
 export async function factorySheet(actor: Actor, divisionId?: string | null, closedDays = 30): Promise<SheetRow[]> {
   const since = new Date(Date.now() - closedDays * 86_400_000);
@@ -194,6 +197,7 @@ export async function factorySheet(actor: Actor, divisionId?: string | null, clo
     },
     include: {
       branch: true,
+      division: { select: { code: true } },
       contract: { select: { contractNumber: true, promisedDeliveryDate: true } },
       variant: { include: { model: true, finish: true } },
       lines: { include: { pieceSku: { include: { pieceType: true } } } },
@@ -213,6 +217,7 @@ export async function factorySheet(actor: Actor, divisionId?: string | null, clo
     deliveryDate: day(r.contract?.promisedDeliveryDate) ?? day(r.neededBy),
     status: r.status,
     supplier: r.supplier,
+    supplierOn: (supplierDivisions as readonly string[]).includes(r.division.code),
     expected: day(r.expectedReadyDate),
     note: r.factoryNote,
     urgent: r.priority === "URGENT",
