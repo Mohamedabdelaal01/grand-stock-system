@@ -117,7 +117,7 @@ export function FactorySheet({
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full max-w-sm">
           <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-5 -translate-y-1/2 text-ink-2" />
-          <Input aria-label="دوّر في الجدول" placeholder="دوّر برقم العقد أو الموديل أو المورد" value={q} onChange={(e) => setQ(e.target.value)} className="ps-10" />
+          <Input aria-label="دوّر في الجدول" placeholder={showSupplier ? "دوّر برقم العقد أو الموديل أو المورد" : "دوّر برقم العقد أو الموديل"} value={q} onChange={(e) => setQ(e.target.value)} className="ps-10" />
         </div>
         <span className="text-ink-2">
           <span className="num">{visible.length}</span> من <span className="num">{rows.length}</span> طلب
