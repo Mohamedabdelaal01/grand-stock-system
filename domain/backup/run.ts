@@ -66,7 +66,13 @@ async function finishRun(id: string, data: { status: "OK" | "FAILED"; sizeBytes?
 
 async function snapshotCounts(c: Client): Promise<Snapshot> {
   const counts: Record<string, number> = {};
+  // The PRE_DEPLOY backup runs before the migration that creates a new table: count only the
+  // tables that exist (a table missing on both sides of a restore test compares equal).
+  const present = new Set(
+    (await c.query<{ t: string }>(`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ANY($1)`, [[...BUSINESS_TABLES]])).rows.map((r) => r.t),
+  );
   for (const t of BUSINESS_TABLES) {
+    if (!present.has(t)) continue;
     const r = await c.query<{ n: string }>(`SELECT count(*)::text AS n FROM "${t}"`);
     counts[t] = Number(r.rows[0]!.n);
   }
