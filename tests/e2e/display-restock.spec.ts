@@ -110,16 +110,16 @@ test("owner's example: a piece the warehouse lacks comes from another showroom's
 
   // The warehouse hands over its pieces; عين شمس hands over the borrowed one.
   await go(wh, `/deliver/${contractId}`, "#manual-scan");
-  await expect(wh.getByTestId("delivery-others")).toContainText("عين شمس");
+  await expect(wh.getByTestId("delivery-others").filter({ visible: true })).toContainText("عين شمس");
   if (SHOTS) await wh.screenshot({ path: `${SHOTS}/03-warehouse-delivers-its-part.png` });
-  const whSerials = (await wh.locator('[data-testid="deliver-units"] li bdi').allInnerTexts()).map((x) => x.trim());
+  const whSerials = (await wh.locator('[data-testid="deliver-units"] li bdi').filter({ visible: true }).allInnerTexts()).map((x) => x.trim());
   expect(whSerials.length).toBe(v!.pieces.slice(1).reduce((n, p) => n + p.qty, 0));
   for (const x of whSerials) await scan(wh, x);
   await wh.getByRole("button", { name: /^سلّم/ }).click();
   await expect(wh.locator("#main").getByRole("alert")).toContainText("مفيش قطع للعقد ده في المخزن", { timeout: 20_000 });
 
   await go(ain, `/deliver/${contractId}`, "#manual-scan");
-  const ainSerials = (await ain.locator('[data-testid="deliver-units"] li bdi').allInnerTexts()).map((x) => x.trim());
+  const ainSerials = (await ain.locator('[data-testid="deliver-units"] li bdi').filter({ visible: true }).allInnerTexts()).map((x) => x.trim());
   expect(ainSerials.length).toBe(first.qty);
   for (const x of ainSerials) await scan(ain, x);
   await ain.getByRole("button", { name: /^سلّم/ }).click();

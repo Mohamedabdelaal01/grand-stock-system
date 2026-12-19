@@ -166,18 +166,29 @@ test("(c) display request without a contract, end to end: order → factory → 
   expect(units.every((u) => u.status === "ON_DISPLAY" && u.code === "HLW")).toBe(true);
 });
 
-test("(d) count a branch → submit → warehouse manager approves the variance", async ({ browser }) => {
+test("(d) count the warehouse → submit → warehouse manager approves the variance", async ({ browser }) => {
+  // Owner 2026-12-19: the warehouse manager counts the warehouse only. The smallest category keeps it short.
+  const [cat] = await sql<{ id: string }>(
+    `SELECT m.category_id id FROM stock_units u JOIN locations l ON l.id = u.location_id
+       JOIN piece_skus ps ON ps.id = u.piece_sku_id JOIN variants v ON v.id = ps.variant_id JOIN product_models m ON m.id = v.model_id
+      WHERE l.code = 'WH1' AND u.status IN ('IN_STOCK','ON_DISPLAY','DAMAGED')
+      GROUP BY m.category_id HAVING count(*) >= 2 ORDER BY count(*), m.category_id LIMIT 1`,
+  );
   const units = await sql<{ serial: string }>(
     `SELECT u.serial FROM stock_units u JOIN locations l ON l.id = u.location_id
-      WHERE l.code = 'AIN' AND u.status IN ('IN_STOCK','ON_DISPLAY','DAMAGED') ORDER BY u.serial`,
+       JOIN piece_skus ps ON ps.id = u.piece_sku_id JOIN variants v ON v.id = ps.variant_id JOIN product_models m ON m.id = v.model_id
+      WHERE l.code = 'WH1' AND u.status IN ('IN_STOCK','ON_DISPLAY','DAMAGED') AND m.category_id = $1 ORDER BY u.serial`,
+    [cat!.id],
   );
   expect(units.length).toBeGreaterThanOrEqual(2);
-  const [ain] = await sql<{ id: string }>(`SELECT id FROM locations WHERE code = 'AIN'`);
+  const [wh1] = await sql<{ id: string }>(`SELECT id FROM locations WHERE code = 'WH1'`);
   const [counterUser] = await sql<{ id: string }>(`SELECT id FROM users WHERE username = 'counter'`);
 
   const wh = await login(browser, "warehouse");
   await go(wh, "/counts", "#cl");
-  await wh.locator("#cl").selectOption(ain!.id);
+  await expect(wh.locator("#cl option")).toHaveCount(1); // no showroom to pick
+  await wh.locator("#cl").selectOption(wh1!.id);
+  await wh.locator("#cc").selectOption(cat!.id);
   await wh.locator("#cw").selectOption(counterUser!.id);
   await wh.getByRole("button", { name: "افتح الجلسة" }).click();
   await expect(wh).toHaveURL(/\/counts\/[0-9a-f-]{36}/);

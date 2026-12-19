@@ -59,7 +59,7 @@ export async function openingTemplate(actor: Actor): Promise<Buffer> {
         { header: "التشطيب", key: "f" },
         { header: "القطعة", key: "p", width: 20 },
         { header: "الكمية", key: "q" },
-        { header: "الحالة (سليمة / معروضة / تالفة)", key: "s", width: 30 },
+        { header: "الحالة (سليمة / تالفة) — في المعارض السليمة بتتسجل معروضة", key: "s", width: 44 },
       ],
       rows: skus.map((s) => ({ sku: s.sku, m: s.variant.model.nameAr, f: s.variant.finish.nameAr, p: s.pieceType.nameAr, q: null, s: "سليمة" })),
     },
@@ -240,7 +240,7 @@ export async function importOpeningBalance(actor: Actor, input: { requestId: str
     if (!qty) return;
     if (!bySku.has(code)) errors.push(`سطر ${i + 2}: الكود ${code || "(فاضي)"} مش في الكتالوج`);
     if (!Number.isInteger(qty) || qty < 0 || qty > 500) errors.push(`سطر ${i + 2}: الكمية لازم رقم من 0 لـ 500`);
-    if (!st) errors.push(`سطر ${i + 2}: الحالة لازم سليمة أو معروضة أو تالفة`);
+    if (!st) errors.push(`سطر ${i + 2}: الحالة لازم سليمة أو تالفة`);
     if (bySku.has(code) && st && Number.isInteger(qty) && qty > 0) lines.push({ pieceSkuId: bySku.get(code)!, qty, status: st });
   });
   if (!lines.length && !errors.length) errors.push("مفيش ولا سطر فيه كمية");

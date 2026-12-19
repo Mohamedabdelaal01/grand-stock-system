@@ -175,6 +175,11 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - `unit_missing_parts` (open until resolved) and `contract_deliveries` (append-only, one row per
   `deliverContract`, handedBy/shippedBy from settings `deliveryStaff` / `shippers`).
 
+## Places (DECISIONS 107)
+- A showroom holds display only (sound pieces are ON_DISPLAY, `openingStatus`); the warehouse
+  never has ON_DISPLAY. The warehouse manager's opening balance and counts are the warehouse only
+  (`openingPlaces`, `createCountSession`); a showroom's balance is its branch manager's.
+
 ## Durability (D1–D10)
 No hard deletes (triggers) · append-only ledgers · migration linter + PRE_DEPLOY backup ·
 nightly encrypted off-site dump (age public key only on the server) · PDF mirror with

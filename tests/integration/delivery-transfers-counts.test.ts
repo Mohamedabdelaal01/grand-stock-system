@@ -161,19 +161,25 @@ describe("R12 counts", () => {
 
   it("small variance is approved by the warehouse manager", async () => {
     const v = await makeVariant([["دولاب أطفال", 1]]);
-    const alx = await loc("ALX");
-    const ids = await addUnits(v.skus["دولاب أطفال"]!.id, "ALX", 2);
+    const wh1 = await loc("WH1");
+    const ids = await addUnits(v.skus["دولاب أطفال"]!.id, "WH1", 2);
     const units = await unitStates(ids);
     const cat = await prisma.productModel.findUniqueOrThrow({ where: { id: v.model.id } });
     // scope to a fresh category so other tests' units don't count
     const newCat = await prisma.category.create({ data: { nameAr: `فئة ${Date.now()}` } });
     await prisma.productModel.update({ where: { id: cat.id }, data: { categoryId: newCat.id } });
-    const s = await withSetting("labelsEnabled", true, () => createCountSession(wh, { requestId: rid(), locationId: alx.id, categoryId: newCat.id }));
+    const s = await withSetting("labelsEnabled", true, () => createCountSession(wh, { requestId: rid(), locationId: wh1.id, categoryId: newCat.id }));
     await scanCount(wh, { requestId: rid(), sessionId: s.id, scan: units[0]!.serial });
     const sub = await submitCount(wh, { requestId: rid(), sessionId: s.id });
     expect(sub.variances).toBe(1);
     await approveCount(wh, { requestId: rid(), sessionId: s.id });
     expect((await unitStates([units[1]!.id]))[0]!.status).toBe("LOST");
+  });
+
+  it("the warehouse manager counts the warehouse only, never a showroom (owner 2026-12-19)", async () => {
+    const alx = await loc("ALX");
+    await expect(createCountSession(wh, { requestId: rid(), locationId: alx.id })).rejects.toThrow(/للمخزن بس/);
+    expect(await prisma.countSession.count({ where: { locationId: alx.id, status: "OPEN" } })).toBe(0);
   });
 });
 
@@ -186,6 +192,16 @@ describe("unit condition", () => {
     expect(u).toMatchObject({ status: "DAMAGED", commitment: "FREE" });
     expect((await reqStatus(res.contractId))[0]!.qtyShort).toBe(1);
     await changeCondition(wh, { requestId: rid(), unitId: ids[0]!, action: "REPAIRED" });
-    await expect(changeCondition(wh, { requestId: rid(), unitId: ids[0]!, action: "DISPLAY_OFF" })).rejects.toThrow();
+    expect((await unitStates(ids))[0]!.status).toBe("IN_STOCK");
+    // Nothing goes on or off display by hand any more (owner 2026-12-19).
+    await expect(changeCondition(wh, { requestId: rid(), unitId: ids[0]!, action: "DISPLAY_ON" as never })).rejects.toThrow(/مش موجودة/);
+  });
+
+  it("a repaired showroom piece goes back on display", async () => {
+    const v = await makeVariant([["سرير", 1]]);
+    const [id] = await addUnits(v.skus["سرير"]!.id, "NSR", 1, "ON_DISPLAY");
+    await changeCondition(wh, { requestId: rid(), unitId: id!, action: "MARK_DAMAGED", note: "خدش" });
+    await changeCondition(wh, { requestId: rid(), unitId: id!, action: "REPAIRED" });
+    expect((await unitStates([id!]))[0]!.status).toBe("ON_DISPLAY");
   });
 });

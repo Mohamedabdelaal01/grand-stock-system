@@ -544,3 +544,15 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
       `shippedBy` from `shippers`, both admin lists). Append-only (no update, no delete). Shown on
       the delivery page («اتسلّم قبل كده») and the contract page («التسليم للعميل»).
     Factory stages (the sheet's empty «مراحل التصنيع» tab) were left out: nobody filled them.
+107. **Showrooms are all display, the warehouse has none; the warehouse manager keeps to the
+    warehouse; "طقم كامل" in the opening balance** (owner 2026-12-19: "الفروع ملهاش مخزون الفروع
+    كله معروض … مدير المخزن ملهوش علاقة غير بالمخزن"). `openingStatus`: a sound piece entered
+    for a showroom is ON_DISPLAY (the Excel "سليمة" too), ON_DISPLAY is refused for the
+    warehouse; the form asks سليمة / تالفة in the warehouse and nothing in a showroom.
+    `openingPlaces`: the warehouse manager records the warehouse only (a showroom is its branch
+    manager's, ADMIN anywhere); the Excel import follows the same rule. Counts open on a
+    WAREHOUSE only (`createCountSession`). The unit page lost «حطها في العرض» / «شيلها من
+    العرض» (`changeCondition` takes MARK_DAMAGED / REPAIRED only); a repaired showroom piece goes
+    back ON_DISPLAY. The opening form's «طقم كامل» adds one set by the catalog's count per piece
+    (− takes one back, the line shows how many whole sets), and a model with one colour picks
+    it. Transfers, returns and receipts are unchanged.

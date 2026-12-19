@@ -26,13 +26,17 @@ export const createCountSchema = z.object({
   isBlind: z.boolean().default(true),
 });
 
-/** R12: WAREHOUSE_MANAGER opens a (blind by default) count session. */
+/**
+ * R12: WAREHOUSE_MANAGER opens a (blind by default) count session. Owner 2026-12-19: the
+ * warehouse only; the showrooms (all display) are not the warehouse manager's to count.
+ */
 export async function createCountSession(actor: Actor, raw: z.input<typeof createCountSchema>) {
   assertCan(actor, "count.manage", "فتح الجرد لمدير المخزن");
   const input = createCountSchema.parse(raw);
   return idempotent(input.requestId, actor.id, "count.create", async (tx) => {
     const loc = await tx.location.findUnique({ where: { id: input.locationId } });
-    if (!loc || !loc.isActive || !["WAREHOUSE", "BRANCH"].includes(loc.type)) throw new DomainError("اختار مكان صحيح");
+    if (!loc || !loc.isActive) throw new DomainError("اختار مكان صحيح");
+    if (loc.type !== "WAREHOUSE") throw new DomainError("الجرد للمخزن بس، المعارض مش بتتجرد من هنا");
     if (input.assignedTo) {
       const u = await tx.user.findUnique({ where: { id: input.assignedTo } });
       if (!u || !u.isActive || !["COUNTER", "WAREHOUSE_MANAGER"].includes(u.role)) throw new DomainError("اختار عدّاد صحيح");

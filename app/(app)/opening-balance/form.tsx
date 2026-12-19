@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { ModelSearch } from "@/components/domain/model-search";
@@ -12,16 +12,19 @@ import { PhotoPicker } from "@/components/domain/photo-picker";
 import { ColorPartsEditor, draftValid, toParts, type DraftColor } from "@/components/domain/color-parts";
 import { COLOR_CODE_MESSAGE } from "@/domain/catalog/color-spec";
 import { normalizeDigits } from "@/domain/core/validation";
+import { completeSets } from "@/domain/contracts/requirements";
 import type { CatalogTree } from "@/domain/queries/catalog";
 
-type St = "IN_STOCK" | "ON_DISPLAY" | "DAMAGED";
+/** Owner 2026-12-19: a showroom is all display, the warehouse has no display; only sound or damaged is asked (warehouse). */
+type Condition = "GOOD" | "DAMAGED";
+type Place = { id: string; nameAr: string; type: string };
 type Row = {
   key: number;
   modelId: string;
   /** A variant id, or OTHER while the colour code is being typed. */
   variantId: string;
   qty: Record<string, string>;
-  status: St;
+  condition: Condition;
   color: DraftColor;
   photoIds: string[];
   /** DECISIONS 106: the warehouse bay, and a part missing from each piece of a kind. */
@@ -30,16 +33,15 @@ type Row = {
   partOpen: Record<string, boolean>;
 };
 const OTHER = "__other";
-const newRow = (status: St = "IN_STOCK"): Row => ({ key: Date.now() + Math.random(), modelId: "", variantId: "", qty: {}, status, color: [], photoIds: [], bin: "", parts: {}, partOpen: {} });
+const newRow = (): Row => ({ key: Date.now() + Math.random(), modelId: "", variantId: "", qty: {}, condition: "GOOD", color: [], photoIds: [], bin: "", parts: {}, partOpen: {} });
 
-const STATUS: Record<St, string> = { IN_STOCK: "سليمة في المخزن", ON_DISPLAY: "معروضة", DAMAGED: "تالفة" };
+const CONDITION: Record<Condition, string> = { GOOD: "سليمة", DAMAGED: "تالفة" };
 
-export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom = false, bins = [] }: { tree: CatalogTree; locations: { id: string; nameAr: string; type: string }[]; labels: boolean; canPrint: boolean; showroom?: boolean; bins?: string[] }) {
-  /** A branch manager records his showroom: lines start as "معروضة". */
-  const first: St = showroom ? "ON_DISPLAY" : "IN_STOCK";
+export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom = false, bins = [] }: { tree: CatalogTree; locations: Place[]; labels: boolean; canPrint: boolean; showroom?: boolean; bins?: string[] }) {
   const [loc, setLoc] = useState(locations[0]?.id ?? "");
-  const [rows, setRows] = useState<Row[]>([newRow(first)]);
+  const atBranch = showroom || locations.find((l) => l.id === loc)?.type === "BRANCH";
   const inWarehouse = locations.find((l) => l.id === loc)?.type === "WAREHOUSE";
+  const [rows, setRows] = useState<Row[]>([newRow()]);
   const [done, setDone] = useState<{ count: number; first?: string; last?: string; unitIds: string[] } | null>(null);
   // Colour variants made here ("لون مختلف"), merged into the catalog until the page reloads.
   const [extra, setExtra] = useState<CatalogTree["variants"]>([]);
@@ -49,7 +51,7 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
     success: (r) => `اتضاف ${r.count} قطعة`,
     onSuccess: (r) => {
       setDone(r);
-      setRows([newRow(first)]);
+      setRows([newRow()]);
     },
   });
   const n = (s: string | undefined) => Number(normalizeDigits(s || "0"));
@@ -61,7 +63,7 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
       .map((p) => ({
         pieceSkuId: p.id,
         qty: n(r.qty[p.id]),
-        status: r.status,
+        status: atBranch ? ("ON_DISPLAY" as const) : r.condition === "DAMAGED" ? ("DAMAGED" as const) : ("IN_STOCK" as const),
         photoIds: r.photoIds.length ? r.photoIds : undefined,
         bin: inWarehouse && r.bin ? r.bin : null,
         missingPart: r.partOpen[p.id] && r.parts[p.id]?.trim() ? r.parts[p.id]!.trim() : null,
@@ -71,6 +73,25 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
   const shortPart = rows.some((r) => Object.entries(r.partOpen).some(([id, open]) => open && (r.parts[id] ?? "").trim().length === 1));
   const total = payload.reduce((s, p) => s + p.qty, 0);
   const set = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  /** "طقم كامل": add (or take back) one whole set of the colour, by the catalog's count per piece. */
+  function addSet(key: number, pieces: CatalogTree["variants"][number]["pieces"], by: 1 | -1) {
+    setRows((rs) =>
+      rs.map((r) => {
+        if (r.key !== key) return r;
+        const qty = { ...r.qty };
+        for (const p of pieces) {
+          const next = Math.max(0, (Number.isInteger(n(qty[p.id])) ? n(qty[p.id]) : 0) + by * p.qtyPerSet);
+          qty[p.id] = next ? String(next) : "";
+        }
+        return { ...r, qty };
+      }),
+    );
+  }
+  /** A model with one colour picks it straight away. */
+  function pickModel(key: number, modelId: string) {
+    const vs = allVariants.filter((v) => v.modelId === modelId);
+    set(key, { modelId, variantId: vs.length === 1 ? vs[0]!.id : "", qty: {}, color: [] });
+  }
   async function applyColor(r: Row) {
     const parts = toParts(r.color);
     const res = await colorA.run({ modelId: r.modelId, colors: [parts.length ? parts : ""], purpose: "stock" });
@@ -106,6 +127,7 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
         const v = allVariants.find((x) => x.id === r.variantId);
         const uph = tree.categories.find((c) => c.id === tree.models.find((m) => m.id === r.modelId)?.categoryId)?.uph;
         const badColor = !draftValid(r.color);
+        const sets = v ? completeSets(v.pieces.map((p) => ({ qtyPerSet: p.qtyPerSet, free: Number.isInteger(n(r.qty[p.id])) ? n(r.qty[p.id]) : 0 }))) : 0;
         return (
           <fieldset key={r.key} className="rounded-[10px] border border-sand bg-surface p-4">
             <legend className="px-1 font-bold">سطر {i + 1}</legend>
@@ -114,7 +136,7 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
                 id={`m${r.key}`}
                 tree={tree}
                 value={r.modelId}
-                onPick={(id) => set(r.key, { modelId: id, variantId: "", qty: {}, color: [] })}
+                onPick={(id) => pickModel(r.key, id)}
                 onClear={() => set(r.key, { modelId: "", variantId: "", qty: {}, color: [] })}
               />
             </Field>
@@ -126,11 +148,15 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
                   {variants.length ? <option value={OTHER}>لون مختلف…</option> : null}
                 </Select>
               </Field>
-              <Field label="الحالة" htmlFor={`s${r.key}`}>
-                <Select id={`s${r.key}`} value={r.status} onChange={(e) => set(r.key, { status: e.target.value as St })}>
-                  {Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </Select>
-              </Field>
+              {atBranch ? (
+                <p className="mb-4 self-end text-[15px] text-ink-2" data-testid="all-display">كل قطع المعرض بتتسجل معروضة.</p>
+              ) : (
+                <Field label="الحالة" htmlFor={`s${r.key}`}>
+                  <Select id={`s${r.key}`} value={r.condition} onChange={(e) => set(r.key, { condition: e.target.value as Condition })}>
+                    {Object.entries(CONDITION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </Select>
+                </Field>
+              )}
               {inWarehouse && bins.length ? (
                 <Field label="مكان التسكين" htmlFor={`b${r.key}`}>
                   <Select id={`b${r.key}`} value={r.bin} onChange={(e) => set(r.key, { bin: e.target.value })}>
@@ -156,6 +182,25 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
                   {colorA.pending ? "لحظة..." : "اعرض القطع"}
                 </Button>
                 {colorA.error ? <p role="alert" className="w-full text-[15px] text-danger">{colorA.error}</p> : null}
+              </div>
+            ) : null}
+            {v ? (
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={() => addSet(r.key, v.pieces, 1)} data-testid="opening-add-set">
+                  <Plus className="size-4" aria-hidden /> طقم كامل
+                </Button>
+                {sets > 0 ? (
+                  <>
+                    <Button size="sm" variant="ghost" onClick={() => addSet(r.key, v.pieces, -1)} aria-label="شيل طقم">
+                      <Minus className="size-4" aria-hidden /> طقم
+                    </Button>
+                    <span className="text-[15px] font-medium" data-testid="opening-sets">
+                      = {sets === 1 ? "طقم كامل" : sets === 2 ? "طقمين كاملين" : `${sets} أطقم كاملة`}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[15px] text-ink-2">{v.pieces.map((p) => `${p.name} ${p.qtyPerSet}`).join("، ")}</span>
+                )}
               </div>
             ) : null}
             {v ? (
@@ -200,7 +245,7 @@ export function OpeningBalanceForm({ tree, locations, labels, canPrint, showroom
         );
       })}
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={() => setRows((rs) => [...rs, newRow(first)])}>
+        <Button variant="secondary" onClick={() => setRows((rs) => [...rs, newRow()])}>
           <Plus className="size-4" aria-hidden /> سطر كمان
         </Button>
         <Button variant="primary" disabled={!loc || !total || invalid || shortPart || a.pending} onClick={() => a.run({ locationId: loc, rows: payload })}>

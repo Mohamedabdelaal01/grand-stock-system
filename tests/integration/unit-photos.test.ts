@@ -9,12 +9,12 @@ const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(
 
 describe("photos of display pieces (another colour)", () => {
   it("links opening-balance photos to every unit of the line, and every branch can see them on the stock card", async () => {
-    const wh = await makeUser("WAREHOUSE_MANAGER", "WH1");
+    const bm = await makeUser("BRANCH_MANAGER", "NSR");
     const { variant, skus } = await makeVariant([["كنبة 3", 1], ["فوتيه", 2]], "انتريهات");
     const nsr = await loc("NSR");
-    const p1 = await uploadPhoto(wh, "UNIT_PHOTO", { name: "a.jpg", bytes: JPEG });
-    const p2 = await uploadPhoto(wh, "UNIT_PHOTO", { name: "b.jpg", bytes: JPEG });
-    const res = await addOpeningBalance(wh, {
+    const p1 = await uploadPhoto(bm, "UNIT_PHOTO", { name: "a.jpg", bytes: JPEG });
+    const p2 = await uploadPhoto(bm, "UNIT_PHOTO", { name: "b.jpg", bytes: JPEG });
+    const res = await addOpeningBalance(bm, {
       requestId: rid(),
       locationId: nsr.id,
       rows: [
@@ -40,9 +40,9 @@ describe("photos of display pieces (another colour)", () => {
     const wh = await makeUser("WAREHOUSE_MANAGER", "WH1");
     const { skus } = await makeVariant([["سرير", 1]], "غرف نوم");
     const nsr = await loc("NSR");
-    const { unitIds: [unitId] } = await addOpeningBalance(wh, { requestId: rid(), locationId: nsr.id, rows: [{ pieceSkuId: skus["سرير"]!.id, qty: 1, status: "ON_DISPLAY" }] });
-
     const bm = await makeUser("BRANCH_MANAGER", "NSR");
+    const { unitIds: [unitId] } = await addOpeningBalance(bm, { requestId: rid(), locationId: nsr.id, rows: [{ pieceSkuId: skus["سرير"]!.id, qty: 1, status: "ON_DISPLAY" }] });
+
     const a = await uploadPhoto(bm, "UNIT_PHOTO", { name: "a.jpg", bytes: JPEG });
     await addUnitPhotos(bm, { requestId: rid(), unitId: unitId!, photoIds: [a.id] });
     expect((await photosOf(prisma, "stock_unit", [unitId!])).get(unitId!)).toEqual([a.id]);
@@ -82,8 +82,8 @@ describe("stock card counts a full display set in a showroom", () => {
   it("shows it as a display set, apart from sets in stock", async () => {
     const { variant, skus } = await makeVariant([["سرير", 1], ["كومود", 2]], "غرف نوم");
     const nsr = await loc("NSR");
-    const wh = await makeUser("WAREHOUSE_MANAGER", "WH1");
-    await addOpeningBalance(wh, {
+    const bm = await makeUser("BRANCH_MANAGER", "NSR");
+    await addOpeningBalance(bm, {
       requestId: rid(),
       locationId: nsr.id,
       rows: [

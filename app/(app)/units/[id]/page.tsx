@@ -113,7 +113,7 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
           {inWarehouse ? <UnitBin unitId={u.id} bin={u.bin} bins={warehouseBins} canEdit={can(actor, "units.bin")} /> : null}
           <UnitParts unitId={u.id} parts={parts} canEdit={canParts} />
           <UnitPhotos unitId={u.id} photoIds={photoIds} canAdd={canAddPhotos} max={PHOTO_MAX_PER_ITEM} />
-          {can(actor, "units.condition") ? <UnitConditionActions unitId={u.id} status={u.status} commitment={u.commitment} /> : null}
+          {can(actor, "units.condition") ? <UnitConditionActions unitId={u.id} status={u.status} commitment={u.commitment} atBranch={u.location.type === "BRANCH"} /> : null}
           {canVoid ? <UnitVoidAction unitId={u.id} serial={labels ? u.serial : pieceName(u)} committed={u.commitment !== "FREE"} /> : null}
         </div>
         <Section title="تاريخ القطعة">

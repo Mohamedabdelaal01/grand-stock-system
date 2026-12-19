@@ -3,6 +3,7 @@ import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { labelsEnabled } from "@/domain/core/settings";
 import { ForbiddenError } from "@/domain/core/errors";
+import { openingPlaces } from "@/domain/stock/service";
 import { PageHeader, Section } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 import { ImportCatalog, ImportOpening } from "./client";
@@ -13,7 +14,7 @@ export default async function ExcelPage() {
   const actor = await requireActor();
   if (!can(actor, "catalog.edit") && !can(actor, "units.add")) throw new ForbiddenError();
   const labels = await labelsEnabled(prisma);
-  const locations = await prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] } }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true } });
+  const locations = await prisma.location.findMany({ where: { isActive: true, ...openingPlaces(actor) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true } });
   return (
     <>
       <PageHeader title="استيراد وتصدير Excel" subtitle="أي استيراد بيتراجع كله الأول، ولو فيه سطر غلط مفيش حاجة بتتسجل" />

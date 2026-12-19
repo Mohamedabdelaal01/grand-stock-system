@@ -3,6 +3,7 @@ import { actsAs, assertCan, can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { getSettings, labelsEnabled } from "@/domain/core/settings";
 import { catalogTree } from "@/domain/queries/catalog";
+import { openingPlaces } from "@/domain/stock/service";
 import { EmptyState, PageHeader } from "@/components/domain/page";
 import { OpeningBalanceForm } from "./form";
 
@@ -14,7 +15,7 @@ export default async function OpeningBalancePage() {
   const own = actsAs(actor, "units.opening", "BRANCH_MANAGER");
   const [tree, locations, labels] = await Promise.all([
     catalogTree(),
-    prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] }, ...(own ? { id: actor.locationId ?? "" } : {}) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true, type: true } }),
+    prisma.location.findMany({ where: { isActive: true, ...openingPlaces(actor) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true, type: true } }),
     labelsEnabled(prisma),
   ]);
   const { warehouseBins } = await getSettings(prisma);
@@ -25,7 +26,7 @@ export default async function OpeningBalancePage() {
         subtitle={
           own
             ? `سجّل القطع المعروضة في فرعك دلوقتي، ولو لونها مختلف اكتب الكود وصوّرها.${labels ? " كل قطعة بتاخد سيريال، ومدير المخزن بيطبع ملصقاتها." : ""}`
-            : `دخّل القطع الموجودة فعلاً بالعدد.${labels ? " كل قطعة بتاخد سيريال وملصق QR." : ""}`
+            : `دخّل القطع الموجودة فعلاً بالعدد.${locations.some((l) => l.type === "BRANCH") ? " المعارض كلها معروض." : ""}${labels ? " كل قطعة بتاخد سيريال وملصق QR." : ""}`
         }
       />
       {tree.variants.length === 0 ? (
