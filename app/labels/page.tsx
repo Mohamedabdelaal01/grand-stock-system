@@ -1,7 +1,9 @@
 import Link from "next/link";
 import QRCode from "qrcode";
 import { requireActor } from "@/lib/auth/session";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, can } from "@/lib/permissions";
+import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
 import { qrPayload } from "@/domain/stock/qr";
 import { labelQueue, unitsForLabels, type UnitRow } from "@/domain/queries/units";
 import { company } from "@/config/company";
@@ -19,6 +21,17 @@ async function qrSvg(payload: string) {
 export default async function LabelsPage({ searchParams }: { searchParams: Promise<{ units?: string; queue?: string; skip?: string }> }) {
   const actor = await requireActor();
   assertCan(actor, "labels.print");
+  if (!(await labelsEnabled(prisma))) {
+    // DECISIONS 105: the pieces carry no labels yet; the queue keeps every new unit for later.
+    return (
+      <main className="mx-auto max-w-xl px-4 py-10">
+        <Link href="/" className="text-ink-2 hover:text-ink">رجوع</Link>
+        <h1 className="mt-3 mb-2 text-2xl">طباعة ملصقات</h1>
+        <p className="mb-4 text-ink-2">الملصقات والسيريال مقفولين دلوقتي، فمفيش طباعة. لما يتفتحوا من الإعدادات هتلاقي ملصقات كل القطع اللي اتسجلت مستنياك هنا.</p>
+        {can(actor, "admin.settings") ? <Button asChild><Link href="/admin/settings">افتح الإعدادات</Link></Button> : null}
+      </main>
+    );
+  }
   const sp = await searchParams;
   const ids = (sp.units ?? "").split(",").map((s) => s.trim()).filter((s) => /^[0-9a-f-]{36}$/i.test(s)).slice(0, 480);
   const fromQueue = sp.queue === "1";

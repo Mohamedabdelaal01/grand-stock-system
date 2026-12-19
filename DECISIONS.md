@@ -491,3 +491,21 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     the manual steps. The sheet's "تاريخ كتابة العقد" column (owner's wording) is the day the contract was written (the
     request's own day when there is no contract); a new column "اتطلب من المورد" holds the
     order day, with the same date filters.
+105. **No QR labels or serials for now: one admin switch** (owner, 2026-12-19: "مش هيعرفو دلوقتي
+    يعملو الموضوع دا"). Setting `labelsEnabled` (الإعدادات → «الملصقات والسيريال»), default off.
+    Units are still created one by one with a serial and a print-queue row, so turning it on later
+    brings the labels back with nothing to redo. While off:
+    - Counts open in `count_sessions.mode = QUANTITY`: the counter types how many of each piece
+      (`count_quantities`, one row per piece, editable while OPEN, last number counts). The list
+      is the pieces recorded at the place (names only, numbers stay hidden in a blind count) plus
+      «قطعة مش في القايمة». Submit (`computeQuantityVariances`, pure): fewer → that many MISSING
+      units, free ones first; more → LOST units of that piece come back (UNEXPECTED), the rest are
+      EXTRA (approval creates a new unit with COUNT_ADJUST_FOUND; ON_DISPLAY in a showroom). A
+      listed piece nobody typed counts 0. Same R12 threshold. Scanned sessions keep working.
+    - Delivery: no scanner; «اتسلّمت» per piece (recorded as ticked by hand, DECISIONS 94).
+      Transfers: no scanner; «استلمت كل القطع» or «وصلت» per piece. Returns: «راجعة» on the list
+      of pieces the customer has (`returnableUnits`).
+    - No serial or QR on screen (`<Serial>` reads the switch from `LabelsProvider` in the app
+      layout), no print buttons, no «طباعة ملصقات» link; `/labels` explains the switch. Reports
+      drop serial chips and the serial column (`withoutSerials`); the full Excel backup export
+      keeps serials. Unit search also matches the piece name.

@@ -1,7 +1,9 @@
 import type { Actor } from "@/domain/core/actor";
 import { ForbiddenError } from "@/domain/core/errors";
 import { assertCan, roleFor, type PermSubject } from "@/lib/permissions";
-import type { ReportDoc, ReportParams } from "./doc";
+import { withoutSerials, type ReportDoc, type ReportParams } from "./doc";
+import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
 import { stockReportDoc } from "./stock";
 import { contractsReportDoc } from "./contracts";
 import { productionReportDoc } from "./production";
@@ -48,6 +50,11 @@ export function isReportKind(k: string): k is ReportKind {
 
 /** The one report model the page and the Excel are both drawn from (DECISIONS 96). */
 export async function reportDoc(actor: Actor, kind: ReportKind, params: ReportParams = {}): Promise<ReportDoc> {
+  const doc = await buildDoc(actor, kind, params);
+  return (await labelsEnabled(prisma)) ? doc : withoutSerials(doc);
+}
+
+async function buildDoc(actor: Actor, kind: ReportKind, params: ReportParams): Promise<ReportDoc> {
   assertCan(actor, "reports.view");
   if (!reportsFor(actor).includes(kind)) throw new ForbiddenError("التقرير ده مش من صلاحيتك");
   switch (kind) {

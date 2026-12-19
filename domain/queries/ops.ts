@@ -99,10 +99,45 @@ export async function listCounts(actor: Actor) {
   if (!where) return [];
   return prisma.countSession.findMany({
     where,
-    include: { location: true, _count: { select: { entries: { where: { voided: false } }, variances: { where: { resolution: null } } } } },
+    include: { location: true, quantities: { select: { quantity: true } }, _count: { select: { entries: { where: { voided: false } }, variances: { where: { resolution: null } } } } },
     orderBy: [{ updatedAt: "desc" }],
     take: 100,
   });
+}
+
+const SKU_NAMES = { pieceType: true, variant: { include: { model: true, finish: true } } } as const;
+
+/** "كومودينو أورا استاندر" */
+export function skuName(k: { pieceType: { nameAr: string }; variant: { model: { nameAr: string }; finish: { nameAr: string } } }) {
+  return `${k.pieceType.nameAr} ${k.variant.model.nameAr} ${k.variant.finish.nameAr}`;
+}
+
+/**
+ * DECISIONS 105: what a quantity count lists. Rows: the pieces recorded at the place (in scope)
+ * plus any the counter already typed; `others`: every other active piece in scope, so a piece the
+ * system doesn't expect there can be added. Numbers the system expects are never sent here.
+ */
+export async function countSheet(s: { id: string; locationId: string; scope: string; scopeRef: string | null }) {
+  const inScope = s.scope === "CATEGORY" && s.scopeRef ? { variant: { model: { categoryId: s.scopeRef } } } : {};
+  const [here, typed] = await Promise.all([
+    prisma.stockUnit.groupBy({
+      by: ["pieceSkuId"],
+      where: { locationId: s.locationId, status: { in: ["IN_STOCK", "ON_DISPLAY", "DAMAGED"] }, pieceSku: inScope },
+    }),
+    prisma.countQuantity.findMany({ where: { sessionId: s.id }, select: { pieceSkuId: true, quantity: true } }),
+  ]);
+  const listed = new Set([...here.map((h) => h.pieceSkuId), ...typed.map((t) => t.pieceSkuId)]);
+  const skus = await prisma.pieceSku.findMany({
+    where: { OR: [{ id: { in: [...listed] } }, { isActive: true, variant: { isActive: true, model: { isActive: true } }, ...inScope }] },
+    include: SKU_NAMES,
+    orderBy: [{ variant: { model: { nameAr: "asc" } } }, { variant: { finish: { nameAr: "asc" } } }, { pieceType: { nameAr: "asc" } }],
+  });
+  const qty = new Map(typed.map((t) => [t.pieceSkuId, t.quantity]));
+  const row = (k: (typeof skus)[number]) => ({ pieceSkuId: k.id, name: skuName(k), model: `${k.variant.model.nameAr} ${k.variant.finish.nameAr}`, piece: k.pieceType.nameAr, quantity: qty.get(k.id) ?? null });
+  return {
+    rows: skus.filter((k) => listed.has(k.id)).map(row),
+    others: skus.filter((k) => !listed.has(k.id)).map(row),
+  };
 }
 
 export async function getCount(actor: Actor, id: string) {
@@ -111,7 +146,8 @@ export async function getCount(actor: Actor, id: string) {
     include: {
       location: true,
       entries: { where: { voided: false }, orderBy: { createdAt: "desc" }, take: 5, include: { unit: { include: unitInclude } } },
-      variances: { include: { unit: { include: unitInclude } }, orderBy: { kind: "asc" } },
+      variances: { include: { unit: { include: unitInclude }, pieceSku: { include: SKU_NAMES } }, orderBy: { kind: "asc" } },
+      quantities: { include: { pieceSku: { include: SKU_NAMES } } },
       _count: { select: { entries: { where: { voided: false } } } },
     },
   });

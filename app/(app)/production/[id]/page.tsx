@@ -16,7 +16,7 @@ import { Card, CardBody } from "@/components/ui/card";
 import { Table, TD, TH, THead, TR } from "@/components/ui/table";
 import { advanceProductionAction, cancelProductionAction } from "@/app/actions/production";
 import { OrderFromSupplier } from "./order-supplier";
-import { getSettings } from "@/domain/core/settings";
+import { getSettings, labelsEnabled } from "@/domain/core/settings";
 import { isReceivable } from "@/domain/production/state";
 import { supplierDivisions } from "@/config/company";
 import { bytes, formatDateTime, formatDay, isoDay } from "@/lib/format";
@@ -45,6 +45,7 @@ const ACTION_AR: Record<string, string> = {
 
 export default async function ProductionPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireActor();
+  const labels = await labelsEnabled(prisma);
   assertCan(actor, "production.view");
   const { id } = await params;
   let r;
@@ -179,6 +180,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
             warehouses={warehouses.map((w) => ({ id: w.id, name: w.nameAr }))}
             lines={r.lines.filter((l) => l.qty - l.qtyReceived > 0).map((l) => ({ id: l.id, name: l.pieceSku.pieceType.nameAr, remaining: l.qty - l.qtyReceived }))}
             canReject={can(actor, "production.reject")}
+            labels={labels && can(actor, "labels.print")}
           />
         </Section>
       ) : null}
@@ -192,7 +194,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         </Section>
       ) : null}
 
-      {r.receivedUnitIds.length && can(actor, "labels.print") ? (
+      {r.receivedUnitIds.length && labels && can(actor, "labels.print") ? (
         <Section title={`القطع اللي اتستلمت (${r.receivedUnitIds.length})`}>
           <Button asChild variant={r.status === "RECEIVED" ? "primary" : "secondary"}>
             <a href={`/labels?units=${r.receivedUnitIds.join(",")}`} target="_blank" rel="noopener">اطبع الملصقات</a>

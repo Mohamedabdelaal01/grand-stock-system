@@ -162,6 +162,12 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   route renders the SAME doc with `reportWorkbook` (Excel). Change the doc, never one side only.
 - Stock parts come from `stockBucket` (one part per unit); full sets use `completeSets`.
 
+## No labels (DECISIONS 105)
+- Setting `labelsEnabled` (default off): nobody scans or sees a serial. Render serials with
+  `<Serial>` (components/domain/serial.tsx), never a bare `<Code>{u.serial}</Code>`; hide print and
+  scan UI when off. Counts made while off are QUANTITY sessions (`setCountQuantity`). E2E runs with
+  the switch on (server.sh); `no-labels.spec.ts` turns it off and back on.
+
 ## Durability (D1–D10)
 No hard deletes (triggers) · append-only ledgers · migration linter + PRE_DEPLOY backup ·
 nightly encrypted off-site dump (age public key only on the server) · PDF mirror with

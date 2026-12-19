@@ -26,6 +26,7 @@ export const SETTING_KEYS = [
   "leadDaysUph",
   "paymentReminderDays",
   "suppliers",
+  "labelsEnabled",
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
@@ -39,4 +40,9 @@ export async function getSettings(db: Db): Promise<EffectiveSettings> {
     }
   }
   return out;
+}
+
+/** Owner 2026-12-19 (DECISIONS 105): are QR labels and serials in use? Off for now. */
+export async function labelsEnabled(db: Db): Promise<boolean> {
+  return (await getSettings(db)).labelsEnabled === true;
 }

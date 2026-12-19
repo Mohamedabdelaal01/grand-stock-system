@@ -1,6 +1,7 @@
 import { requireActor } from "@/lib/auth/session";
 import { actsAs, assertCan, can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
 import { catalogTree } from "@/domain/queries/catalog";
 import { EmptyState, PageHeader } from "@/components/domain/page";
 import { OpeningBalanceForm } from "./form";
@@ -11,20 +12,25 @@ export default async function OpeningBalancePage() {
   const actor = await requireActor();
   assertCan(actor, "units.opening");
   const own = actsAs(actor, "units.opening", "BRANCH_MANAGER");
-  const [tree, locations] = await Promise.all([
+  const [tree, locations, labels] = await Promise.all([
     catalogTree(),
     prisma.location.findMany({ where: { isActive: true, type: { in: ["WAREHOUSE", "BRANCH"] }, ...(own ? { id: actor.locationId ?? "" } : {}) }, orderBy: [{ type: "desc" }, { sort: "asc" }], select: { id: true, nameAr: true } }),
+    labelsEnabled(prisma),
   ]);
   return (
     <>
       <PageHeader
         title={own ? "رصيد المعرض" : "رصيد افتتاحي"}
-        subtitle={own ? "سجّل القطع المعروضة في فرعك دلوقتي، ولو لونها مختلف اكتب الكود وصوّرها. كل قطعة بتاخد سيريال، ومدير المخزن بيطبع ملصقاتها." : "دخّل القطع الموجودة فعلاً. كل قطعة بتاخد سيريال وملصق QR."}
+        subtitle={
+          own
+            ? `سجّل القطع المعروضة في فرعك دلوقتي، ولو لونها مختلف اكتب الكود وصوّرها.${labels ? " كل قطعة بتاخد سيريال، ومدير المخزن بيطبع ملصقاتها." : ""}`
+            : `دخّل القطع الموجودة فعلاً بالعدد.${labels ? " كل قطعة بتاخد سيريال وملصق QR." : ""}`
+        }
       />
       {tree.variants.length === 0 ? (
         <EmptyState title="الكتالوج فاضي" hint="ضيف الموديلات والألوان ومكونات الطقم من الكتالوج الأول." />
       ) : (
-        <OpeningBalanceForm tree={tree} locations={locations} canPrint={can(actor, "labels.print")} showroom={own} />
+        <OpeningBalanceForm tree={tree} locations={locations} labels={labels} canPrint={labels && can(actor, "labels.print")} showroom={own} />
       )}
     </>
   );

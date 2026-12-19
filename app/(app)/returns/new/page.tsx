@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { actsAs, assertCan } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
-import { returnableContracts } from "@/domain/queries/returns";
+import { returnableContracts, returnableUnits } from "@/domain/queries/returns";
 import { normalizeDigits } from "@/domain/core/validation";
 import { EmptyState, PageHeader, Code } from "@/components/domain/page";
 import { Input } from "@/components/ui/input";
@@ -31,7 +31,7 @@ export default async function NewReturnPage({ searchParams }: { searchParams: Pr
           }
           subtitle={`${c.customerName} — ${c.branch.nameAr}`}
         />
-        <ReturnForm contractId={c.id} />
+        <ReturnForm contractId={c.id} pickable={await returnableUnits(c.id)} />
       </>
     );
   }

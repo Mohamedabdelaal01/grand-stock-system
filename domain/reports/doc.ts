@@ -168,3 +168,32 @@ export function dayRange(from?: string, to?: string) {
 export function sum(rows: ReportRow[], key: string) {
   return rows.reduce((s, r) => s + (typeof r.cells[key] === "number" ? (r.cells[key] as number) : 0), 0);
 }
+
+/**
+ * DECISIONS 105: while the pieces carry no labels, a report shows no serials. The numbers stay;
+ * the serial chips behind them go, and the Excel's serials sheet becomes a plain pieces sheet.
+ */
+export function withoutSerials(doc: ReportDoc): ReportDoc {
+  const notSerial = (c: ReportColumn) => c.key !== "serial";
+  return {
+    ...doc,
+    sections: doc.sections.map((s) => ({
+      ...s,
+      items: s.items.map((it) =>
+        it.type === "card"
+          ? { ...it, lines: it.lines.map((l) => ({ ...l, headlineSerials: [], groups: l.groups.map((g) => ({ ...g, serials: [] })) })) }
+          : {
+              ...it,
+              columns: it.columns.filter(notSerial),
+              rows: it.rows.map(({ details: _d, cells, ...r }) => ({ ...r, cells: Object.fromEntries(Object.entries(cells).filter(([k]) => k !== "serial")) })),
+            },
+      ),
+    })),
+    extraSheets: doc.extraSheets.map((sh) => ({
+      ...sh,
+      name: sh.name === "السيريالات" ? "القطع" : sh.name,
+      columns: sh.columns.filter(notSerial),
+      rows: sh.rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== "serial"))),
+    })),
+  };
+}

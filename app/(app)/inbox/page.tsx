@@ -12,6 +12,7 @@ import { dayLabel } from "@/domain/contracts/dates";
 import { countdown, formatDate, timeAgo } from "@/lib/format";
 import { PendingSignups } from "@/components/domain/pending-signups";
 import { canUseInbox } from "@/lib/permissions";
+import { Serial } from "@/components/domain/serial";
 
 export const metadata = { title: "المطلوب مني" };
 
@@ -45,7 +46,7 @@ export default async function InboxPage() {
                 <ul className="mt-1 text-[15px]">
                   {h.allocations.map((a) => (
                     <li key={a.id}>
-                      <Code>{a.unit.serial}</Code> {a.unit.pieceSku.pieceType.nameAr} {a.unit.pieceSku.variant.model.nameAr} {a.unit.pieceSku.variant.finish.nameAr} — {a.unit.location.nameAr}
+                      <Serial>{a.unit.serial}</Serial>{a.unit.pieceSku.pieceType.nameAr} {a.unit.pieceSku.variant.model.nameAr} {a.unit.pieceSku.variant.finish.nameAr} — {a.unit.location.nameAr}
                     </li>
                   ))}
                 </ul>
@@ -116,7 +117,7 @@ export default async function InboxPage() {
               <li key={offer.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3">
                 <p className="font-bold">القطعة بقت متاحة في المخزن — تسكّنها على العقد بدل التصنيع؟</p>
                 <p className="text-[15px]">
-                  <Code>{unit.serial}</Code> {unit.pieceSku.pieceType.nameAr} {unit.pieceSku.variant.model.nameAr} {unit.pieceSku.variant.finish.nameAr} — {unit.location.nameAr}
+                  <Serial>{unit.serial}</Serial>{unit.pieceSku.pieceType.nameAr} {unit.pieceSku.variant.model.nameAr} {unit.pieceSku.variant.finish.nameAr} — {unit.location.nameAr}
                 </p>
                 <p className="text-[15px] text-ink-2">
                   لعقد <Code>{line.request.contract?.contractNumber}</Code> — طلب <Code>{line.request.code}</Code>
@@ -165,7 +166,7 @@ export default async function InboxPage() {
                   <Code>{t.code}</Code> من {t.fromLocation.nameAr} — {t.items.length} قطعة — {timeAgo(t.dispatchedAt)}
                 </span>
                 <Button asChild size="sm" variant="primary">
-                  <Link href={`/transfers/${t.id}`}>استلم بالمسح</Link>
+                  <Link href={`/transfers/${t.id}`}>افتح واستلم</Link>
                 </Button>
               </li>
             ))}

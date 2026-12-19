@@ -172,6 +172,8 @@ export const settingsSchema = z.object({
     .max(60, { message: "قايمة الموردين كبيرة أوي" })
     .transform((l) => [...new Set(l.filter(Boolean))])
     .default(companyDefaults.suppliers),
+  /** Owner 2026-12-19 (DECISIONS 105): QR labels and serials (off until the pieces are labelled). */
+  labelsEnabled: z.boolean().default(companyDefaults.labelsEnabled),
 });
 
 export async function saveSettings(actor: Actor, raw: z.input<typeof settingsSchema>) {

@@ -4,6 +4,7 @@ import { assertCan } from "@/lib/permissions";
 import { getContract } from "@/domain/queries/contracts";
 import { isDomainError } from "@/domain/core/errors";
 import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
 import { deliveryPlan, type DeliveryPlan } from "@/domain/contracts/delivery";
 import { contractState } from "@/domain/contracts/readiness";
 import { PageHeader, Section, Code } from "@/components/domain/page";
@@ -11,10 +12,11 @@ import { ContractProgress } from "@/components/domain/contract-progress";
 import { ContractBadge } from "@/components/domain/status-badge";
 import { DeliverScanner } from "./scanner";
 
-export const metadata = { title: "تسليم بالمسح" };
+export const metadata = { title: "تسليم عقد" };
 
 export default async function DeliverPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireActor();
+  const labels = await labelsEnabled(prisma);
   assertCan(actor, "delivery.deliver");
   const { id } = await params;
   let c;
@@ -52,7 +54,7 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
             <>
               <p className="mb-3 text-[15px] text-ink-2">
                 {plan.approvalId ? "تسليم جزئي بموافقة مدير الفرع" : "العقد جاهز كله"} —{" "}
-                {plan.others.length ? `سلّم القطع اللي في ${plan.locationName} (${plan.units.length})` : `كل القطع في ${plan.locationName}`}. امسح كل قطعة وهي خارجة، وبعدين اضغط سلّم.
+                {plan.others.length ? `سلّم القطع اللي في ${plan.locationName} (${plan.units.length})` : `كل القطع في ${plan.locationName}`}. {labels ? "امسح كل قطعة وهي خارجة، وبعدين اضغط سلّم." : "علّم كل قطعة وهي خارجة، وبعدين اضغط سلّم."}
               </p>
               {plan.others.length ? (
                 <p className="mb-3 rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]" data-testid="delivery-others">

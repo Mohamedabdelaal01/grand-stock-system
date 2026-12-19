@@ -18,7 +18,7 @@ export default async function DeliverPickPage({ searchParams }: { searchParams: 
   const rows = await deliverableContracts(actor, term);
   return (
     <>
-      <PageHeader title="تسليم لعميل" subtitle="العقود الجاهزة كلها بس — اختار العقد وامسح كل قطعه وبعدين سلّم" />
+      <PageHeader title="تسليم لعميل" subtitle="العقود الجاهزة كلها بس — اختار العقد وأكّد كل قطعة وهي خارجة، وبعدين سلّم" />
       <form className="mb-4 flex gap-2" role="search">
         <label htmlFor="dq" className="sr-only">رقم العقد</label>
         <Input id="dq" name="q" defaultValue={q ?? ""} placeholder="رقم العقد" inputMode="numeric" dir="ltr" className="max-w-xs text-start" />

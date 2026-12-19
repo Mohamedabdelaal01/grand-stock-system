@@ -23,6 +23,8 @@ psql "$DATABASE_URL" -q -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA 
 npx prisma migrate deploy >/dev/null
 # Far contracts off (the specs register contracts weeks out and expect holds); far.spec turns it on from the admin page.
 psql "$DATABASE_URL" -q -c "INSERT INTO app_settings (key, value) VALUES ('farContractDays', '0'::jsonb)" >/dev/null
+# The specs scan QR labels and serials; no-labels.spec turns the switch off and back on (DECISIONS 105).
+psql "$DATABASE_URL" -q -c "INSERT INTO app_settings (key, value) VALUES ('labelsEnabled', 'true'::jsonb)" >/dev/null
 npx tsx prisma/seed.ts
 
 if [ ! -f .next/standalone/server.js ]; then echo "run pnpm build first" >&2; exit 1; fi

@@ -12,7 +12,10 @@ import { acceptTransferAction, cancelTransferAction, dispatchTransferAction, fin
 import { isReceiverOf, isSenderOf } from "@/domain/transfers/service";
 import { formatDateTime } from "@/lib/format";
 import { REASON_AR } from "../reasons";
-import { DraftScanner, ReceiveScanner, RemoveItem } from "./client";
+import { DraftScanner, ReceiveOne, ReceiveScanner, RemoveItem } from "./client";
+import { prisma } from "@/lib/db";
+import { labelsEnabled } from "@/domain/core/settings";
+import { Serial } from "@/components/domain/serial";
 
 export const metadata = { title: "تحويل" };
 
@@ -33,6 +36,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const waiting = t.status === "DRAFT" && t.needsAcceptance && !t.acceptedAt;
   const editable = t.status === "DRAFT" && manage && !t.needsAcceptance;
   const received = t.rows.filter((r) => r.received).length;
+  const labels = await labelsEnabled(prisma);
   const missing = t.rows.filter((r) => r.missing).length;
   return (
     <>
@@ -68,7 +72,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
           ) : null}
           {t.status === "DRAFT" && manage && !waiting ? (
             <>
-              {editable ? <DraftScanner transferId={t.id} /> : null}
+              {editable && labels ? <DraftScanner transferId={t.id} /> : null}
               {t.needsAcceptance ? <p className="rounded-[10px] bg-success-tint px-4 py-3 text-success" role="status">مدير الشركة وافق — ابعت القطع ودوس &quot;ابعت&quot;.</p> : null}
               <div className="flex flex-wrap gap-2">
                 <ConfirmAction label={`ابعت التحويل (${t.rows.length} قطعة)`} variant="primary" title="تبعت التحويل؟"
@@ -83,13 +87,19 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
             <>
               {received < t.rows.length ? (
                 <ConfirmAction label={`استلمت كل القطع (${t.rows.length - received})`} variant="primary" title="استلمت كل القطع؟"
-                  description={`${t.rows.length - received} قطعة هتتسجل في ${t.toLocation.nameAr}${t.reason === "DISPLAY" ? " كمعروضة" : ""}. لو حاجة ما وصلتش امسح اللي وصل بس وبعدين اقفل الاستلام.`}
+                  description={`${t.rows.length - received} قطعة هتتسجل في ${t.toLocation.nameAr}${t.reason === "DISPLAY" ? " كمعروضة" : ""}. لو حاجة ما وصلتش ${labels ? "امسح اللي وصل بس" : "دوس «وصلت» قدام اللي وصل بس"} وبعدين اقفل الاستلام.`}
                   confirmLabel="استلمت" action={receiveTransferAllAction} payload={{ transferId: t.id }} success="القطع اتستلمت" />
               ) : null}
-              <p className="text-[15px] text-ink-2">أو امسح كل قطعة لوحدها:</p>
-              <ReceiveScanner transferId={t.id} />
+              {labels ? (
+                <>
+                  <p className="text-[15px] text-ink-2">أو امسح كل قطعة لوحدها:</p>
+                  <ReceiveScanner transferId={t.id} />
+                </>
+              ) : (
+                <p className="text-[15px] text-ink-2">أو دوس «وصلت» قدام كل قطعة وصلت تحت.</p>
+              )}
               <ConfirmAction label="قفل الاستلام" title="تقفل الاستلام؟"
-                description={received < t.rows.length ? `${t.rows.length - received} قطعة ما اتمسحتش — هتتسجل إنها ما وصلتش ومدير المخزن هيتبلّغ.` : "كل القطع اتستلمت."}
+                description={received < t.rows.length ? `${t.rows.length - received} قطعة ${labels ? "ما اتمسحتش" : "ما اتعلّمش إنها وصلت"} — هتتسجل إنها ما وصلتش ومدير المخزن هيتبلّغ.` : "كل القطع اتستلمت."}
                 confirmLabel="قفل الاستلام" confirmVariant={received < t.rows.length ? "dangerSolid" : "primary"}
                 action={finishTransferAction} payload={{ transferId: t.id }} success="الاستلام اتقفل" />
             </>
@@ -110,15 +120,16 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         <Section title={t.status === "DRAFT" ? `القطع (${t.rows.length})` : `القطع: اتستلم ${received} من ${t.rows.length}${missing ? ` — ${missing} ما وصلتش` : ""}`}
           action={can(actor, "labels.print") && t.rows.length ? <Button asChild size="sm"><a href={`/labels?units=${t.rows.map((r) => r.id).join(",")}`} target="_blank" rel="noopener">اطبع ملصقاتها</a></Button> : undefined}>
           {t.rows.length === 0 ? (
-            <p className="text-ink-2">{editable ? "لسه مفيش قطع — امسح القطع اللي خارجة." : "مفيش قطع."}</p>
+            <p className="text-ink-2">{editable && labels ? "لسه مفيش قطع — امسح القطع اللي خارجة." : "مفيش قطع."}</p>
           ) : (
             <ul className="space-y-1">
               {t.rows.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-surface px-3 py-2">
-                  <Link href={`/units/${r.id}`} className="hover:underline"><Code>{r.serial}</Code> {r.name}</Link>
+                  <Link href={`/units/${r.id}`} className="hover:underline"><Serial>{r.serial}</Serial>{r.name}</Link>
                   <span className="flex items-center gap-2">
                     {r.received ? <ToneBadge tone="free">اتستلمت</ToneBadge> : r.missing ? <ToneBadge tone="damaged">ما وصلتش</ToneBadge> : t.status === "DISPATCHED" ? <ToneBadge tone="transit">في الطريق</ToneBadge> : null}
                     {editable ? <RemoveItem transferId={t.id} unitId={r.id} /> : null}
+                    {!labels && t.status === "DISPATCHED" && isReceiver && !r.received ? <ReceiveOne transferId={t.id} serial={r.serial} /> : null}
                   </span>
                 </li>
               ))}

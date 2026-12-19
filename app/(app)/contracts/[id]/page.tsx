@@ -404,15 +404,21 @@ export default async function ContractPage({ params, searchParams }: { params: P
       </Section>
 
       {trail.length ? (
-        <Section title={`قطع العقد بالرقم (${trail.length})`}>
+        <Section title={settings.labelsEnabled ? `قطع العقد بالرقم (${trail.length})` : `قطع العقد (${trail.length})`}>
           <ul className="grid gap-2 sm:grid-cols-2" data-testid="contract-units">
             {trail.map((u) => (
               <li key={u.unitId} data-unit-state={u.state} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2">
                 <span className="min-w-0">
-                  <Link href={`/units/${u.unitId}`} className="underline-offset-4 hover:underline">
-                    <Code>{u.serial}</Code>
-                  </Link>{" "}
-                  {u.pieceName}
+                  {settings.labelsEnabled ? (
+                    <>
+                      <Link href={`/units/${u.unitId}`} className="underline-offset-4 hover:underline">
+                        <Code>{u.serial}</Code>
+                      </Link>{" "}
+                      {u.pieceName}
+                    </>
+                  ) : (
+                    <Link href={`/units/${u.unitId}`} className="underline-offset-4 hover:underline">{u.pieceName}</Link>
+                  )}
                   <span className="block text-[14px] text-ink-2">
                     {u.state === "ACTIVE" ? u.location : `${u.at ? formatDateTime(u.at) : ""}${u.note ? ` — ${u.note}` : ""}${u.state === "RETURNED" ? ` — دلوقتي في ${u.location}` : ""}`}
                   </span>

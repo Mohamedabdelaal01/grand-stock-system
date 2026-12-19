@@ -35,6 +35,7 @@ export async function searchUnits(q: string, opts: { locationId?: string; status
       { pieceSku: { variant: { model: { nameAr: { contains: raw } } } } },
       { pieceSku: { variant: { model: { code: { contains: raw.toUpperCase() } } } } },
       { pieceSku: { sku: { contains: raw.toUpperCase() } } },
+      { pieceSku: { pieceType: { nameAr: { contains: raw } } } },
     ];
   }
   return prisma.stockUnit.findMany({ where, include: unitInclude, orderBy: { serial: "asc" }, take: opts.take ?? 60 });

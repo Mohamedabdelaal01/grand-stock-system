@@ -32,6 +32,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
     leadDaysWoodCustom: String(initial.leadDaysWoodCustom),
     leadDaysUph: String(initial.leadDaysUph),
     paymentReminderDays: String(initial.paymentReminderDays),
+    labelsEnabled: initial.labelsEnabled as boolean,
   });
   const [daily, setDaily] = useState<Record<DivCode, string>>(
     Object.fromEntries(factoryDivisions.map((d) => [d.code, String((initial.factoryDailySets as Record<string, number>)[d.code] ?? 0)])) as Record<DivCode, string>,
@@ -67,6 +68,16 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
           <option value="company">مينفعش يتكرر في الشركة كلها</option>
         </Select>
       </Field>
+      <h2 className="mb-1 mt-2 text-[17px] font-bold">الملصقات والسيريال</h2>
+      <label className="mb-1 flex min-h-12 items-center gap-2">
+        <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.labelsEnabled} onChange={(e) => set("labelsEnabled", e.target.checked)} data-testid="labels-enabled" />
+        القطع عليها ملصقات QR وسيريال
+      </label>
+      <p className="mb-4 text-[15px] text-ink-2">
+        {s.labelsEnabled
+          ? "الجرد والتسليم والمرتجعات بالمسح، والسيريال والـQR ظاهرين، وطباعة الملصقات شغالة."
+          : "مقفول: الجرد بيتعمل بالعدد لكل قطعة، والتسليم والمرتجعات باختيار القطعة من قايمة، ومحدش بيشوف سيريال أو QR. لما تفتحه، كل القطع اللي اتسجلت هتلاقي ملصقاتها مستنية الطباعة."}
+      </p>
       <h2 className="mb-3 mt-2 text-[17px] font-bold">المصنع والتسليم</h2>
       <label className="mb-4 flex min-h-12 items-center gap-2">
         <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.promisedDateRequired} onChange={(e) => set("promisedDateRequired", e.target.checked)} />

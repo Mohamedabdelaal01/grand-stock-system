@@ -37,6 +37,17 @@ export function ReceiveScanner({ transferId }: { transferId: string }) {
   return <Scanner onScan={onScan} />;
 }
 
+/** DECISIONS 105 (no labels): the receiver ticks a piece that arrived instead of scanning it. */
+export function ReceiveOne({ transferId, serial }: { transferId: string; serial: string }) {
+  const router = useRouter();
+  const a = useAction(receiveTransferScanAction, { success: (r) => (r.finished ? "التحويل كله وصل" : `اتستلمت — ${r.received} من ${r.total}`), onSuccess: () => router.refresh() });
+  return (
+    <Button variant="secondary" size="sm" disabled={a.pending} onClick={() => a.run({ transferId, scan: serial })} data-testid="receive-one">
+      وصلت
+    </Button>
+  );
+}
+
 export function RemoveItem({ transferId, unitId }: { transferId: string; unitId: string }) {
   const a = useAction(editTransferAction, { success: "اتشالت من التحويل" });
   return (

@@ -178,6 +178,12 @@ enum CountScope {
   CATEGORY
 }
 
+/// DECISIONS 105: SCAN = every label scanned; QUANTITY = the counter types how many of each piece.
+enum CountMode {
+  SCAN
+  QUANTITY
+}
+
 enum CountStatus {
   OPEN
   SUBMITTED
@@ -190,6 +196,8 @@ enum VarianceKind {
   UNEXPECTED
   WRONG_LOCATION
   UNKNOWN_LABEL
+  /// Quantity count found more of a piece than recorded and no lost unit to bring back.
+  EXTRA
 }
 
 enum VarianceResolution {
@@ -446,6 +454,8 @@ model PieceSku {
   requirements  ContractRequirement[]
   contractLines ContractLine[]
   prodLines     ProductionRequestLine[]
+  countQuantities CountQuantity[]
+  countVariances  CountVariance[]
 
   @@unique([variantId, pieceTypeId])
   @@map("piece_skus")
@@ -915,6 +925,7 @@ model CountSession {
   scope       CountScope  @default(FULL)
   scopeRef    String?     @map("scope_ref")
   isBlind     Boolean     @default(true) @map("is_blind")
+  mode        CountMode   @default(SCAN)
   status      CountStatus @default(OPEN)
   assignedTo  String?     @map("assigned_to") @db.Uuid
   createdBy   String      @map("created_by") @db.Uuid
@@ -925,10 +936,30 @@ model CountSession {
   updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   location  Location        @relation(fields: [locationId], references: [id])
-  entries   CountEntry[]
-  variances CountVariance[]
+  entries    CountEntry[]
+  variances  CountVariance[]
+  quantities CountQuantity[]
 
   @@map("count_sessions")
+}
+
+/// DECISIONS 105: a quantity count's number for one piece (the counter can correct it while OPEN).
+model CountQuantity {
+  id         String   @id @default(uuid()) @db.Uuid
+  sessionId  String   @map("session_id") @db.Uuid
+  pieceSkuId String   @map("piece_sku_id") @db.Uuid
+  quantity   Int
+  /// What the system had when the session was submitted (null while counting).
+  expected   Int?
+  countedBy  String   @map("counted_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  session  CountSession @relation(fields: [sessionId], references: [id])
+  pieceSku PieceSku     @relation(fields: [pieceSkuId], references: [id])
+
+  @@unique([sessionId, pieceSkuId])
+  @@map("count_quantities")
 }
 
 model CountEntry {
@@ -952,11 +983,14 @@ model CountVariance {
   sessionId     String              @map("session_id") @db.Uuid
   unitId        String?             @map("unit_id") @db.Uuid
   scannedSerial String?             @map("scanned_serial")
+  /// Quantity counts: the piece the variance is about (EXTRA has no unit yet).
+  pieceSkuId    String?             @map("piece_sku_id") @db.Uuid
   kind          VarianceKind
   resolution    VarianceResolution?
 
-  session CountSession @relation(fields: [sessionId], references: [id])
-  unit    StockUnit?   @relation(fields: [unitId], references: [id])
+  session  CountSession @relation(fields: [sessionId], references: [id])
+  unit     StockUnit?   @relation(fields: [unitId], references: [id])
+  pieceSku PieceSku?    @relation(fields: [pieceSkuId], references: [id])
 
   @@index([sessionId])
   @@map("count_variances")
