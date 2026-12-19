@@ -432,3 +432,8 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     latest DELIVER movement while part is delivered) and "ميعاد العميل" (promised date). A date
     with "(جزء)" means some of it happened and the rest hasn't yet; "لسه" = not yet; "من المخزون" =
     nothing on the contract went to the factory. Computed on read in `domain/contracts/milestones.ts`.
+99. **Shorter catalog on the demo** (owner, 2026-12-19): the demo is wiped (fresh database) and
+    re-seeded with `SEED_DEMO=accounts` plus `DEMO_CATALOG_FILE=prisma/data/demo-catalog.xlsx`,
+    the website workbook cut to the owner's 29 models (his "ركنة لاين" = ركنة لايرز, confirmed on a
+    card). Production still uses `prisma/data/website-catalog.xlsx` unchanged; if a model's rows
+    change there, change them in the demo file too.
