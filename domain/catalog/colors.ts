@@ -9,7 +9,7 @@ import { uuidSchema } from "@/domain/core/validation";
 import { can } from "@/lib/permissions";
 import { customColorDivisions, standardFinish } from "@/config/company";
 import { divisionCodeForCategory } from "@/domain/factory/divisions";
-import { COLOR_CODE_MESSAGE, COLOR_CODE_RE, COLOR_PARTS_MAX, canonicalParts, colorKey, colorName, normColorCode, type ColorPart } from "@/domain/catalog/color-spec";
+import { COLOR_CODE_MESSAGE, COLOR_CODE_RE, COLOR_PARTS_MAX, canonicalParts, colorKey, colorName, isCustomFinishCode, normColorCode, type ColorPart } from "@/domain/catalog/color-spec";
 
 /**
  * Custom colours ("لون خاص"): a colour is stored as a finish, so stock, holds, shortages and
@@ -36,7 +36,7 @@ export function colorFinishCode(parts: ColorPart[]) {
   if (c.length === 1 && c[0]!.type === "CLR") return `C-${c[0]!.code}`;
   return `C-${createHash("sha256").update(colorKey(c)).digest("hex").slice(0, 10).toUpperCase()}`;
 }
-const isColourFinish = (code: string) => code.startsWith("C-") || code === "X-OTHER";
+const isColourFinish = isCustomFinishCode;
 
 /** Whether models of this category may be sold in a custom colour (by the category's division). */
 export function allowsCustomColor(category: { nameAr: string; division?: { code: string } | null }) {

@@ -57,6 +57,18 @@ export const settings = {
   factoryDailySets: { UPH: 0, WOOD: 10 } as { UPH: number; WOOD: number },
   /** Days the factory does not work (0 = Sunday … 5 = Friday, 6 = Saturday). */
   factoryOffDays: [5] as number[],
+  /**
+   * Owner 2026-12-19 (DECISIONS 101): days the factory takes for a piece that is not in stock,
+   * counted from the contract day. The earliest delivery the contract form offers is the latest of
+   * these over the short pieces (and the end of the division's queue, when it has a daily limit).
+   */
+  leadDaysWoodStandard: 7,
+  /** …a wood piece (نوم / سفرة / أطفال وشبابي) in a custom colour. */
+  leadDaysWoodCustom: 15,
+  /** …an upholstery piece (انتريهات / ركنات), standard or custom colour. */
+  leadDaysUph: 10,
+  /** Days before the customer's delivery the salesperson is reminded to collect 100% (0 = off). */
+  paymentReminderDays: 5,
 } as const;
 
 export type Settings = typeof settings;

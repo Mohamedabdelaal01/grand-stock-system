@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addContractLine, deliverWhole, factoryMakesReady, go, login, sql, uniq, inDays, warehouseReceives } from "./helpers";
+import { addContractLine, deliverWhole, factoryMakesReady, go, login, sql, uniq, warehouseReceives, pickPromised } from "./helpers";
 
 /**
  * Follow-up 03 E2E (mobile): a contract with a living room and a bedroom, both short → two
@@ -54,11 +54,11 @@ test("two divisions, one contract, one delivery", async ({ browser }) => {
   await bm.locator("#cn").fill(cn);
   await bm.locator("#cname").fill("عميل القسمين");
   await bm.locator("#cphone").fill("01012345678");
-  await bm.locator("#cpromised").fill(inDays(30));
   await bm.getByRole("button", { name: "التالي: القطع" }).click();
   await addSet(bm, living);
   await addSet(bm, bedroom);
   await bm.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await pickPromised(bm, 30);
   await bm.getByRole("button", { name: "سجّل العقد" }).click();
   await expect(bm).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
   const contractId = bm.url().match(/contracts\/([0-9a-f-]{36})/)![1]!;

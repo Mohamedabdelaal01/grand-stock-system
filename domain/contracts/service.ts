@@ -19,7 +19,9 @@ import type { LockedUnit } from "@/domain/stock/movements";
 import { afterRelease } from "@/domain/production/offers";
 import { onContractCancelled } from "@/domain/production/service";
 import { contractRequestSchema, daySchema, type ContractRequestInput } from "./schema";
-import { addDays, cairoToday, dayDate, dayLabel, isoOf } from "./dates";
+import { earliestDelivery, type EarliestDelivery } from "./earliest";
+import { isCustomFinishCode } from "@/domain/catalog/color-spec";
+import { addDays, cairoToday, dayDate, dayLabel, isoOf, weekdayLabel } from "./dates";
 import { reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { z } from "zod";
 import { expandLine } from "./requirements";
@@ -55,6 +57,8 @@ export interface PreviewPiece {
   borrowFrom: string | null;
   /** Of willHold, how many come from that showroom's display. */
   borrowed: number;
+  /** Owner 2026-12-19: a custom colour piece is always made by the factory (DECISIONS 101). */
+  custom: boolean;
 }
 
 /**
@@ -107,7 +111,9 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     });
     let borrowFrom: string | null = null;
     let borrowN = 0;
-    if (!line.fromDisplay && !reserveFrom && branchId) {
+    const custom = isCustomFinishCode(v.finish.code);
+    if (custom && (line.fromDisplay || line.borrowFrom)) throw new DomainError(CUSTOM_FROM_DISPLAY, "CUSTOM_FROM_DISPLAY");
+    if (!custom && !line.fromDisplay && !reserveFrom && branchId) {
       const options: PreviewBorrow["options"] =
         line.kind === "SET"
           ? await borrowOptions(db, v.pieces.map((p) => ({ pieceSkuId: p.id, qtyPerSet: p.qtyPerSet })), branchId)
@@ -137,25 +143,32 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
         fromDisplay: line.fromDisplay && settings.displayUnitsReservable,
         borrowFrom: borrowFrom ? borrowNames.get(borrowFrom)! : null,
         borrowed: borrowFrom ? (line.kind === "SET" ? ps.qtyPerSet : borrowN) : 0,
+        custom,
       });
     }
   }
   const counts = await freeCounts(db as Tx, [...new Set(pieces.map((p) => p.pieceSkuId))], branchId);
   const used = new Map<string, number>();
+  // What would be short if the contract held from stock now: the earliest date is worked out from
+  // this even when the chosen date makes it a far contract (that one reserves its stock later).
+  const shortIfHeld = new Map<string, number>();
   for (const p of pieces) {
     const c = counts.get(p.pieceSkuId) ?? { inStock: 0, onDisplay: 0 };
-    const pool = p.fromDisplay ? c.onDisplay : c.inStock;
+    const pool = p.custom ? 0 : p.fromDisplay ? c.onDisplay : c.inStock;
     const usedKey = `${p.pieceSkuId}:${p.fromDisplay}`;
     const already = used.get(usedKey) ?? 0;
     const avail = Math.max(0, pool - already);
     const rest = p.qty - p.borrowed;
     p.available = avail + p.borrowed;
-    const fromStock = reserveFrom ? 0 : Math.min(avail, rest);
+    const couldHold = Math.min(avail, rest);
+    shortIfHeld.set(p.key, rest - couldHold);
+    const fromStock = reserveFrom ? 0 : couldHold;
     p.willHold = fromStock + p.borrowed;
     p.short = p.qty - p.willHold;
-    used.set(usedKey, already + fromStock);
+    used.set(usedKey, already + couldHold);
   }
   const factory = await shortageFactoryDays(db, pieces, variants);
+  const earliest = await earliestFor(db, settings, pieces.map((p) => ({ ...p, short: shortIfHeld.get(p.key) ?? 0 })), variants);
   const promisedDay = promised?.success ? promised.data : null;
   return {
     pieces,
@@ -163,7 +176,29 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     holdHours: settings.approvalHoldHours,
     far: reserveFrom ? { reserveFrom, days: settings.farContractDays } : null,
     factory: factory.map((f) => ({ ...f, tooEarly: !!promisedDay && promisedDay < f.deliveryDay })),
+    earliest,
   };
+}
+
+export const CUSTOM_FROM_DISPLAY = "القطع اللي بلون خاص بتتصنع في المصنع للعقد، مش بتتاخد من المعروض";
+
+/** Owner 2026-12-19 (DECISIONS 101): the first delivery day the salesperson may promise. */
+async function earliestFor(
+  db: Db,
+  settings: Awaited<ReturnType<typeof getSettings>>,
+  pieces: PreviewPiece[],
+  variants: Awaited<ReturnType<typeof loadVariants>>,
+): Promise<EarliestDelivery> {
+  const short: { label: string; divisionCode: string; custom: boolean }[] = [];
+  const divisionOf = new Map<string, string>();
+  for (const p of pieces) {
+    if (p.short <= 0) continue;
+    const v = variants.get(p.variantId)!;
+    if (!divisionOf.has(v.id)) divisionOf.set(v.id, (await divisionForVariant(db, v.id)).code);
+    short.push({ label: `${p.pieceName} ${p.modelName}${p.custom ? " لون خاص" : ""}`, divisionCode: divisionOf.get(v.id)!, custom: p.custom });
+  }
+  const queue = short.length ? await shortageFactoryDays(db, pieces, variants) : [];
+  return earliestDelivery({ today: cairoToday(), settings, short, queueReadyDays: queue.map((q) => q.readyDay) });
 }
 
 /**
@@ -284,6 +319,13 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       if (input.promisedDeliveryDate && input.promisedDeliveryDate < cairoToday()) {
         throw new DomainError("ميعاد التسليم لازم يكون النهارده أو بعد كده", "PROMISED_DATE_PAST");
       }
+      // Owner 2026-12-19 (DECISIONS 101): never before the earliest day we can deliver.
+      if (input.promisedDeliveryDate) {
+        const { earliest } = await previewContract(tx, actor, { lines: input.lines });
+        if (input.promisedDeliveryDate < earliest.day) {
+          throw new DomainError(`أقرب ميعاد تسليم متاح ${weekdayLabel(earliest.day)} — اختار اليوم ده أو بعده`, "PROMISED_TOO_EARLY");
+        }
+      }
     }
     let contractId: string;
     let addedToExisting = false;
@@ -362,6 +404,8 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         throw new DomainError("القطعة دي مش تبع الموديل ده", "BAD_PIECE");
       }
       if (line.kind === "SET" && !v.pieces.length) throw new DomainError("الطقم ده مالوش قطع متسجلة", "EMPTY_SET");
+      const custom = isCustomFinishCode(v.finish.code);
+      if (custom && (line.fromDisplay || line.borrowFrom)) throw new DomainError(CUSTOM_FROM_DISPLAY, "CUSTOM_FROM_DISPLAY");
       const fromDisplay = line.fromDisplay && settings.displayUnitsReservable;
       const cl = await tx.contractLine.create({
         data: {
@@ -403,7 +447,8 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
         });
         const fromShowroom = borrowed?.get(e.pieceSkuId) ?? [];
         if (fromShowroom.length) await holdBorrowedUnits(tx, actor, borrowRes!.id, fromShowroom, req.id, input.contractNumber, borrowFromName);
-        const units = reserveFrom ? [] : await pickFreeUnits(tx, {
+        // A custom colour piece is made for this contract, never taken from stock (DECISIONS 101).
+        const units = reserveFrom || custom ? [] : await pickFreeUnits(tx, {
           pieceSkuId: e.pieceSkuId,
           n: e.qty - fromShowroom.length,
           branchId,
@@ -887,7 +932,8 @@ export async function updatePromisedDate(actor: Actor, raw: z.input<typeof promi
     const reserveFrom = c.reserveFrom && !c.farReservedAt ? addDays(input.date, -settingsNow.farReserveDays) : null;
     await tx.contract.update({
       where: { id: c.id },
-      data: { promisedDeliveryDate: dayDate(input.date), ...(reserveFrom ? { reserveFrom: dayDate(reserveFrom) } : {}) },
+      // A new date gets its own 100% payment reminder (DECISIONS 101).
+      data: { promisedDeliveryDate: dayDate(input.date), paymentRemindedAt: null, ...(reserveFrom ? { reserveFrom: dayDate(reserveFrom) } : {}) },
     });
     await audit(tx, actor, "contract.promised_date", "contract", c.id, { promisedDeliveryDate: before }, { promisedDeliveryDate: input.date, reason: input.reason });
     const open = await tx.productionRequest.findMany({

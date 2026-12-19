@@ -44,3 +44,10 @@ export function colorName(parts: ColorPart[]) {
 }
 
 export const colorPartsValid = (parts: { code: string }[]) => parts.every((p) => COLOR_CODE_RE.test(normColorCode(p.code)));
+
+/**
+ * A finish made from a typed colour (C-…) or an unknown colour (X-OTHER), i.e. not standard.
+ * Owner 2026-12-19 (DECISIONS 101): such pieces are always made by the factory for the contract,
+ * never taken from the warehouse or a showroom.
+ */
+export const isCustomFinishCode = (code: string) => code.startsWith("C-") || code === "X-OTHER";

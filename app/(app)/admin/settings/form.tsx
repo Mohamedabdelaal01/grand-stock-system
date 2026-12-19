@@ -28,6 +28,10 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
     lowStockSets: String(initial.lowStockSets),
     farContractDays: String(initial.farContractDays),
     farReserveDays: String(initial.farReserveDays),
+    leadDaysWoodStandard: String(initial.leadDaysWoodStandard),
+    leadDaysWoodCustom: String(initial.leadDaysWoodCustom),
+    leadDaysUph: String(initial.leadDaysUph),
+    paymentReminderDays: String(initial.paymentReminderDays),
   });
   const [daily, setDaily] = useState<Record<DivCode, string>>(
     Object.fromEntries(factoryDivisions.map((d) => [d.code, String((initial.factoryDailySets as Record<string, number>)[d.code] ?? 0)])) as Record<DivCode, string>,
@@ -35,7 +39,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
   const [offDays, setOffDays] = useState<number[]>([...(initial.factoryOffDays ?? [])]);
   const a = useAction(saveSettingsAction, { success: "الإعدادات اتحفظت" });
   const set = <K extends keyof typeof s>(k: K, v: (typeof s)[K]) => setS((x) => ({ ...x, [k]: v }));
-  const num = (k: "approvalHoldHours" | "reservationAgingDays" | "countApprovalThreshold" | "pdfMaxMb" | "productionBufferDays" | "coordinationGapDays" | "lowStockSets" | "farContractDays" | "farReserveDays", label: string, hint: string) => (
+  const num = (k: "approvalHoldHours" | "reservationAgingDays" | "countApprovalThreshold" | "pdfMaxMb" | "productionBufferDays" | "coordinationGapDays" | "lowStockSets" | "farContractDays" | "farReserveDays" | "leadDaysWoodStandard" | "leadDaysWoodCustom" | "leadDaysUph" | "paymentReminderDays", label: string, hint: string) => (
     <Field label={label} htmlFor={k} hint={hint} error={a.fieldErrors[k]}>
       <Input id={k} value={s[k]} disabled={readOnly} onChange={(e) => set(k, e.target.value)} dir="ltr" inputMode="numeric" className="w-28 text-center num" />
     </Field>
@@ -45,7 +49,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       className="max-w-xl rounded-[10px] border border-sand bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays });
+        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays });
       }}
     >
       {num("approvalHoldHours", "مهلة مسك القطع لحد موافقة مدير الفرع (بالساعات)", "لو المدير ما وافقش في المهلة دي القطع بترجع متاحة")}
@@ -72,6 +76,14 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       {num("lowStockSets", "تنبيه المصنع لما الأطقم الفاضية في المخزن الرئيسي تقل عن", "مدير القسم المختص بيوصله إشعار لما موديل ينزل تحت الرقم ده (0 = مفيش تنبيه)")}
       {num("farContractDays", "العقد اللي ميعاد تسليمه بعد أكتر من (يوم) يروح للمصنع من غير ما يمسك من المخزن", "مدة التصنيع تقريباً. بعد موافقة مدير الفرع بيتعمل طلب تصنيع أوتوماتيك (0 = مقفول)")}
       {num("farReserveDays", "العقد ده يتحجزله أوتوماتيك قبل التسليم بـ (يوم)", "يتحجز اللي المصنع خلّصه، ولو المصنع اتأخر في قطعة تتاخد من المخزن لو موجودة")}
+      <h2 className="mb-1 mt-2 text-[17px] font-bold">مدة التصنيع وميعاد التسليم</h2>
+      <p className="mb-3 text-[15px] text-ink-2">
+        لما قطعة مش موجودة في المخزن، أقرب ميعاد تسليم بيظهر للسيلز بعد المدة دي من يوم العقد، وما يقدرش يختار قبله.
+      </p>
+      {num("leadDaysWoodStandard", "نوم / سفرة / أطفال وشبابي استاندر (يوم)", "")}
+      {num("leadDaysWoodCustom", "نوم / سفرة / أطفال وشبابي لون خاص (يوم)", "")}
+      {num("leadDaysUph", "انتريهات وركنات (يوم)", "استاندر أو لون خاص")}
+      {num("paymentReminderDays", "تنبيه السيلز يحصّل 100% من العقد قبل التسليم بـ (يوم)", "0 = مفيش تنبيه")}
       <h2 className="mb-1 mt-2 text-[17px] font-bold">طاقة المصنع في اليوم</h2>
       <p className="mb-3 text-[15px] text-ink-2">
         عدد الأطقم اللي القسم بيخلّصها في يوم الشغل. القطعة لوحدها بتتحسب جزء من الطقم، والبوف مش بيتحسب لأنه توريدات. لو اليوم اتملى الطلب بيترحّل لليوم اللي بعده (0 = من غير حد).

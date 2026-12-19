@@ -444,3 +444,18 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     units are cancelled (ENTRY_VOID with that reason, holds released, labels dropped). The owner chose
     that for production: the 20 opening sets of his 8 dropped models were registered by mistake. Clear both variables after that deploy: left on, it would turn
     off any model added or turned back on later. A model comes back with the normal catalog edit.
+101. **Delivery date from the factory days, 100% payment reminder, custom colours always made**
+    (owner, 2026-12-19, "نفذ" after the understanding was confirmed). (1) The contract form no
+    longer asks for the date on the first step: after the pieces, the review shows "أقرب ميعاد
+    تسليم متاح" and the date input starts on it; an earlier day is refused (form and
+    `createContractRequest`, PROMISED_TOO_EARLY); a later day is fine. `domain/contracts/earliest.ts`:
+    all held → tomorrow; a short piece → today + `leadDaysWoodStandard` (7) / `leadDaysWoodCustom`
+    (15) / `leadDaysUph` (10, standard or custom); a division with a daily limit → not before the
+    day after its queue finishes the pieces; the latest wins. Worked out as if holding from stock,
+    so a far contract gets the same earliest day. A branch manager moving the date later
+    (`updatePromisedDate`) is not limited. (2) `paymentReminderDays` (5) before the promised day the
+    contract's salesperson gets "حصّل 100% من العميل" (housekeeping, `payment_reminded_at`, once per
+    date; moving the date clears it). (3) A custom colour piece (finish C-… / X-OTHER) is always
+    made for its contract: never picked from the warehouse or any showroom (`pickFreeUnits`,
+    borrow queries), never offered when freed (R8), "من المعروض" and fill-from-stock refuse it.
+    All four numbers are in الإدارة ← الإعدادات.

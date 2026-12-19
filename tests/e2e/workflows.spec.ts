@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { confirm, deliverWhole, factoryMakesReady, go, login, scan, sql, uniq, inDays, warehouseReceives } from "./helpers";
+import { confirm, deliverWhole, factoryMakesReady, go, login, scan, sql, uniq, warehouseReceives, pickPromised } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -34,12 +34,12 @@ async function startContract(page: Page, cn: string) {
   await page.locator("#cn").fill(cn);
   await page.locator("#cname").fill("عميل تجربة");
   await page.locator("#cphone").fill("01012345678");
-  await page.locator("#cpromised").fill(inDays(21));
   await page.getByRole("button", { name: "التالي: القطع" }).click();
 }
 
 async function finishContract(page: Page, submitLabel: string) {
   await page.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await pickPromised(page, 21);
   await page.getByRole("button", { name: submitLabel }).click();
   await expect(page).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
   return page.url().match(/contracts\/([0-9a-f-]{36})/)![1]!;

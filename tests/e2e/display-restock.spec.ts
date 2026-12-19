@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { confirm, go, inDays, login, scan, sql, uniq } from "./helpers";
+import { confirm, go, login, scan, sql, uniq, pickPromised } from "./helpers";
 
 interface V {
   variant_id: string;
@@ -65,13 +65,13 @@ test("owner's example: a piece the warehouse lacks comes from another showroom's
   await sales.locator("#cn").fill(cn);
   await sales.locator("#cname").fill("عميل المعروض");
   await sales.locator("#cphone").fill("01012345678");
-  await sales.locator("#cpromised").fill(inDays(7));
   await sales.getByRole("button", { name: "التالي: القطع" }).click();
   await sales.locator("#model-search").fill(v!.code);
   await sales.locator(`[role="option"][data-model-id="${v!.model_id}"]`).click();
   await sales.getByTestId("draft").last().locator('select[id^="finish-"]').selectOption(v!.variant_id);
   await sales.getByRole("button", { name: /^ضيف .*للعقد$/ }).click();
   await sales.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await pickPromised(sales, 7);
   await expect(sales.getByTestId("borrow-options")).toHaveCount(0); // عين شمس doesn't show the whole set
   await sales.getByRole("button", { name: "ابعت لمدير الفرع" }).click();
   await expect(sales).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);

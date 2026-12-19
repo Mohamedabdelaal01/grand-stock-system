@@ -5,7 +5,7 @@ import { createContractRequest, updatePromisedDate } from "@/domain/contracts/se
 import { advanceProduction, createProductionRequest, setFactoryInfo } from "@/domain/production/service";
 import { ceoDigest, coordinationSweep, evaluateCoordination } from "@/domain/factory/coordination";
 import { sharedContracts, waitingRequestIds } from "@/domain/factory/shared";
-import { inDays, makePdf, makeUser, makeVariant, reqStatus, rid } from "../helpers/fixtures";
+import { inDays, makePdf, makeUser, makeVariant, reqStatus, rid, withSetting } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, uph: Actor, wood: Actor, both: Actor, ceo: Actor;
 
@@ -23,10 +23,13 @@ async function shared(promisedInDays = 30) {
   const sofa = await makeVariant([["كنبة 3", 1]], "انتريهات");
   const bed = await makeVariant([["سرير", 1]], "غرف نوم");
   const number = `CO-${Date.now()}-${Math.floor(Math.random() * 1e5)}`;
-  const c = await createContractRequest(sales, {
-    requestId: rid(), contractNumber: number, customerName: "عميل التنسيق", customerPhone: "01012345678", promisedDeliveryDate: inDays(promisedInDays),
-    lines: [{ variantId: sofa.variant.id, kind: "SET", qty: 1 }, { variantId: bed.variant.id, kind: "SET", qty: 1 }],
-  });
+  // The wood queue is off here so a close customer date stays allowed (DECISIONS 101).
+  const c = await withSetting("factoryDailySets", { UPH: 0, WOOD: 0 }, () =>
+    createContractRequest(sales, {
+      requestId: rid(), contractNumber: number, customerName: "عميل التنسيق", customerPhone: "01012345678", promisedDeliveryDate: inDays(promisedInDays),
+      lines: [{ variantId: sofa.variant.id, kind: "SET", qty: 1 }, { variantId: bed.variant.id, kind: "SET", qty: 1 }],
+    }),
+  );
   const reqs = await reqStatus(c.contractId);
   const make = async (v: typeof sofa, piece: string) => {
     const r = reqs.find((x) => x.pieceSkuId === v.skus[piece]!.id)!;

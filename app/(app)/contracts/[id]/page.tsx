@@ -52,16 +52,18 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const open = c.status === "OPEN";
   const shortVariants = [...new Map(c.pieces.filter((p) => p.qtyShort > 0).map((p) => [p.variantId, p])).values()];
   const shortPieces = c.pieces.filter((p) => p.qtyShort > 0);
+  // Custom colour pieces are made for the contract, never filled from stock (DECISIONS 101).
+  const fillable = shortPieces.filter((p) => !p.custom);
   // DECISIONS 93: other showrooms that display the short pieces (the CEO approves taking them).
   const canBorrow = open && bm("shortage.fillFromStock") && !isDeferred(c);
   const [returns, canReturn, free, settings, state, trail, elsewhere, dates] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
-    open && bm("shortage.fillFromStock") ? freeCounts(prisma, shortPieces.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
+    open && bm("shortage.fillFromStock") ? freeCounts(prisma, fillable.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
     getSettings(prisma),
     contractState(prisma, c.id),
     contractUnits(c.id),
-    canBorrow ? displayPiecesElsewhere(prisma, shortPieces.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, PieceBorrowOption[]>()),
+    canBorrow ? displayPiecesElsewhere(prisma, fillable.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, PieceBorrowOption[]>()),
     contractMilestones(prisma, [c.id]),
   ]);
   const milestones = dates.get(c.id);
@@ -226,7 +228,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                 </div>
                 {(() => {
                   // A showroom that displays every short piece of this model: take them all at once.
-                  const mine = shortPieces.filter((x) => x.variantId === v.variantId);
+                  const mine = fillable.filter((x) => x.variantId === v.variantId);
                   if (mine.length < 2) return null;
                   const all = (elsewhere.get(mine[0]!.pieceSkuId) ?? []).filter((o) =>
                     mine.every((x) => (elsewhere.get(x.pieceSkuId) ?? []).some((e) => e.locationId === o.locationId && e.n >= x.qtyShort)),
@@ -259,9 +261,13 @@ export default async function ContractPage({ params, searchParams }: { params: P
                         <li key={x.requirementId} className="flex flex-wrap items-center justify-between gap-2 border-t border-sand pt-2" data-short={x.requirementId}>
                           <span>
                             {x.pieceName} — ناقص <span className="num">{x.qtyShort}</span>
-                            <span className="text-ink-2"> · متاح في المخزن: <span className="num">{f.inStock}</span></span>
+                            {x.custom ? (
+                              <span className="text-ink-2"> · لون خاص — بيتصنع في المصنع</span>
+                            ) : (
+                              <span className="text-ink-2"> · متاح في المخزن: <span className="num">{f.inStock}</span></span>
+                            )}
                           </span>
-                          {bm("shortage.fillFromStock") ? (
+                          {bm("shortage.fillFromStock") && !x.custom ? (
                             <FillFromStock
                               contractId={c.id}
                               requirementId={x.requirementId}

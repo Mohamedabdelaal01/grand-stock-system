@@ -11,6 +11,7 @@ import { locationName } from "@/domain/notifications/facts";
 import { lockUnit, moveUnit } from "@/domain/stock/movements";
 import type { ReleasedUnit } from "@/domain/reservations/allocate";
 import { cairoToday } from "@/domain/contracts/dates";
+import { isCustomFinishCode } from "@/domain/catalog/color-spec";
 
 const MAX_OFFERS_PER_UNIT = 10;
 
@@ -23,6 +24,8 @@ export async function afterRelease(tx: Tx, _actor: Actor, released: ReleasedUnit
   for (const r of released) {
     const unit = await tx.stockUnit.findUnique({ where: { id: r.unitId }, include: { pieceSku: { include: { pieceType: true, variant: { include: { model: true, finish: true } } } } } });
     if (!unit || unit.commitment !== "FREE" || unit.status !== "IN_STOCK") continue;
+    // A custom colour piece is made for its contract; a freed one is not offered (DECISIONS 101).
+    if (isCustomFinishCode(unit.pieceSku.variant.finish.code)) continue;
     const lines = await tx.$queryRaw<{ line_id: string; request_id: string; code: string; branch_id: string; contract_number: string | null }[]>`
       SELECT l.id AS line_id, pr.id AS request_id, pr.code, pr.branch_id, c.contract_number
       FROM production_request_lines l

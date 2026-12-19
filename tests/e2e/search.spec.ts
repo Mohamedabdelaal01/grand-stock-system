@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { go, inDays, login, sql, uniq } from "./helpers";
+import { go, login, sql, uniq } from "./helpers";
 
 test("stock search updates while typing and comes back when the box is emptied", async ({ browser }) => {
   const page = await login(browser, "sales.nsr");
@@ -26,7 +26,6 @@ test("contract model search picks with a slow mouse click, not only Enter", asyn
   await page.locator("#cn").fill(uniq("S"));
   await page.locator("#cname").fill("عميل تجربة");
   await page.locator("#cphone").fill("01012345678");
-  await page.locator("#cpromised").fill(inDays(21));
   await page.getByRole("button", { name: "التالي: القطع" }).click();
   const [m] = await sql<{ id: string; code: string }>(
     `SELECT m.id, m.code FROM product_models m WHERE m.is_active

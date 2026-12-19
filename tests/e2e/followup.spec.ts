@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addContractLine, go, login, scan, sql, uniq, inDays, deliverWhole } from "./helpers";
+import { addContractLine, go, login, scan, sql, uniq, deliverWhole, pickPromised } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -28,10 +28,10 @@ async function contractWithPiece(page: Page, p: PieceRow, qty: number) {
   await page.locator("#cn").fill(uniq("L"));
   await page.locator("#cname").fill("عميل تجربة");
   await page.locator("#cphone").fill("01012345678");
-  await page.locator("#cpromised").fill(inDays(21));
   await page.getByRole("button", { name: "التالي: القطع" }).click();
   await addContractLine(page, { modelId: p.model_id, variantId: p.variant_id, pieceSkuId: p.piece_sku_id, qty });
   await page.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await pickPromised(page, 21);
 }
 
 test("(A) stock changes while the salesperson reviews → live note → change screen after submit", async ({ browser }) => {
