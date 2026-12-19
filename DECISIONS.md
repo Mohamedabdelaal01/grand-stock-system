@@ -437,3 +437,10 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     the website workbook cut to the owner's 29 models (his "ركنة لاين" = ركنة لايرز, confirmed on a
     card). Production still uses `prisma/data/website-catalog.xlsx` unchanged; if a model's rows
     change there, change them in the demo file too.
+100. **Only the owner's models on production** (owner, 2026-12-19): deploy once with
+    `CATALOG_KEEP_MODELS=<comma-separated model codes>` on the web service; the seed calls
+    `keepOnlyModels`, which turns off (never deletes) every other active model, audited. Units of a
+    turned-off model stay on record, unless `CATALOG_KEEP_VOID_REASON` is also set: then their live
+    units are cancelled (ENTRY_VOID with that reason, holds released, labels dropped). The owner chose
+    that for production: the 20 opening sets of his 8 dropped models were registered by mistake. Clear both variables after that deploy: left on, it would turn
+    off any model added or turned back on later. A model comes back with the normal catalog edit.
