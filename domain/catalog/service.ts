@@ -7,6 +7,8 @@ import { emit } from "@/domain/core/events";
 import { assertCan } from "@/lib/permissions";
 import { uuidSchema } from "@/domain/core/validation";
 import { divisionCodeForCategory } from "@/domain/factory/divisions";
+import { supplierDivisions } from "@/config/company";
+import { getSettings } from "@/domain/core/settings";
 
 /** Follow-up 03: a division manager edits only his division's categories, models and variants. */
 async function assertCategoryDivision(tx: Tx, actor: Actor, categoryId: string) {
@@ -134,14 +136,33 @@ export const modelSchema = z.object({
     .transform((s) => s || null)
     .pipe(z.string().url({ message: "رابط الصورة لازم يبدأ بـ https://" }).startsWith("https://", { message: "رابط الصورة لازم يبدأ بـ https://" }).nullable())
     .nullish(),
+  /** DECISIONS 118: the upholstery supplier who makes it ("" / null = picked by hand). */
+  defaultSupplier: z
+    .string()
+    .trim()
+    .max(40)
+    .transform((s) => s || null)
+    .nullish(),
   isActive: z.boolean().default(true),
 });
+
+/** The supplier must be on the settings list, and only upholstery models carry one. */
+async function cleanDefaultSupplier(tx: Tx, categoryId: string, supplier: string | null | undefined): Promise<string | null | undefined> {
+  if (supplier === undefined) return undefined;
+  if (!supplier) return null;
+  const cat = await tx.category.findUnique({ where: { id: categoryId }, select: { nameAr: true, division: { select: { code: true } } } });
+  const code = cat?.division?.code ?? (cat ? divisionCodeForCategory(cat.nameAr) : null);
+  if (!code || !(supplierDivisions as readonly string[]).includes(code)) return null;
+  if (!(await getSettings(tx)).suppliers.includes(supplier)) throw new DomainError("المورد ده مش في القايمة — الأدمن يزوده من الإعدادات", "UNKNOWN_SUPPLIER");
+  return supplier;
+}
 export async function saveModel(actor: Actor, raw: z.input<typeof modelSchema>) {
   assertCan(actor, "catalog.edit");
   const input = modelSchema.parse(raw);
   return withTx(async (tx) => {
     try {
       await assertCategoryDivision(tx, actor, input.categoryId);
+      const supplier = await cleanDefaultSupplier(tx, input.categoryId, input.defaultSupplier);
       if (input.id) {
         const before = await tx.productModel.findUnique({ where: { id: input.id } });
         if (!before) throw new NotFoundError();
@@ -152,13 +173,14 @@ export async function saveModel(actor: Actor, raw: z.input<typeof modelSchema>) 
           data: {
             nameAr: input.nameAr, categoryId: input.categoryId, description: input.description ?? null, isActive: input.isActive,
             ...(input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
+            ...(supplier !== undefined ? { defaultSupplier: supplier } : {}),
           },
         });
         await done(tx, actor, "model.update", "product_model", m.id, before, m);
         return m;
       }
       const m = await tx.productModel.create({
-        data: { code: input.code, nameAr: input.nameAr, categoryId: input.categoryId, description: input.description ?? null, imageUrl: input.imageUrl ?? null },
+        data: { code: input.code, nameAr: input.nameAr, categoryId: input.categoryId, description: input.description ?? null, imageUrl: input.imageUrl ?? null, defaultSupplier: supplier ?? null },
       });
       await done(tx, actor, "model.create", "product_model", m.id, null, m);
       return m;

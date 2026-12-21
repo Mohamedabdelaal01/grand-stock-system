@@ -687,3 +687,15 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     the sheet's supplier list for NEW requests) shows each one's load; on the request page the day
     it would be done there, and a red warning (never a block) when that is after the customer's day.
     The contract form's earliest delivery is unchanged (the supplier is picked later).
+
+118. **Each upholstery model has its supplier** (owner 2026-12-21: "انتريه باريس بتاع المورد عهد …
+    ركنة بسمة بيعملها ايوب وبيعملها عهد برضو فدي ممكن تبقي يدوي"). `product_models.default_supplier`
+    (NULL = picked by hand). A new production request of an upholstery model starts with that
+    supplier (`insertProductionRequest`, every path: manual, far, shortage, «صنّع»); the upholstery
+    manager can still change it before «اتطلب من المورد». Edited in the catalog (model dialog,
+    «المورد اللي بيعمله», upholstery categories only, must be on the settings supplier list); the
+    model card shows it. The migration sets the owner's list by model code: عهد — LIVING-PARIS,
+    LIVING-NIGHT, LIVING-WARDA, CORNER-ZARA, CORNER-KARMA, CORNER-LAYERS; ايوب — LIVING-CHAMPION,
+    LIVING-CALIVAR, LIVING-NERO; محمد علي — LIVING-NINJA, LIVING-NEW-WARDA; CORNER-BASMA by hand.
+    Open NEW upholstery requests with no supplier take their model's. A database seeded later
+    from scratch starts without them (set them in the catalog).
