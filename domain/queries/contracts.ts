@@ -7,6 +7,7 @@ import { NotFoundError } from "@/domain/core/errors";
 import { actsAs, canSeeCustomerPhone, scopeContracts } from "@/lib/permissions";
 import { isCustomFinishCode } from "@/domain/catalog/color-spec";
 import { requirementStatus } from "@/domain/contracts/requirements";
+import { addDays, cairoToday, isoOf } from "@/domain/contracts/dates";
 
 export type SegmentKind = "held" | "reserved" | "ready" | "production" | "delivered" | "returned" | "short";
 
@@ -132,7 +133,7 @@ export async function contractProgress(contractIds: string[]): Promise<Map<strin
 
 export async function listContracts(
   actor: Actor,
-  opts: { q?: string; status?: "OPEN" | "DELIVERED" | "CANCELLED" | "ALL"; take?: number; branchId?: string; salesUserId?: string; ids?: string[] } = {},
+  opts: { q?: string; status?: "OPEN" | "DELIVERED" | "CANCELLED" | "ALL"; take?: number; branchId?: string; salesUserId?: string; ids?: string[]; order?: "newest" | "ids" } = {},
 ) {
   const where: Prisma.ContractWhereInput = {
     AND: [
@@ -155,9 +156,13 @@ export async function listContracts(
   const contracts = await prisma.contract.findMany({
     where,
     orderBy: { createdAt: "desc" },
-    take: opts.take ?? 100,
+    take: opts.order === "ids" ? Math.max(opts.take ?? 100, 300) : (opts.take ?? 100),
     include: { branch: true },
   });
+  if (opts.order === "ids" && opts.ids) {
+    const at = new Map(opts.ids.map((id, i) => [id, i]));
+    contracts.sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+  }
   const users = await prisma.user.findMany({ where: { id: { in: [...new Set(contracts.map((c) => c.salesUserId))] } } });
   const progress = await contractProgress(contracts.map((c) => c.id));
   return contracts.map((c) => ({
@@ -236,4 +241,48 @@ export async function deliverableContracts(actor: Actor, q?: string) {
     else if (approvals.has(e.id)) out.push({ ...e, partial: true });
   }
   return out;
+}
+
+/**
+ * Owner 2026-12-21: the contracts page splits into tabs so the warehouse manager (and everyone
+ * who sees contracts) can tell at a glance what is short, what is complete, what is due and what
+ * was delivered. «المفروض تتسلّم» = open, customer date today or earlier, or within DUE_DAYS.
+ */
+export const CONTRACT_VIEWS = ["open", "short", "ready", "due", "delivered", "cancelled", "all"] as const;
+export type ContractView = (typeof CONTRACT_VIEWS)[number];
+export const DUE_DAYS = 7;
+
+export function parseContractView(view?: string, legacyStatus?: string): ContractView {
+  if (view && (CONTRACT_VIEWS as readonly string[]).includes(view)) return view as ContractView;
+  const legacy: Record<string, ContractView> = { OPEN: "open", DELIVERED: "delivered", CANCELLED: "cancelled", ALL: "all" };
+  return (legacyStatus && legacy[legacyStatus]) || "open";
+}
+
+export async function contractViews(actor: Actor, opts: { branchId?: string; salesUserId?: string } = {}, today = cairoToday()) {
+  const base: Prisma.ContractWhereInput = {
+    AND: [scopeContracts(actor), opts.branchId ? { branchId: opts.branchId } : {}, opts.salesUserId ? { salesUserId: opts.salesUserId } : {}],
+  };
+  const [open, delivered, cancelled] = await Promise.all([
+    prisma.contract.findMany({ where: { AND: [base, { status: "OPEN" }] }, select: { id: true, promisedDeliveryDate: true } }),
+    prisma.contract.count({ where: { AND: [base, { status: "DELIVERED" }] } }),
+    prisma.contract.count({ where: { AND: [base, { status: "CANCELLED" }] } }),
+  ]);
+  const states = await contractStates(prisma, open.map((c) => c.id), today);
+  const dueBy = addDays(today, DUE_DAYS);
+  const ready = open.filter((c) => states.get(c.id)?.ready).map((c) => c.id);
+  const short = open.filter((c) => !states.get(c.id)?.ready).map((c) => c.id);
+  const due = open
+    .filter((c) => c.promisedDeliveryDate && isoOf(c.promisedDeliveryDate) <= dueBy)
+    .sort((a, b) => a.promisedDeliveryDate!.getTime() - b.promisedDeliveryDate!.getTime())
+    .map((c) => c.id);
+  const counts: Record<ContractView, number> = {
+    open: open.length,
+    short: short.length,
+    ready: ready.length,
+    due: due.length,
+    delivered,
+    cancelled,
+    all: open.length + delivered + cancelled,
+  };
+  return { counts, ids: { short, ready, due } };
 }

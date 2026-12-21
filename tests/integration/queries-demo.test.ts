@@ -8,7 +8,7 @@ import type { Actor } from "@/domain/core/actor";
 import { seedDemo } from "@/prisma/seed-demo";
 import { listAudit, actionLabel } from "@/domain/queries/audit";
 import { catalogTree } from "@/domain/queries/catalog";
-import { contractProgress, deliverableContracts, getContract, listContracts } from "@/domain/queries/contracts";
+import { contractProgress, contractViews, deliverableContracts, getContract, listContracts, parseContractView } from "@/domain/queries/contracts";
 import { inboxCount, inboxItems } from "@/domain/queries/inbox";
 import { getCount, getTransfer, listCounts, listTransfers, warehouseFeed } from "@/domain/queries/ops";
 import { branchShortages, factoryDemand, getProduction, listProduction } from "@/domain/queries/production";
@@ -47,6 +47,29 @@ describe("demo data", () => {
 });
 
 describe("contracts read model", () => {
+  it("splits contracts into tabs for the warehouse manager (owner 2026-12-21)", async () => {
+    const wm = A.warehouse!;
+    const { counts, ids } = await contractViews(wm);
+    expect(counts.open).toBe(await prisma.contract.count({ where: { status: "OPEN" } }));
+    expect(counts.delivered).toBe(await prisma.contract.count({ where: { status: "DELIVERED" } }));
+    expect(counts.delivered).toBeGreaterThan(0);
+    expect(counts.short + counts.ready).toBe(counts.open);
+    expect(counts.all).toBe(counts.open + counts.delivered + counts.cancelled);
+    expect(new Set([...ids.short, ...ids.ready]).size).toBe(counts.open);
+    const due = await prisma.contract.findMany({ where: { id: { in: ids.due } }, select: { status: true, promisedDeliveryDate: true } });
+    expect(due.every((c) => c.status === "OPEN" && c.promisedDeliveryDate)).toBe(true);
+    const ordered = await listContracts(wm, { status: "OPEN", ids: ids.due, order: "ids" });
+    expect(ordered.map((c) => c.id)).toEqual(ids.due.slice(0, ordered.length));
+    const delivered = await listContracts(wm, { status: "DELIVERED" });
+    expect(delivered.every((c) => c.status === "DELIVERED")).toBe(true);
+    // Scoped like the list: a salesperson's tabs count only their own contracts.
+    const own = await contractViews(A["sales.fsl"]!);
+    expect(own.counts.all).toBe(await prisma.contract.count({ where: { salesUserId: A["sales.fsl"]!.id } }));
+    expect(parseContractView("ready")).toBe("ready");
+    expect(parseContractView(undefined, "DELIVERED")).toBe("delivered");
+    expect(parseContractView("nope")).toBe("open");
+  });
+
   it("scopes lists: sales see their own, managers their branch, CEO all", async () => {
     const own = await listContracts(A["sales.fsl"]!, { status: "ALL", take: 200 });
     expect(own.length).toBeGreaterThan(0);
