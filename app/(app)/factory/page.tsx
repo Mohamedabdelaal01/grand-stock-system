@@ -43,7 +43,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
     Promise.all(divisionIds.map((id) => divisionSchedule(prisma, id))).then((x) => x.filter((s): s is DivisionSchedule => !!s)),
     byModel ? Promise.resolve([]) : factorySheet(actor, v.divisionId),
     getSettings(prisma),
-    // Owner 2026-12-21 (DECISIONS 110): upholstery due from its supplier within N days of the customer.
+    // Owner 2026-12-21 (DECISIONS 111): upholstery due from its supplier within N days of the customer.
     showSupplier ? supplierFollowUp(actor, v.divisionId) : Promise.resolve({ days: 0, rows: [] }),
   ]);
   const waiting = await waitingRequestIds(open);

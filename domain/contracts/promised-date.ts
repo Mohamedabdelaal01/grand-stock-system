@@ -12,7 +12,7 @@ import { addDays, cairoToday, dayDate, dayLabel, isoOf } from "./dates";
 /**
  * Moves the customer's delivery date with a reason (follow-up 03 B), shared by the branch
  * manager's edit on the contract page and the upholstery manager's change after following up with
- * the supplier (owner 2026-12-21, DECISIONS 111). Locks the contract, audits before/after with the
+ * the supplier (owner 2026-12-21, DECISIONS 112). Locks the contract, audits before/after with the
  * reason (the contract page lists these), and tells sales, the factory divisions that still owe
  * pieces, and, when the factory moved it, the branch managers. Never notifies the person who did it.
  */

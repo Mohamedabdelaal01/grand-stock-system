@@ -8,7 +8,7 @@ import { supplierDivisions } from "@/config/company";
 import { addDays, cairoToday, daysBetween, isoOf } from "@/domain/contracts/dates";
 
 /**
- * Owner 2026-12-21 (DECISIONS 110): the upholstery manager follows up with the supplier
+ * Owner 2026-12-21 (DECISIONS 111): the upholstery manager follows up with the supplier
  * `supplierFollowUpDays` days before the customer's delivery. A row is an upholstery request still
  * not in the warehouse (NEW, IN_PROGRESS or READY) whose customer day (the contract's promised
  * date, else the request's "needed by") is that close or already passed. Pieces are what is still
@@ -25,6 +25,8 @@ export interface SupplierDueRow {
   pieces: string;
   branch: string;
   supplier: string | null;
+  /** «المورد بعته» was pressed (READY, DECISIONS 110): on its way to the warehouse. */
+  sent: boolean;
   /** Cairo day "اتطلب من المورد" was pressed; null = not ordered yet. */
   orderedDay: string | null;
   expected: string | null;
@@ -77,6 +79,7 @@ async function dueRows(db: Db, where: Prisma.ProductionRequestWhereInput, days: 
           .join("، "),
         branch: r.branch.nameAr,
         supplier: r.supplier,
+        sent: r.status === "READY",
         orderedDay: r.supplierOrderedAt ? cairoDayOf(r.supplierOrderedAt) : null,
         expected: r.expectedReadyDate ? isoOf(r.expectedReadyDate) : null,
         due,

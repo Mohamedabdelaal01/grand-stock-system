@@ -116,7 +116,7 @@ export async function factoryMakesReady(page: Page, requestId: string, expectPdf
     expect(res.headers()["content-type"]).toContain("application/pdf");
     expect((await res.body()).subarray(0, 5).toString()).toBe("%PDF-");
   }
-  // DECISIONS 103: upholstery is ordered from a supplier; the warehouse receives it from there.
+  // DECISIONS 103/110: upholstery is ordered from a supplier, then marked «المورد بعته».
   await expect(page.getByRole("button", { name: /ابدأ التصنيع|اتطلب من المورد/ })).toBeVisible();
   // Next may keep the previous page hidden in the DOM: act on the visible copy.
   const order = page.getByRole("button", { name: "اتطلب من المورد" }).filter({ visible: true });
@@ -124,6 +124,8 @@ export async function factoryMakesReady(page: Page, requestId: string, expectPdf
     await page.getByLabel("المورد", { exact: true }).filter({ visible: true }).selectOption("المصنع");
     await order.click();
     await expect(page.getByText("اتسجل — الحالة بقت تحت التصنيع")).toBeVisible();
+    await confirm(page, "المورد بعته", "أيوه بعته", page.locator("main").filter({ visible: true }));
+    await expect(page.getByText("المخزن جاله إشعار يستلمه")).toBeVisible();
     return;
   }
   await page.getByRole("button", { name: "ابدأ التصنيع" }).click();
@@ -137,7 +139,7 @@ export async function factoryMakesReady(page: Page, requestId: string, expectPdf
 
 /** Warehouse opens the ready request from its home screen and receives everything left. */
 export async function warehouseReceives(page: Page, requestCode: string) {
-  // DECISIONS 104: wood READY is under "جاهز في المصنع", upholstery under "جايلي من موردين الانتريهات".
+  // DECISIONS 104/110: wood READY is under "جاهز في المصنع", upholstery the supplier sent under "جايلي من موردين الانتريهات".
   await page.goto("/warehouse");
   await page.locator('#ready a, [data-testid="supplier-list"] a').filter({ visible: true }).filter({ hasText: requestCode }).first().click();
   await expect(page).toHaveURL(/\/production\//);

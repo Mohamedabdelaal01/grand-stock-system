@@ -580,15 +580,33 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     of the target and the most-present piece (a broken set above the target still completes);
     missing per piece = sets × per-set − free − already ordered. «صنّع» stays manual (DECISIONS 89)
     and orders exactly that. The UPH division gets the same panel (it had «نواقص مخزون» before).
+110. **Upholstery: the warehouse receives only after «المورد بعته»** (owner 2026-12-21, on a card,
+    after trying it on the demo: the warehouse could record an upholstery request minutes after
+    «اتطلب من المورد», with the supplier's day still weeks away). Partly reverses 103/104: after
+    the order, the upholstery manager has one more step, «المورد بعته» (request page button, or
+    the sheet's status list «عند المورد / المورد بعته»), which is `advanceProduction` to READY
+    (only once ordered; starting by hand is still refused). `isReceivable` is READY only, for
+    both divisions; the receipt refuses an ordered request still IN_PROGRESS with "لسه عند
+    المورد". The warehouse managers get "المورد (…) بعت طلب … — سجّل الاستلام لما يوصل", the
+    branch "المورد بعت طلب … للمخزن". A partial receipt of an upholstery shipment sends the
+    request back to IN_PROGRESS (the rest is still at the supplier; no rework count unless pieces
+    were rejected) until «المورد بعته» again; the warehouse receipt still closes it RECEIVED by
+    itself (owner: "يتعمل اوتوماتيك … فيتشال من عنده"), so it leaves the manager's open list.
+    Labels for an ordered request: IN_PROGRESS "عند المورد", READY "المورد بعته — في الطريق
+    للمخزن". The warehouse home's supplier section lists what was sent first (oldest send first),
+    marked «المورد بعته — سجّل الاستلام», then what is still «لسه عند المورد»; "جاهز في المصنع"
+    keeps requests not ordered from a supplier. Requests already ordered before this change wait
+    for «المورد بعته» like new ones.
 
-110. **Upholstery manager follows up with the supplier 3 days before the customer's day** (owner
+111. **Upholstery manager follows up with the supplier 3 days before the customer's day** (owner
     2026-12-21: "قبل استلام العميل قبلها ب ٣ ايام يخش علي التابة دي يظهرله الحاجات اللي فاضلها ٣
     ايام والمفروض تيجي من المورد علشان يتابع مع المورد"). Setting `supplierFollowUpDays` (default
     3, admin settings, 0 = off). The factory page (when upholstery is shown) opens with «تابع مع
     المورد»: every upholstery request still NEW / IN_PROGRESS / READY whose customer day (the
     contract's promised date, else the request's "needed by") is within that many days or already
     passed, late first, with the pieces still to come (ordered − received), the supplier and the
-    day it was ordered, or «لسه ما اتطلبش من المورد» in red. Chips filter by supplier so the
+    day it was ordered, «<supplier> بعته — في الطريق للمخزن» once «المورد بعته» was pressed (110), or
+    «لسه ما اتطلبش من المورد» in red. Chips filter by supplier so the
     manager calls each one about his list; a card opens the request. Housekeeping
     (`supplierFollowUpSweep`) sends each upholstery manager one in-app/phone line a Cairo day,
     from 9 AM, only when the list is not empty (count, how many late, how many not ordered),
@@ -596,7 +614,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     approval). Read model and sweep in `domain/production/supplier-follow-up.ts`, scoped by
     `scopeProduction` (a wood manager never sees it).
 
-111. **The upholstery manager moves the customer's date after the supplier, with a reason**
+112. **The upholstery manager moves the customer's date after the supplier, with a reason**
     (owner 2026-12-21: "بعد ما يأكد عايزه لو هينفع يغير معاد التسليم تاني ويذكر السبب علشان يظهر
     لمدير الفرع و السيلز"). Read as the customer's delivery date (the one the follow-up list
     counts down to). Each card of «تابع مع المورد» that is on a contract has «غيّر ميعاد التسليم»

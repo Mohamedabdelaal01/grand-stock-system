@@ -260,13 +260,15 @@ export async function advanceProduction(
   return idempotent(input.requestId, actor.id, `production.${input.to}`, async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
     assertDivisionAccess(actor, pr.divisionId);
-    if (pr.supplierOrderedAt) {
-      throw new DomainError("الطلب ده اتطلب من المورد، والحالة بتتحدث لوحدها لما المخزن يستلم", "SUPPLIER_FLOW");
+    // Owner 2026-12-19 (DECISIONS 104): upholstery is started only by "اتطلب من المورد".
+    // Owner 2026-12-21 (DECISIONS 110): its manager then presses "المورد بعته" (READY), and only
+    // after that can the warehouse record the arrival.
+    const viaSupplier = !!pr.supplierOrderedAt;
+    if (viaSupplier && input.to !== "READY") {
+      throw new DomainError("الطلب ده اتطلب من المورد خلاص", "SUPPLIER_FLOW");
     }
-    // Owner 2026-12-19 (DECISIONS 104): the supplier sends upholstery straight to the warehouse,
-    // so its manager never starts it by hand or marks it ready; the warehouse records the arrival.
-    if (await isSupplierDivision(tx, pr.divisionId)) {
-      throw new DomainError("الانتريهات والركنات بتتطلب من المورد بزرار «اتطلب من المورد»، والمخزن بيسجل الاستلام لما العربية توصل", "SUPPLIER_FLOW");
+    if (!viaSupplier && (await isSupplierDivision(tx, pr.divisionId))) {
+      throw new DomainError("الانتريهات والركنات بتتطلب من المورد الأول بزرار «اتطلب من المورد»", "SUPPLIER_FLOW");
     }
     productionMachine.assert(pr.status, input.to);
     const now = new Date();
@@ -293,17 +295,18 @@ export async function advanceProduction(
       { status: input.to, ...(input.to === "IN_PROGRESS" ? { expectedReadyDate: isoOf(expectedReadyDate!) } : {}) },
     );
     const label = `${pr.variant.model.nameAr} ${pr.variant.finish.nameAr}${pr.contract ? ` — عقد ${pr.contract.contractNumber}` : ""}`;
+    const readyText = viaSupplier ? `المورد بعت طلب ${pr.code} للمخزن` : `طلب ${pr.code} جاهز في المصنع`;
     await notifyRequester(
       tx,
       pr,
-      input.to === "IN_PROGRESS" ? `المصنع بدأ في طلب ${pr.code}` : `طلب ${pr.code} جاهز في المصنع`,
+      input.to === "IN_PROGRESS" ? `المصنع بدأ في طلب ${pr.code}` : readyText,
       label,
-      { event: "production.status_changed", wa: { params: [pr.code, input.to === "IN_PROGRESS" ? "بدأ التصنيع" : "جاهز للاستلام"], path: `/production/${pr.id}` } },
+      { event: "production.status_changed", wa: { params: [pr.code, input.to === "IN_PROGRESS" ? "بدأ التصنيع" : viaSupplier ? "المورد بعته للمخزن" : "جاهز للاستلام"], path: `/production/${pr.id}` } },
     );
     if (input.to === "READY") {
       await notifyUsers(tx, await warehouseManagers(tx), {
         type: "production.ready",
-        titleAr: `طلب ${pr.code} جاهز للاستلام`,
+        titleAr: viaSupplier ? `المورد (${pr.supplier ?? ""}) بعت طلب ${pr.code} — سجّل الاستلام لما يوصل` : `طلب ${pr.code} جاهز للاستلام`,
         bodyAr: label,
         link: `/production/${pr.id}`,
         event: "production.ready_to_receive",
@@ -400,7 +403,7 @@ export const supplierDateSchema = z.object({
 });
 
 /**
- * Owner 2026-12-21 (DECISIONS 111): after following up with the supplier, the upholstery manager
+ * Owner 2026-12-21 (DECISIONS 112): after following up with the supplier, the upholstery manager
  * moves the customer's delivery date of the request's contract, with a reason. The branch managers
  * and the salesperson are told (they call the customer) and the contract page shows the change with
  * its reason. Upholstery requests on a contract only, still open, in the manager's own division.
@@ -619,9 +622,17 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
   if (input.lines.some((l) => l.rejectedQty > 0)) assertCan(actor, "production.reject", "رفض القطع لمدير المخزن بس");
   return idempotent(input.requestId, actor.id, "production.receive", async (tx) => {
     const pr = await lockRequest(tx, input.productionRequestId);
-    if (!isReceivable(pr.status, pr.supplierOrderedAt)) throw new DomainError("الطلب ده مش جاهز للاستلام");
-    // DECISIONS 103: ordered from a supplier → received straight from IN_PROGRESS, stays there until complete.
-    const supplierFlow = pr.status === "IN_PROGRESS";
+    if (!isReceivable(pr.status)) {
+      throw new DomainError(
+        pr.supplierOrderedAt
+          ? "الطلب ده لسه عند المورد — مدير الانتريهات لازم يدوس «المورد بعته» الأول"
+          : "الطلب ده مش جاهز للاستلام",
+        "NOT_RECEIVABLE",
+      );
+    }
+    // DECISIONS 110: what the warehouse did not get of an upholstery shipment is still at the
+    // supplier: the request goes back to IN_PROGRESS until its manager presses "المورد بعته" again.
+    const supplierFlow = !!pr.supplierOrderedAt;
     const wh = await tx.location.findUnique({ where: { id: input.warehouseId } });
     if (!wh || wh.type !== "WAREHOUSE" || !wh.isActive) throw new DomainError("اختار مخزن صحيح");
     const bin = await assertBin(tx, input.bin);
@@ -679,14 +690,15 @@ export async function receiveProduction(actor: Actor, raw: z.input<typeof receip
     const complete = pr.lines.every((l) => l.qtyReceived >= l.qty);
     // B2: rejected pieces are still owed by the factory → back to IN_PROGRESS (the only backward step).
     const rework = !complete && rejected.length > 0;
-    if (rework && !supplierFlow) assertReworkFromReceipt(pr.status);
-    const newStatus = complete ? "RECEIVED" : rework || supplierFlow ? "IN_PROGRESS" : "READY";
+    const backToFactory = !complete && (rework || supplierFlow);
+    if (backToFactory) assertReworkFromReceipt(pr.status);
+    const newStatus = complete ? "RECEIVED" : backToFactory ? "IN_PROGRESS" : "READY";
     await tx.productionRequest.update({
       where: { id: pr.id },
       data: complete
         ? { status: "RECEIVED", receivedAt: new Date() }
-        : rework
-          ? { status: "IN_PROGRESS", readyAt: null, reworkCount: { increment: 1 } }
+        : backToFactory
+          ? { status: "IN_PROGRESS", readyAt: null, ...(rework ? { reworkCount: { increment: 1 } } : {}) }
           : {},
     });
     if (rework) {
