@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DELIVERED_RELEASE_REASON } from "./state";
-import { closeDisplayItems } from "./outside";
+import { handOverOutsideItems, outsideToHandOver, type OutsideHandOver } from "./outside";
 import type { Db } from "@/lib/db";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
@@ -43,6 +43,8 @@ export interface DeliveryPlan {
   others: { locationName: string; count: number }[];
   /** Set when the delivery runs under the branch manager's partial-delivery exception. */
   approvalId: string | null;
+  /** DECISIONS 119: on the delivery that completes the contract, its outside lines to tick «اتسلّم». */
+  outside: OutsideHandOver[];
 }
 
 /** The branch manager's partial-delivery approval that can still be used, if the flag is on. */
@@ -101,6 +103,7 @@ export async function deliveryPlan(db: Db, actor: Actor, contractId: string, now
     locationName: first.locationName,
     others: [...others].map(([locationName, count]) => ({ locationName, count })),
     approvalId: approval?.id ?? null,
+    outside: !approval && others.size === 0 ? await outsideToHandOver(db, contractId) : [],
   };
 }
 
@@ -141,6 +144,8 @@ const deliverSchema = z.object({
   /** DECISIONS 106: who handed it over and who carried it (the old sheet's إذن صرف). */
   handedBy: z.string().trim().max(30).nullish().transform((x) => (x ? x : null)),
   shippedBy: z.string().trim().max(30).nullish().transform((x) => (x ? x : null)),
+  /** DECISIONS 119: the outside lines ticked «اتسلّم» (handed over by the old system). */
+  outsideIds: z.array(z.string().uuid()).default([]),
 });
 
 /**
@@ -190,8 +195,8 @@ export async function deliverContract(actor: Actor, raw: z.input<typeof deliverS
       where: { id: contract.id },
       data: done ? { status: "DELIVERED", deliveredAt: new Date(), readyNotifiedAt: null } : placePart ? {} : { readyNotifiedAt: null },
     });
-    // DECISIONS 119: its «من المعرض – خارج السيستم» pieces go with it (handed over by the old system).
-    if (done) await closeDisplayItems(tx, contract.id);
+    // DECISIONS 119: the outside lines go with it (handed over by the old system), ticked one by one.
+    const outside = done ? await handOverOutsideItems(tx, actor, contract.id, input.outsideIds) : [];
     await notifyUsers(tx, [contract.salesUserId, ...(await branchManagers(tx, contract.branchId))], {
       type: "contract.delivered",
       titleAr: done
@@ -208,6 +213,7 @@ export async function deliverContract(actor: Actor, raw: z.input<typeof deliverS
       status: done ? "DELIVERED" : "OPEN",
       units: plan.units.map((u) => u.serial),
       byHand: plan.units.filter((u) => input.byHand.includes(u.unitId)).map((u) => u.serial),
+      outside: outside.map((o) => o.label),
       locationId: plan.locationId,
       partialApprovalId: plan.approvalId,
       handedBy: input.handedBy,

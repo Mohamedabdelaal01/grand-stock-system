@@ -720,6 +720,10 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
       it is, whole sets or picked pieces like «تصنيع», from the own or any other showroom (owner: "تبقي موجودة في كل الفروع و مش موجود عدد
       ليها … ويقدر معرض ياخدها من معرض تاني"). No count, no factory room, no date rule; another
       showroom's manager is told. Closed with the contract's delivery.
-    The factory page lists open «تصنيع» lines (no customer data). Cancelling the contract cancels
-    them. A contract with outside lines only owes the warehouse nothing (neither "ناقصة" nor
+    Owner ("وانا بسلم العقد مظهرليش المنتج التاني اللي برا السيستم"): the delivery that completes
+    the contract lists its outside lines and each must be ticked «اتسلّم» (`handOverOutsideItems`,
+    `handed_over_at`); a contract that is all outside lines is closed from its page with
+    «اتسلّم للعميل» (`handOverOutside`, warehouse or the branch's manager) once nothing is left to
+    make, or by housekeeping on its day. The factory page lists open «تصنيع» lines (no customer
+    data). Cancelling the contract cancels them. A contract with outside lines only owes the warehouse nothing (neither "ناقصة" nor
     "جاهزة"); housekeeping closes it DELIVERED on its promised day once every «تصنيع» line is done.

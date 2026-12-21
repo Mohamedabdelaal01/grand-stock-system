@@ -25,7 +25,7 @@ import { branchManagers, factoryManagers, notifyUsers } from "@/domain/core/noti
 import { getSettings } from "@/domain/core/settings";
 import { qtySchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { outsidePieceShare, supplierDivisions } from "@/config/company";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, assertOwnBranch, roleFor } from "@/lib/permissions";
 import { assertDivisionAccess, divisionCodeForCategory } from "@/domain/factory/divisions";
 import { contractMachine } from "./state";
 import { cairoToday, dayLabel, isoOf } from "./dates";
@@ -384,6 +384,92 @@ export async function closeDisplayItems(tx: Tx, contractId: string) {
   await tx.contractOutsideItem.updateMany({ where: { contractId, kind: "DISPLAY", status: "OPEN" }, data: { status: "DONE", doneAt: new Date() } });
 }
 
+/** Outside lines still to hand over with the contract (not cancelled, not ticked yet). */
+export async function outsideToHandOver(db: Db, contractId: string) {
+  const rows = await db.contractOutsideItem.findMany({
+    where: { contractId, status: { not: "CANCELLED" }, handedOverAt: null },
+    include: { category: { select: { nameAr: true } }, displayLocation: { select: { nameAr: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    label: outsideLabel(r, r.category.nameAr, r.displayLocation?.nameAr),
+    note: r.note,
+    /** A «تصنيع» line the factory has not marked finished yet. */
+    making: r.kind === "MADE" && r.status === "OPEN",
+  }));
+}
+
+export type OutsideHandOver = Awaited<ReturnType<typeof outsideToHandOver>>[number];
+
+/**
+ * The contract's last delivery: every outside line must be ticked «اتسلّم» (the old system hands
+ * it over with the rest). Ticked lines close; a «تصنيع» line the factory forgot to finish closes too.
+ */
+export async function handOverOutsideItems(tx: Tx, actor: Actor, contractId: string, ticked: string[]) {
+  const left = await outsideToHandOver(tx, contractId);
+  const missing = left.filter((o) => !ticked.includes(o.id));
+  if (missing.length) {
+    throw new DomainError(`علّم «اتسلّم» على اللي خارج السيستم كمان: ${missing.map((o) => o.label).join("، ")}`, "OUTSIDE_NOT_TICKED");
+  }
+  const now = new Date();
+  for (const o of left) {
+    await tx.contractOutsideItem.update({
+      where: { id: o.id },
+      data: { status: "DONE", handedOverAt: now, handedOverBy: actor.id, ...(o.kind === "DISPLAY" || o.making ? { doneAt: now, doneBy: o.making ? actor.id : undefined } : {}) },
+    });
+  }
+  return left;
+}
+
+/**
+ * Close a contract that has outside lines only, once nothing is left to make: by hand when the old
+ * system handed it over («اتسلّم للعميل»), or by housekeeping on its delivery day. 0 = not closable.
+ */
+async function closeOutsideOnly(tx: Tx, actor: Actor, contractId: string, now: Date, byHand: boolean) {
+  await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${contractId}::uuid FOR UPDATE`;
+  const c = await tx.contract.findUnique({ where: { id: contractId }, include: { outsideItems: true, requirements: true } });
+  if (!c) throw new NotFoundError("العقد مش موجود");
+  const fail = (msg: string) => {
+    if (byHand) throw new DomainError(msg, "NOT_OUTSIDE_READY");
+    return 0;
+  };
+  if (c.status !== "OPEN") return fail("العقد ده مقفول");
+  if (!c.outsideItems.length || c.requirements.some((r) => r.qtyRequired > 0)) return fail("العقد ده فيه قطع استاندر، بيتسلّم من «سلّم للعميل»");
+  if (c.outsideItems.some((i) => i.kind === "MADE" && i.status === "OPEN")) return fail("المصنع لسه مخلّصش التصنيع اللي في العقد");
+  if (byHand && roleFor(actor, "delivery.deliver") === "BRANCH_MANAGER") assertOwnBranch(actor, c.branchId, "العقد ده مش في فرعك");
+  contractMachine.assert("OPEN", "DELIVERED");
+  await tx.contract.update({ where: { id: c.id }, data: { status: "DELIVERED", deliveredAt: now } });
+  if (byHand) await handOverOutsideItems(tx, actor, c.id, c.outsideItems.map((i) => i.id));
+  else await closeDisplayItems(tx, c.id);
+  await audit(tx, actor, byHand ? "contract.outside_handed_over" : "contract.outside_closed", "contract", c.id, { status: "OPEN" }, { status: "DELIVERED" });
+  const to = [c.salesUserId, ...(await branchManagers(tx, c.branchId))].filter((id) => id !== actor.id && id !== actor.realId);
+  await notifyUsers(tx, [...new Set(to)], {
+    type: "contract.delivered",
+    titleAr: `عقد ${c.contractNumber} ${byHand ? "اتسلّم للعميل" : "اتقفل"}`,
+    bodyAr: byHand ? `كل اللي فيه خارج السيستم، و${actor.nameAr} سجّل إنه اتسلّم` : "كل اللي فيه خارج السيستم، وجه ميعاد تسليمه والمصنع خلّصه",
+    link: `/contracts/${c.id}`,
+  });
+  await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
+  return 1;
+}
+
+export const handOverOutsideSchema = z.object({ requestId: requestIdSchema, contractId: uuidSchema });
+
+/**
+ * «اتسلّم للعميل» on a contract that is all outside lines: the warehouse manager or the contract
+ * branch's manager records that the old system handed it over, and the contract closes.
+ */
+export async function handOverOutside(actor: Actor, raw: z.input<typeof handOverOutsideSchema>) {
+  assertCan(actor, "delivery.deliver", "التسليم للمخزن أو مدير الفرع");
+  const input = handOverOutsideSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "contract.outside_hand_over", async (tx) => {
+    await closeOutsideOnly(tx, actor, input.contractId, new Date(), true);
+    return { status: "DELIVERED" as const };
+  });
+}
+
 /**
  * Housekeeping: a contract with outside lines only (nothing for the warehouse to deliver) closes
  * on its delivery day once the factory finished its «تصنيع» lines.
@@ -401,26 +487,7 @@ export async function outsideOnlyCloseSweep(now = new Date()) {
     take: 200,
   });
   let closed = 0;
-  for (const d of due) {
-    closed += await withTx(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${d.id}::uuid FOR UPDATE`;
-      const c = await tx.contract.findUnique({ where: { id: d.id }, include: { outsideItems: true, requirements: true } });
-      if (!c || c.status !== "OPEN" || c.requirements.some((r) => r.qtyRequired > 0)) return 0;
-      if (c.outsideItems.some((i) => i.kind === "MADE" && i.status === "OPEN")) return 0;
-      contractMachine.assert("OPEN", "DELIVERED");
-      await tx.contract.update({ where: { id: c.id }, data: { status: "DELIVERED", deliveredAt: now } });
-      await closeDisplayItems(tx, c.id);
-      await audit(tx, SYSTEM_ACTOR, "contract.outside_closed", "contract", c.id, { status: "OPEN" }, { status: "DELIVERED" });
-      await notifyUsers(tx, [c.salesUserId, ...(await branchManagers(tx, c.branchId))], {
-        type: "contract.delivered",
-        titleAr: `عقد ${c.contractNumber} اتقفل`,
-        bodyAr: "كل اللي فيه خارج السيستم، وجه ميعاد تسليمه والمصنع خلّصه",
-        link: `/contracts/${c.id}`,
-      });
-      await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
-      return 1;
-    });
-  }
+  for (const d of due) closed += await withTx((tx) => closeOutsideOnly(tx, SYSTEM_ACTOR, d.id, now, false));
   return closed;
 }
 
@@ -440,5 +507,6 @@ export async function contractOutsideItems(contractId: string) {
     supplier: r.supplier,
     ordered: !!r.supplierOrderedAt,
     doneAt: r.doneAt,
+    handedOver: !!r.handedOverAt,
   }));
 }

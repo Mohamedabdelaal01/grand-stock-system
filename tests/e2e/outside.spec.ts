@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addContractLine, go, login, sql, uniq } from "./helpers";
+import { addContractLine, confirm, go, login, pickPromised, sql, uniq } from "./helpers";
 
 /** SHOTS_DIR=… saves the screens shown to the owner. */
 const shot = async (page: Page, name: string) => {
@@ -83,4 +83,36 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   await row.getByRole("button", { name: "خلصت" }).click();
   await expect(wood.getByText("اتسجّل إنه خلص")).toBeVisible();
   await expect(wood.getByTestId("outside-made").filter({ visible: true }).locator("li", { hasText: number })).toHaveCount(0);
+});
+
+/** A contract that is all outside lines is closed from its page once it was handed over. */
+test("a contract with only «من المعرض» is closed with «اتسلّم للعميل»", async ({ browser }) => {
+  const bm = await login(browser, "bm.mad");
+  await go(bm, "/contracts/new", "#cn");
+  const number = uniq("OUTD");
+  await bm.locator("#cn").fill(number);
+  await bm.locator("#cname").fill("عميل المعروض");
+  await bm.locator("#cphone").fill("01012345678");
+  await bm.getByRole("button", { name: "التالي: القطع" }).click();
+  const [living] = await sql<{ id: string }>("SELECT id FROM categories WHERE name_ar = 'انتريهات'");
+  await bm.getByRole("radio", { name: "من المعرض – خارج السيستم" }).click();
+  await bm.locator("#out-cat").selectOption(living!.id);
+  await bm.locator("#out-qty").fill("1");
+  await bm.locator("#out-note").fill("ركنة معروضة موديل قديم");
+  await bm.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
+  await bm.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await pickPromised(bm, 3);
+  await bm.getByRole("button", { name: /سجّل/ }).first().click();
+  await expect(bm).toHaveURL(/\/contracts\/[0-9a-f-]+/);
+  const page = bm.locator("main").filter({ visible: true });
+  await expect(page.getByTestId("contract-outside")).toContainText("ركنة معروضة");
+  await shot(bm, "06-outside-only");
+  await expect(page.getByText("من المخزون")).toHaveCount(0);
+  await confirm(bm, "اتسلّم للعميل", "اتسلّم", bm.getByTestId("outside-hand-over").filter({ visible: true }));
+  await expect(bm.getByText("العقد اتقفل — اتسلّم للعميل")).toBeVisible();
+  const [row] = await sql<{ status: string; handed: boolean }>(
+    "SELECT c.status, o.handed_over_at IS NOT NULL handed FROM contracts c JOIN contract_outside_items o ON o.contract_id = c.id WHERE c.contract_number = $1",
+    [number],
+  );
+  expect(row).toEqual({ status: "DELIVERED", handed: true });
 });

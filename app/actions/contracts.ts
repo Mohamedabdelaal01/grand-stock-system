@@ -7,6 +7,7 @@ import type { ContractRequestInput } from "@/domain/contracts/schema";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
 import { decideFarContract } from "@/domain/contracts/far";
+import { handOverOutside } from "@/domain/contracts/outside";
 import { sendContractShortages } from "@/domain/contracts/shortages";
 import { borrowShortageFromDisplay } from "@/domain/contracts/borrow-shortage";
 import { resolveColorVariants } from "@/domain/catalog/colors";
@@ -38,7 +39,7 @@ export async function borrowShortageAction(input: { requestId: string; contractI
 export async function checkDeliveryScanAction(input: { requestId: string; contractId: string; scan: string }) {
   return act((a) => checkDeliveryScan(a, input), []);
 }
-export async function deliverContractAction(input: { requestId: string; contractId: string; unitIds: string[]; byHand?: string[]; handedBy?: string | null; shippedBy?: string | null }) {
+export async function deliverContractAction(input: { requestId: string; contractId: string; unitIds: string[]; byHand?: string[]; handedBy?: string | null; shippedBy?: string | null; outsideIds?: string[] }) {
   return act((a) => deliverContract(a, input));
 }
 export async function approvePartialDeliveryAction(input: { requestId: string; contractId: string; unitIds: string[]; reason: string }) {
@@ -55,6 +56,9 @@ export async function updatePromisedDateAction(input: { requestId: string; contr
 }
 export async function decideFarContractAction(input: { requestId: string; contractId: string; approve: boolean; reason?: string }) {
   return act((a) => decideFarContract(a, input));
+}
+export async function handOverOutsideAction(input: { requestId: string; contractId: string }) {
+  return act((a) => handOverOutside(a, input));
 }
 export async function sendShortagesAction(input: { requestId: string; contractId: string }) {
   return act((a) => sendContractShortages(a, input));

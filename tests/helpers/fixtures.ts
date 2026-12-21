@@ -129,5 +129,5 @@ export async function withSetting<T>(key: string, value: unknown, fn: () => Prom
 export async function deliverAll(actor: Actor, contractId: string) {
   const { deliveryPlan, deliverContract } = await import("@/domain/contracts/delivery");
   const plan = await deliveryPlan(prisma, actor, contractId);
-  return deliverContract(actor, { requestId: rid(), contractId, unitIds: plan.units.map((u) => u.unitId) });
+  return deliverContract(actor, { requestId: rid(), contractId, unitIds: plan.units.map((u) => u.unitId), outsideIds: plan.outside.map((o) => o.id) });
 }

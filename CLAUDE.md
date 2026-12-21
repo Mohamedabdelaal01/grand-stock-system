@@ -174,7 +174,9 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   a `contract_outside_items` line (whole sets, or `pieces` [{name, qty}] labelled by `outsideWhat`) (`domain/contracts/outside.ts`): MADE («تصنيع») only takes factory
   room (`countingOutsideWhere`; wood queue in `divisionSchedule`, supplier week in `supplierLoads`)
   until `finishOutside`; DISPLAY («من المعرض – خارج السيستم») only tells the showroom. Neither has
-  units, holds or deliveries. A MADE line moves the whole contract to `outsideMadeDays`.
+  units, holds or scans; the contract's last delivery ticks them «اتسلّم» (`deliveryPlan().outside`,
+  `outsideIds`), an all-outside contract closes with `handOverOutside`. A MADE line moves the whole
+  contract to `outsideMadeDays`.
 
 ## Reports (DECISIONS 96)
 - Each report is a builder in `domain/reports/<kind>.ts` returning a `ReportDoc` (tiles, views,

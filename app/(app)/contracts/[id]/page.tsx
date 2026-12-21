@@ -12,7 +12,7 @@ import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, Rewo
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
-import { borrowShortageAction, cancelContractAction, cancelReservationAction, decideFarContractAction, decideReservationAction, sendShortagesAction } from "@/app/actions/contracts";
+import { borrowShortageAction, cancelContractAction, cancelReservationAction, decideFarContractAction, decideReservationAction, handOverOutsideAction, sendShortagesAction } from "@/app/actions/contracts";
 import { displayPiecesElsewhere, type PieceBorrowOption } from "@/domain/reservations/borrow";
 import { isDeferred } from "@/domain/contracts/far";
 import { canRecordReturnOn, listReturns } from "@/domain/queries/returns";
@@ -80,6 +80,9 @@ export default async function ContractPage({ params, searchParams }: { params: P
     contractOutsideItems(c.id),
   ]);
   const milestones = dates.get(c.id);
+  // DECISIONS 119: only «تصنيع» / «من المعرض» lines — nothing to hold, reserve or hand over here.
+  const outsideOnly = c.pieces.length === 0 && outside.length > 0;
+  const outsideMaking = outside.some((o) => o.kind === "MADE" && o.status === "OPEN");
   // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
   const partlyDelivered = trail.some((u) => u.state === "DELIVERED" || u.state === "RETURNED");
   const cancelledAfterDelivery = c.status === "CANCELLED" && returns.length > 0;
@@ -94,6 +97,8 @@ export default async function ContractPage({ params, searchParams }: { params: P
   // approval); each place hands over the pieces it holds (warehouse, or a showroom's manager).
   const placed = state?.units.filter((u) => u.status !== "IN_TRANSIT") ?? [];
   const deliverAs = roleFor(actor, "delivery.deliver");
+  // The old system handed it over: the warehouse or the branch's manager closes it here.
+  const canHandOverOutside = open && outsideOnly && (deliverAs === "WAREHOUSE_MANAGER" || (deliverAs === "BRANCH_MANAGER" && actor.locationId === c.branchId));
   const holdsPlace = placed.some((u) =>
     deliverAs === "WAREHOUSE_MANAGER" ? u.locationType === "WAREHOUSE" : deliverAs === "BRANCH_MANAGER" && u.locationId === actor.locationId,
   );
@@ -180,14 +185,19 @@ export default async function ContractPage({ params, searchParams }: { params: P
 
       {open && c.reserveFrom && !c.farReservedAt ? (
         <div className="mb-5 rounded-[10px] border border-transit bg-transit-tint px-3 py-3 text-[15px] text-transit" data-testid="far-banner">
-          <p className="font-medium">عقد تسليمه بعيد: مش ماسك حاجة من المخزن.</p>
+          <p className="font-medium">{outsideOnly ? "عقد تسليمه بعيد، وكله خارج السيستم." : "عقد تسليمه بعيد: مش ماسك حاجة من المخزن."}</p>
           <p>
             {c.farRejectedAt
               ? `مدير الفرع رفض بعته للمصنع: ${c.farRejectReason ?? ""}`
               : c.farApprovedAt
                 ? `اتبعت للمصنع ${formatDateTime(c.farApprovedAt)}. `
-                : "مستني موافقة مدير الفرع عشان يتبعت للمصنع. "}
-            {!c.farRejectedAt ? `هيتحجزله أوتوماتيك يوم ${dayLabel(c.reserveFrom)} (اللي المصنع خلّصه، ولو ناقص حاجة من المخزن).` : null}
+                : outsideOnly
+                  ? "مستني موافقة مدير الفرع عشان التصنيع يتحسب في طاقة المصنع. "
+                  : "مستني موافقة مدير الفرع عشان يتبعت للمصنع. "}
+            {!c.farRejectedAt && !outsideOnly ? `هيتحجزله أوتوماتيك يوم ${dayLabel(c.reserveFrom)} (اللي المصنع خلّصه، ولو ناقص حاجة من المخزن).` : null}
+            {!c.farRejectedAt && outsideOnly
+              ? `بيتسلّم من السيستم القديم. بعد ما المصنع يخلّص، المخزن أو مدير الفرع يدوس «اتسلّم للعميل»، وإلا بيتقفل لوحده يوم ${dayLabel(c.promisedDeliveryDate ?? c.reserveFrom)}.`
+              : null}
           </p>
           {bm("reservation.decide") && !c.farApprovedAt && !c.farRejectedAt ? (
             <div className="mt-2 flex flex-wrap gap-2">
@@ -293,7 +303,9 @@ export default async function ContractPage({ params, searchParams }: { params: P
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium">{o.label}</p>
                   <ToneBadge tone={o.status === "DONE" ? "done" : o.status === "CANCELLED" ? "cancelled" : o.kind === "MADE" ? "prod" : "display"}>
-                    {o.status === "DONE"
+                    {o.handedOver
+                      ? "اتسلّم"
+                      : o.status === "DONE"
                       ? o.kind === "MADE" ? "المصنع خلّصه" : "اتسلّم"
                       : o.status === "CANCELLED"
                         ? "اتلغى"
@@ -306,6 +318,24 @@ export default async function ContractPage({ params, searchParams }: { params: P
               </li>
             ))}
           </ul>
+          {canHandOverOutside ? (
+            outsideMaking ? (
+              <p className="mt-3 text-[15px] text-ink-2">لما المصنع يخلّص التصنيع وتسلّمه للعميل من الشيت، سجّل هنا إنه اتسلّم والعقد يتقفل.</p>
+            ) : (
+              <div className="mt-3" data-testid="outside-hand-over">
+                <ConfirmAction
+                  label="اتسلّم للعميل"
+                  variant="primary"
+                  title="العميل استلم العقد؟"
+                  description="اتسلّم من السيستم القديم. العقد هيتقفل هنا ويتحسب «اتسلّم»."
+                  confirmLabel="اتسلّم"
+                  action={handOverOutsideAction}
+                  payload={{ contractId: c.id }}
+                  success="العقد اتقفل — اتسلّم للعميل"
+                />
+              </div>
+            )
+          ) : null}
         </Section>
       ) : null}
 
@@ -433,6 +463,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
         </Section>
       ) : null}
 
+      {outsideOnly && c.reservations.length === 0 ? null : (
       <Section title="الحجوزات">
         {c.reservations.length === 0 ? (
           <p className="text-ink-2">مفيش حجوزات — كل القطع كانت ناقصة.</p>
@@ -519,6 +550,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
           </ul>
         )}
       </Section>
+      )}
 
       {trail.length ? (
         <Section title={settings.labelsEnabled ? `قطع العقد بالرقم (${trail.length})` : `قطع العقد (${trail.length})`}>
