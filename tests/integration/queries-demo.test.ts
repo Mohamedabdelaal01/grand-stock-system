@@ -49,13 +49,18 @@ describe("demo data", () => {
 describe("contracts read model", () => {
   it("splits contracts into tabs for the warehouse manager (owner 2026-12-21)", async () => {
     const wm = A.warehouse!;
+    const before = new Date();
     const { counts, ids } = await contractViews(wm);
     expect(counts.open).toBe(await prisma.contract.count({ where: { status: "OPEN" } }));
     expect(counts.delivered).toBe(await prisma.contract.count({ where: { status: "DELIVERED" } }));
     expect(counts.delivered).toBeGreaterThan(0);
-    expect(counts.short + counts.ready).toBe(counts.open);
     expect(counts.all).toBe(counts.open + counts.delivered + counts.cancelled);
-    expect(new Set([...ids.short, ...ids.ready]).size).toBe(counts.open);
+    // Every open contract is short or ready, except one with outside lines only (DECISIONS 119),
+    // which another test file may have open at this moment.
+    const tabbed = new Set([...ids.short, ...ids.ready]);
+    expect(tabbed.size).toBe(counts.short + counts.ready);
+    const rest = await prisma.contract.findMany({ where: { status: "OPEN", createdAt: { lt: before }, id: { notIn: [...tabbed] } }, include: { requirements: true, outsideItems: true } });
+    expect(rest.every((c) => c.outsideItems.length > 0 && c.requirements.every((r) => r.qtyRequired - r.qtyDelivered <= 0))).toBe(true);
     const due = await prisma.contract.findMany({ where: { id: { in: ids.due } }, select: { status: true, promisedDeliveryDate: true } });
     expect(due.every((c) => c.status === "OPEN" && c.promisedDeliveryDate)).toBe(true);
     const ordered = await listContracts(wm, { status: "OPEN", ids: ids.due, order: "ids" });
