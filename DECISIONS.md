@@ -753,7 +753,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
 
 120. **Demo time machine** (owner 2026-12-21: "عايز اخلي النهارده ٣٠ … كأني في الة زمن"). On the demo
     an ADMIN sets the system's today (`/admin/time-machine`, `setToday`): a whole-day offset in
-    app_settings `clockOffsetDays`, never before the real day, at most a year ahead, audited.
+    app_settings `clockOffsetMs` (a coming day starts at noon Cairo), never before the real day, at most a year ahead, audited.
     `domain/core/clock.ts` patches the global `Date` (`Date.now()` / `new Date()` move; dates
     built from a value don't) in the web process (instrumentation.ts), the notifications worker
     and the housekeeping job; each reads the offset every few seconds. The browser's clock moves
