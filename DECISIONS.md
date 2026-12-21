@@ -761,3 +761,20 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     day. Changing the day runs the daily jobs once (`housekeeping()`, the demo has no cron), and
     «شغّل مهام اليوم تاني» runs them again. Needs env TIME_MACHINE=on and refuses on the production
     domain (`timeMachineAllowed`), so production can't move. E2E runs with it on (server.sh).
+
+121. **What the month load test changed** (owner 2026-12-22 chose «صلّح التلاتة» after the test in
+    `scripts/sim/month.ts`: a month of random contracts with factory and supplier delays).
+    - Early warning: `contract.promise_at_risk` now fires as soon as a part is expected after the day
+      it must be in the warehouse (`warehouseBy`: far contracts `farReserveDays` before the customer's
+      day, others the day before), not only after the customer's day. The early one says «ممكن
+      يتأخر» and also reaches the CEO in the app. Housekeeping checks it daily (`behindSweep`: an
+      expected date that passed counts as today; `plannedLateSweep`: work with no date yet uses its
+      planned finish in the division queue). Still once per slip.
+    - A full start day pulls far work to the nearest earlier day with room (`planQueue`), instead
+      of pushing it after the start day.
+    - `contract.dates_gap` fires once per contract (it repeated on every date change).
+    - Before → after on the test: late contracts were warned on/after the customer's day; now 2 days
+      before (supplier delays show only when the supplier's day passes) and about 11 days before
+      when the wood queue is over capacity.
+    - Admin › آلة الزمن › «املى الديمو بعقود تجربة» (`domain/admin/demo-load.ts`, demo only) fills the
+      demo with TST-… contracts to try the same on the demo.

@@ -135,7 +135,8 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Starting a request (→ IN_PROGRESS) needs an expected ready date. Coordination rules live in
   `domain/factory/coordination.ts` (`evaluateCoordination` after anything that moves a request or
   the promised date; `coordinationSweep` in housekeeping) and fire once per rule via the
-  contract columns `waiting_notified_on`, `risk_notified_at`, `dates_gap_key`.
+  contract columns `waiting_notified_on`, `risk_notified_at`, `dates_gap_key`. promise_at_risk warns
+  early against `warehouseBy` (DECISIONS 121); dates_gap fires once per contract.
 - Another showroom's display (DECISIONS 93): pieces or whole sets, DISPLAY_BORROW hold, the CEO
   decides (`borrow.decide`); approved pieces stay in that showroom (no transfer), its manager sees
   the contract (`scopeContracts`) and delivers them. Contract page: `borrowShortageFromDisplay`.

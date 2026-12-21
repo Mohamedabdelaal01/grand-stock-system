@@ -269,6 +269,7 @@ export async function outsideQueueItems(db: Db, divisionId: string) {
     id: r.id,
     sets: outsideSets(r),
     since: outsideSince(r),
+    contractId: r.contractId,
     contractNumber: r.contract.contractNumber,
     branch: r.contract.branch.nameAr,
     category: r.category.nameAr,

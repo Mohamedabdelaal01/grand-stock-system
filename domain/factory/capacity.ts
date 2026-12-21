@@ -126,8 +126,20 @@ export function planQueue(input: {
     if (!x.ids.includes(id)) x.ids.push(id);
     days.set(d, x);
   };
+  const prev = (d: string) => {
+    let x = addDays(d, -1);
+    while (!isWorkingDay(x, off)) x = addDays(x, -1);
+    return x;
+  };
   for (const it of input.items) {
     let day = it.notBefore && it.notBefore > first ? workingDayFrom(it.notBefore, off) : first;
+    if (roomOf(day) <= EPS && day > first) {
+      // Owner 2026-12-22: a full start day pulls the work to the nearest earlier day with room
+      // (it waits a little longer in the warehouse) instead of pushing it past the customer's day.
+      let back = prev(day);
+      while (back >= first && roomOf(back) <= EPS) back = prev(back);
+      if (back >= first) day = back;
+    }
     while (roomOf(day) <= EPS) day = next(day);
     let left = Math.max(0, it.sets);
     if (left <= EPS) {
@@ -222,6 +234,7 @@ export interface DivisionSchedule {
     status: "NEW" | "IN_PROGRESS";
     urgent: boolean;
     purpose: string;
+    contractId: string | null;
     contractNumber: string | null;
     branch: string;
     model: string;
@@ -303,6 +316,7 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
           status: "NEW" as const,
           urgent: false,
           purpose: "OUTSIDE",
+          contractId: o.contractId,
           contractNumber: o.contractNumber,
           branch: o.branch,
           model: `${o.category} تصنيع (${o.what})`,
@@ -323,6 +337,7 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
         status: r.status as "NEW" | "IN_PROGRESS",
         urgent: r.priority === "URGENT",
         purpose: r.purpose,
+        contractId: r.contractId,
         contractNumber: r.contract?.contractNumber ?? null,
         branch: r.branch.nameAr,
         model: r.variant.model.nameAr,

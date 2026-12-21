@@ -125,7 +125,11 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
           expect(s.queue.map((q) => q.sets).sort()).toEqual([0.6, 2]);
           // Owner 2026-12-21: it waits for its start day (customer's day − 3 warehouse days − lead days,
           // 0 in tests) instead of taking today's room, so it isn't in the warehouse weeks early.
-          expect(s.queue.every((q) => q.notBefore === addDays(today, 27) && q.startDay >= addDays(today, 27))).toBe(true);
+          expect(s.queue.every((q) => q.notBefore === addDays(today, 27))).toBe(true);
+          // Owner 2026-12-22: the start day is full (2 a day here), so the second line is pulled to
+          // the day before instead of being pushed after it.
+          const starts = s.queue.map((q) => q.startDay).sort();
+          expect(starts[1]! <= addDays(today, 27) && starts[0]! < starts[1]! && starts[0]! > today).toBe(true);
           expect(s.days.some((d) => d.day === today)).toBe(false);
           expect(s.queue.map((q) => q.model)).toContainEqual(expect.stringContaining("كومود × 2، تسريحة × 1"));
           expect(s.queue.every((q) => q.outside && q.contractNumber === c.contractNumber)).toBe(true);

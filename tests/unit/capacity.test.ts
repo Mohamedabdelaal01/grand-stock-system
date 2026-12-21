@@ -103,6 +103,24 @@ describe("day plan", () => {
     expect(p.days.map((d) => [d.day, d.sets])).toEqual([[THU, 10], [SAT, 10], [SUN, 1]]);
   });
 
+  it("a full start day pulls the work to the nearest earlier day with room (owner 2026-12-22)", () => {
+    const p = planQueue({
+      capacity: 10,
+      offDays: [5],
+      today: THU,
+      items: [
+        { id: "a", sets: 10, notBefore: SUN },
+        { id: "b", sets: 4, notBefore: SUN }, // Sunday full → Saturday (Friday is off)
+        { id: "c", sets: 10, notBefore: SUN }, // Saturday 6 left → starts Saturday, ends Monday
+        { id: "d", sets: 4, notBefore: SAT }, // Saturday full → Thursday (today)
+      ],
+    });
+    expect(p.items.get("a")).toMatchObject({ startDay: SUN, endDay: SUN });
+    expect(p.items.get("b")).toMatchObject({ startDay: SAT, endDay: SAT });
+    expect(p.items.get("c")).toMatchObject({ startDay: SAT, endDay: "2026-12-21" });
+    expect(p.items.get("d")).toMatchObject({ startDay: THU, endDay: THU });
+  });
+
   it("start day = customer's day − warehouse days − lead days of the division", () => {
     const s = { farReserveDays: 3, leadDaysWoodStandard: 7, leadDaysWoodCustom: 15, leadDaysUph: 10 };
     expect(workStartDay({ promised: "2027-01-30", divisionCode: "WOOD", custom: false }, s)).toBe("2027-01-20");
