@@ -597,3 +597,33 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     marked «المورد بعته — سجّل الاستلام», then what is still «لسه عند المورد»; "جاهز في المصنع"
     keeps requests not ordered from a supplier. Requests already ordered before this change wait
     for «المورد بعته» like new ones.
+
+111. **Upholstery manager follows up with the supplier 3 days before the customer's day** (owner
+    2026-12-21: "قبل استلام العميل قبلها ب ٣ ايام يخش علي التابة دي يظهرله الحاجات اللي فاضلها ٣
+    ايام والمفروض تيجي من المورد علشان يتابع مع المورد"). Setting `supplierFollowUpDays` (default
+    3, admin settings, 0 = off). The factory page (when upholstery is shown) opens with «تابع مع
+    المورد»: every upholstery request still NEW / IN_PROGRESS / READY whose customer day (the
+    contract's promised date, else the request's "needed by") is within that many days or already
+    passed, late first, with the pieces still to come (ordered − received), the supplier and the
+    day it was ordered, «<supplier> بعته — في الطريق للمخزن» once «المورد بعته» was pressed (110), or
+    «لسه ما اتطلبش من المورد» in red. Chips filter by supplier so the
+    manager calls each one about his list; a card opens the request. Housekeeping
+    (`supplierFollowUpSweep`) sends each upholstery manager one in-app/phone line a Cairo day,
+    from 9 AM, only when the list is not empty (count, how many late, how many not ordered),
+    linking to `/factory#supplier-follow-up`. No WhatsApp template (a new template needs Meta
+    approval). Read model and sweep in `domain/production/supplier-follow-up.ts`, scoped by
+    `scopeProduction` (a wood manager never sees it).
+
+112. **The upholstery manager moves the customer's date after the supplier, with a reason**
+    (owner 2026-12-21: "بعد ما يأكد عايزه لو هينفع يغير معاد التسليم تاني ويذكر السبب علشان يظهر
+    لمدير الفرع و السيلز"). Read as the customer's delivery date (the one the follow-up list
+    counts down to). Each card of «تابع مع المورد» that is on a contract has «غيّر ميعاد التسليم»
+    (date ≥ today + reason, `changeDateFromSupplier`, production.advance in the request's own
+    division, upholstery only, request still open). It moves the contract's promised date through
+    the same core as the branch manager's edit (`applyPromisedDate` in
+    `domain/contracts/promised-date.ts`: lock, audit with the reason, payment reminder re-armed, far
+    reserve day moved, coordination), and tells the contract branch's managers and the salesperson
+    («… — كلّم العميل», body names the supplier and the reason) plus other factory divisions still
+    owing pieces; never the person who did it. The contract page lists every date change from the
+    audit log («ميعاد التسليم اتغيّر»: from → to, reason, who, when; `promisedDateChanges`). The
+    branch manager keeps his own edit on the contract page.

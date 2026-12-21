@@ -21,6 +21,8 @@ import { getSettings } from "@/domain/core/settings";
 import { prisma } from "@/lib/db";
 import { FillFromStock } from "./fill-from-stock";
 import { PromisedDateEdit } from "./promised-date";
+import { cn } from "@/lib/utils";
+import { promisedDateChanges } from "@/domain/queries/promised-date";
 import { PartialApproval } from "./partial-approval";
 import { ContractTimeline } from "@/components/domain/contract-timeline";
 import { ContractDates } from "@/components/domain/contract-dates";
@@ -28,7 +30,7 @@ import { contractDeliveries } from "@/domain/queries/places";
 import { contractMilestones } from "@/domain/contracts/milestones";
 import { contractState } from "@/domain/contracts/readiness";
 import { cairoToday, dayLabel } from "@/domain/contracts/dates";
-import { countdown, formatDateTime, formatNumber } from "@/lib/format";
+import { countdown, formatDateTime, formatDay, formatNumber } from "@/lib/format";
 import { TRAIL_LABEL, contractUnits } from "@/domain/queries/unit-trail";
 
 export const metadata = { title: "العقد" };
@@ -57,7 +59,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const fillable = shortPieces.filter((p) => !p.custom);
   // DECISIONS 93: other showrooms that display the short pieces (the CEO approves taking them).
   const canBorrow = open && bm("shortage.fillFromStock") && !isDeferred(c);
-  const [returns, canReturn, free, settings, state, trail, elsewhere, dates, handovers] = await Promise.all([
+  const [returns, canReturn, free, settings, state, trail, elsewhere, dates, handovers, dateChanges] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
     open && bm("shortage.fillFromStock") ? freeCounts(prisma, fillable.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
@@ -67,6 +69,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
     canBorrow ? displayPiecesElsewhere(prisma, fillable.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, PieceBorrowOption[]>()),
     contractMilestones(prisma, [c.id]),
     contractDeliveries(c.id),
+    promisedDateChanges(c.id),
   ]);
   const milestones = dates.get(c.id);
   // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
@@ -194,6 +197,26 @@ export default async function ContractPage({ params, searchParams }: { params: P
             action={bm("contract.promisedDate") ? <PromisedDateEdit contractId={c.id} current={state.promised} today={cairoToday()} /> : undefined}
           />
         </div>
+      ) : null}
+
+      {dateChanges.length ? (
+        <Section title="ميعاد التسليم اتغيّر">
+          <ul className="space-y-2" data-testid="date-changes">
+            {dateChanges.map((d, i) => (
+              <li key={i} className={cn("rounded-[10px] border bg-surface px-3 py-2", i === 0 && d.fromSupplier && open ? "border-held" : "border-sand")}>
+                <p className="font-medium">
+                  {d.before ? <>من <span className="num">{formatDay(d.before)}</span> لـ </> : "بقى "}
+                  <span className="num">{formatDay(d.after)}</span>
+                  {d.fromSupplier ? <span className="text-ink-2"> — مدير الانتريهات بعد ما تابع مع {d.supplier ?? "المورد"}</span> : null}
+                </p>
+                <p className="text-[15px]">السبب: {d.reason}</p>
+                <p className="text-[14px] text-ink-2">
+                  {d.by} — {formatDateTime(d.at)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Section>
       ) : null}
 
       {approvals.length || canApprovePartial ? (

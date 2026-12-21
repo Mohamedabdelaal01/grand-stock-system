@@ -15,6 +15,7 @@ import { qtySchema, reasonSchema, requestIdSchema, uuidSchema } from "@/domain/c
 import { assertCan, assertOwnBranch, roleFor } from "@/lib/permissions";
 import { assertDivisionAccess, divisionForVariant } from "@/domain/factory/divisions";
 import { evaluateCoordination } from "@/domain/factory/coordination";
+import { applyPromisedDate } from "@/domain/contracts/promised-date";
 import { addDays, cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
 import { getSettings } from "@/domain/core/settings";
 import { supplierDivisions } from "@/config/company";
@@ -391,6 +392,34 @@ export async function setProductionSupplier(actor: Actor, raw: z.input<typeof su
     await audit(tx, actor, "production.supplier", "production_request", pr.id, { supplier: pr.supplier }, { supplier });
     await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
     return { supplier };
+  });
+}
+
+export const supplierDateSchema = z.object({
+  requestId: requestIdSchema,
+  productionRequestId: uuidSchema,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "اختار الميعاد الجديد" }),
+  reason: reasonSchema,
+});
+
+/**
+ * Owner 2026-12-21 (DECISIONS 112): after following up with the supplier, the upholstery manager
+ * moves the customer's delivery date of the request's contract, with a reason. The branch managers
+ * and the salesperson are told (they call the customer) and the contract page shows the change with
+ * its reason. Upholstery requests on a contract only, still open, in the manager's own division.
+ */
+export async function changeDateFromSupplier(actor: Actor, raw: z.input<typeof supplierDateSchema>) {
+  assertCan(actor, "production.advance", "تغيير الميعاد من هنا لمدير الانتريهات بس");
+  const input = supplierDateSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "production.supplier_date", async (tx) => {
+    const pr = await lockRequest(tx, input.productionRequestId);
+    assertDivisionAccess(actor, pr.divisionId);
+    if (!(await isSupplierDivision(tx, pr.divisionId))) throw new DomainError("تغيير الميعاد بعد المورد للانتريهات والركنات بس", "SUPPLIER_DIVISION");
+    if (!["NEW", "IN_PROGRESS", "READY"].includes(pr.status)) throw new DomainError("الطلب ده مقفول");
+    if (!pr.contractId) throw new DomainError("الطلب ده مش على عقد — مفيش ميعاد عميل يتغيّر", "NO_CONTRACT");
+    const r = await applyPromisedDate(tx, actor, { contractId: pr.contractId, date: input.date, reason: input.reason }, { by: "SUPPLIER", supplier: pr.supplier });
+    await emit(tx, { type: "production", ids: [pr.id], branchId: pr.branchId });
+    return { ok: true, date: r.date };
   });
 }
 

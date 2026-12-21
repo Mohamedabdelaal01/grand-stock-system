@@ -172,6 +172,7 @@ export const settingsSchema = z.object({
   leadDaysWoodCustom: z.coerce.number().int().min(0).max(120).default(companyDefaults.leadDaysWoodCustom),
   leadDaysUph: z.coerce.number().int().min(0).max(120).default(companyDefaults.leadDaysUph),
   paymentReminderDays: z.coerce.number().int().min(0).max(60).default(companyDefaults.paymentReminderDays),
+  supplierFollowUpDays: z.coerce.number().int().min(0).max(30).default(companyDefaults.supplierFollowUpDays),
   /** Owner 2026-12-19 (DECISIONS 102): the factory sheet's supplier list. */
   suppliers: z
     .array(z.string().trim().max(40, { message: "اسم المورد طويل أوي" }))
