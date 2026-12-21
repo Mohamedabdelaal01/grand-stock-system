@@ -26,7 +26,7 @@ const STATUS_AR: Record<Status, string> = {
 /** The steps the sheet offers from each status (the production state machine, R6/R13). */
 const NEXT: Record<Status, Status[]> = { NEW: ["IN_PROGRESS", "CANCELLED"], IN_PROGRESS: ["READY", "CANCELLED"], READY: [], RECEIVED: [], CANCELLED: [] };
 const PURPOSE_AR = { CONTRACT: "عقد", DISPLAY: "عرض", STOCK: "مخزون" } as const;
-const EMPTY = "(فاضي)";
+export const EMPTY = "(فاضي)";
 const OPEN: Status[] = ["NEW", "IN_PROGRESS", "READY"];
 
 interface Col {
@@ -49,9 +49,9 @@ const COLS: Col[] = [
   { key: "note", label: "ملاحظة", value: (r) => r.note ?? EMPTY, width: "min-w-48" },
   { key: "created", label: "تاريخ كتابة العقد", value: (r) => r.createdDay, width: "min-w-28" },
 ];
-const DATE_COLS = new Set(["delivery", "expected", "created", "ordered"]);
+export const DATE_COLS = new Set(["delivery", "expected", "created", "ordered"]);
 const SUPPLIER_COLS = new Set(["supplier", "ordered"]);
-type Range = { from: string; to: string };
+export type Range = { from: string; to: string };
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const shown = (key: string, v: string) => (DATE_COLS.has(key) && v !== EMPTY ? formatDay(v) : v);
 
@@ -180,7 +180,7 @@ export function FactorySheet({
 }
 
 /** Excel-style column filter: sort, search the column's values, tick the ones to show. */
-function HeaderFilter({
+export function HeaderFilter({
   col,
   values,
   selected,
@@ -191,7 +191,7 @@ function HeaderFilter({
   today,
   onRange,
 }: {
-  col: Col;
+  col: { key: string; label: string };
   values: string[];
   selected: string[] | null;
   sortDir: 1 | -1 | null;

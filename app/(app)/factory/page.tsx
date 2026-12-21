@@ -24,7 +24,7 @@ import { SupplierFollowUp } from "./supplier-follow-up";
 import { supplierLoads } from "@/domain/factory/supplier-capacity";
 import { SupplierLoads } from "./supplier-loads";
 import { factoryOutsideItems } from "@/domain/contracts/outside";
-import { OutsideMade } from "./outside-made";
+import { OutsideSheet } from "./outside-sheet";
 
 export const metadata = { title: "المطلوب من المصنع" };
 
@@ -82,9 +82,10 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
           {schedules.map((s) => (
             <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
           ))}
-          <OutsideMade rows={outside} suppliers={settings.suppliers} supplierHints={supplierHints} canEdit={can(actor, "production.advance")} />
+          {/* Owner 2026-12-21: «طلبات المخصوص» as a sheet like «طلبات الفروع الاستاندر». */}
+          <OutsideSheet rows={outside} suppliers={settings.suppliers} supplierHints={supplierHints} showSupplier={showSupplier} canEdit={can(actor, "production.advance")} today={cairoToday()} />
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg">طلبات الفروع</h2>
+            <h2 className="text-lg">طلبات الفروع الاستاندر</h2>
             <nav aria-label="طريقة العرض" className="flex gap-2">
               {[
                 { label: "شيت (كل طلب في سطر)", models: false },

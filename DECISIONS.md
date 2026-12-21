@@ -724,6 +724,9 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     the contract lists its outside lines and each must be ticked «اتسلّم» (`handOverOutsideItems`,
     `handed_over_at`); a contract that is all outside lines is closed from its page with
     «اتسلّم للعميل» (`handOverOutside`, warehouse or the branch's manager) once nothing is left to
-    make, or by housekeeping on its day. The factory page lists open «تصنيع» lines (no customer
-    data). Cancelling the contract cancels them. A contract with outside lines only owes the warehouse nothing (neither "ناقصة" nor
+    make, or by housekeeping on its day. The factory page shows them as «طلبات المخصوص», a sheet
+    like the requests sheet (now «طلبات الفروع الاستاندر»): same column filters, supplier column for
+    انتريهات وركنات, status «خلصت» / «المورد بعته» (`factoryOutsideItems`); «طلبات التصنيع» has two
+    tabs, «طلبات الاستاندر» and «طلبات المخصوص» (`outsideRequests`, scoped like contracts). No
+    customer data. Cancelling the contract cancels them. A contract with outside lines only owes the warehouse nothing (neither "ناقصة" nor
     "جاهزة"); housekeeping closes it DELIVERED on its promised day once every «تصنيع» line is done.

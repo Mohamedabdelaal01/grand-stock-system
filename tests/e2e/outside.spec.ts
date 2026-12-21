@@ -76,13 +76,22 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   // The wood factory counts a fifth of a set per piece and finishes it.
   const wood = await login(browser, "factory.wood");
   await go(wood, "/factory", "main");
-  const row = wood.getByTestId("outside-made").filter({ visible: true }).locator("li", { hasText: number });
+  const sheet = wood.getByTestId("outside-made").filter({ visible: true });
+  await expect(sheet.getByRole("heading", { name: "طلبات المخصوص" })).toBeVisible();
+  await expect(wood.getByRole("heading", { name: "طلبات الفروع الاستاندر" }).filter({ visible: true })).toBeVisible();
+  const row = sheet.getByTestId(`outside-row-${number}`);
   await expect(row).toContainText("0.6");
   await expect(row).toContainText("سرير × 1، كومود × 2");
   await shot(wood, "05-factory");
-  await row.getByRole("button", { name: "خلصت" }).click();
+  await row.getByRole("combobox", { name: `حالة ${number}` }).selectOption("DONE");
   await expect(wood.getByText("اتسجّل إنه خلص")).toBeVisible();
-  await expect(wood.getByTestId("outside-made").filter({ visible: true }).locator("li", { hasText: number })).toHaveCount(0);
+  await expect(sheet.getByTestId(`outside-row-${number}`)).toContainText("المصنع خلّصه");
+
+  // «طلبات التصنيع» has a «طلبات المخصوص» tab with the contract number.
+  await go(sales, "/production?kind=outside", "main");
+  await expect(sales.getByRole("link", { name: /طلبات المخصوص/ }).filter({ visible: true })).toHaveAttribute("aria-current", "page");
+  await expect(sales.locator("main").filter({ visible: true })).toContainText(number);
+  await shot(sales, "07-requests-special");
 });
 
 /** A contract that is all outside lines is closed from its page once it was handed over. */

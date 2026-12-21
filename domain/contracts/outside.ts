@@ -25,7 +25,7 @@ import { branchManagers, factoryManagers, notifyUsers } from "@/domain/core/noti
 import { getSettings } from "@/domain/core/settings";
 import { qtySchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { outsidePieceShare, supplierDivisions } from "@/config/company";
-import { assertCan, assertOwnBranch, roleFor } from "@/lib/permissions";
+import { assertCan, assertOwnBranch, roleFor, scopeContracts } from "@/lib/permissions";
 import { assertDivisionAccess, divisionCodeForCategory } from "@/domain/factory/divisions";
 import { contractMachine } from "./state";
 import { cairoToday, dayLabel, isoOf } from "./dates";
@@ -268,35 +268,88 @@ export async function outsideAtSuppliers(db: Db) {
   return rows.map((r) => ({ id: r.id, supplier: r.supplier!.trim(), sets: outsideSets(r), orderedAt: r.supplierOrderedAt! }));
 }
 
-/** For the factory page: the «تصنيع» lines of the divisions the actor sees (no customer data). */
+/** Is this «تصنيع» line's contract taking factory room yet (see `countingOutsideWhere`)? */
+const countsNow = (c: { reserveFrom: Date | null; farApprovedAt: Date | null; farReservedAt: Date | null; farRejectedAt: Date | null }) =>
+  !c.farRejectedAt && (!c.reserveFrom || !!c.farApprovedAt || !!c.farReservedAt);
+
+/**
+ * «طلبات المخصوص» rows (owner 2026-12-21): the «تصنيع» lines matching `where` — open ones (with
+ * `pending`, also those whose far contract still waits for its branch manager) and the ones
+ * finished in the last `closedDays`. No customer data.
+ */
+async function outsideRows(where: Prisma.ContractOutsideItemWhereInput, opts: { pending?: boolean; closedDays?: number } = {}) {
+  const since = new Date(Date.now() - (opts.closedDays ?? 30) * 86_400_000);
+  const openWhere: Prisma.ContractOutsideItemWhereInput = opts.pending
+    ? { kind: "MADE", status: "OPEN", contract: { status: { not: "CANCELLED" }, farRejectedAt: null } }
+    : countingOutsideWhere;
+  const rows = await prisma.contractOutsideItem.findMany({
+    where: { AND: [{ kind: "MADE" }, where, { OR: [openWhere, { status: "DONE", doneAt: { gte: since } }] }] },
+    include: {
+      category: { select: { nameAr: true } },
+      contract: {
+        select: {
+          id: true, contractNumber: true, reserveFrom: true, farApprovedAt: true, farReservedAt: true, farRejectedAt: true,
+          promisedDeliveryDate: true, createdAt: true, branch: { select: { nameAr: true } },
+        },
+      },
+      division: { select: { id: true, code: true, nameAr: true } },
+    },
+  });
+  return rows
+    .map((r) => {
+      const supplierFlow = (supplierDivisions as readonly string[]).includes(r.division!.code);
+      const open = r.status === "OPEN";
+      return {
+        id: r.id,
+        contractId: r.contract.id,
+        divisionId: r.divisionId!,
+        divisionCode: r.division!.code,
+        divisionName: r.division!.nameAr,
+        supplierFlow,
+        contractNumber: r.contract.contractNumber,
+        branch: r.contract.branch.nameAr,
+        category: r.category.nameAr,
+        what: outsideWhat(r),
+        sets: outsideSets(r),
+        note: r.note,
+        supplier: r.supplier,
+        orderedDay: r.supplierOrderedAt ? cairoToday(r.supplierOrderedAt) : null,
+        open,
+        statusText: r.handedOverAt
+          ? "اتسلّم للعميل"
+          : !open
+            ? supplierFlow ? `${r.supplier ?? "المورد"} بعته` : "المصنع خلّصه"
+            : !countsNow(r.contract)
+              ? "مستني موافقة مدير الفرع"
+              : supplierFlow && r.supplier && r.supplierOrderedAt ? `عند ${r.supplier}` : supplierFlow ? "لسه ما اتطلبش من المورد" : "في المصنع",
+        promised: r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null,
+        createdDay: cairoToday(r.contract.createdAt),
+        since: outsideSince(r).toISOString(),
+      };
+    })
+    .sort((a, b) => Number(b.open) - Number(a.open) || (a.promised ?? "9999").localeCompare(b.promised ?? "9999") || a.since.localeCompare(b.since));
+}
+
+/**
+ * The factory's «طلبات المخصوص» sheet (owner 2026-12-21: "تبقي زيها … وتبقي اسمها طلبات المخصوص"):
+ * one row per «تصنيع» line of the divisions the actor sees, like «طلبات الفروع الاستاندر».
+ */
 export async function factoryOutsideItems(actor: Actor, divisionId: string | null) {
   const own = actor.role === "FACTORY_MANAGER" && actor.factoryDivisionId ? actor.factoryDivisionId : null;
   const div = own ?? divisionId;
-  const rows = await prisma.contractOutsideItem.findMany({
-    where: { ...countingOutsideWhere, ...(div ? { divisionId: div } : {}) },
-    include: { ...queueInclude, division: { select: { id: true, code: true, nameAr: true } } },
-  });
-  return rows
-    .map((r) => ({
-      id: r.id,
-      divisionId: r.divisionId!,
-      divisionCode: r.division!.code,
-      supplierFlow: (supplierDivisions as readonly string[]).includes(r.division!.code),
-      contractNumber: r.contract.contractNumber,
-      branch: r.contract.branch.nameAr,
-      category: r.category.nameAr,
-      what: outsideWhat(r),
-      sets: outsideSets(r),
-      note: r.note,
-      supplier: r.supplier,
-      orderedDay: r.supplierOrderedAt ? cairoToday(r.supplierOrderedAt) : null,
-      promised: r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null,
-      since: outsideSince(r).toISOString(),
-    }))
-    .sort((a, b) => (a.promised ?? "9999").localeCompare(b.promised ?? "9999") || a.since.localeCompare(b.since));
+  return outsideRows(div ? { divisionId: div } : {});
 }
 
 export type FactoryOutsideRow = Awaited<ReturnType<typeof factoryOutsideItems>>[number];
+
+/**
+ * «طلبات التصنيع» split in two (owner 2026-12-21): the «تصنيع» lines the actor may see — a factory
+ * manager his division's, everyone else the contracts he sees (`scopeContracts`), waiting ones too.
+ */
+export async function outsideRequests(actor: Actor) {
+  if (actor.role === "FACTORY_MANAGER") return outsideRows(actor.factoryDivisionId ? { divisionId: actor.factoryDivisionId } : {});
+  return outsideRows({ contract: scopeContracts(actor) }, { pending: true });
+}
 
 async function lockItem(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT id FROM contract_outside_items WHERE id = ${id}::uuid FOR UPDATE`;
