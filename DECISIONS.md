@@ -647,7 +647,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
 114. **After-sales maintenance** (owner 2026-12-21: "تمام اعملها"). The piece stays with the
     customer (a piece that comes back is a return). «طلب صيانة» on a contract with delivered
     pieces: its salesperson, its branch's manager or the warehouse manager picks the pieces (≤
-    delivered), the kind (عيب تصنيع / خبطة أو كسر / تركيب وتظبيط / حاجة تانية), the problem and up
+    delivered), the kind (عيب تصنيع / كسر أو خدش / تركيب أو ضبط / حاجة تانية), the problem and up
     to 3 photos. The branch's manager or the warehouse manager sets who goes (admin list
     `maintenanceStaff`, or a typed name) and the day (≥ today; again to move it), then «خلصت» with
     what was done, or cancels with a reason. Codes `MNT-YYYY-000001`. `/maintenance` lists them by
