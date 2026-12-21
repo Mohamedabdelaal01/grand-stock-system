@@ -40,9 +40,9 @@ async function addOpening(page: Page, v: V, qty: (p: { id: string; qty: number }
   await go(page, "/opening-balance", "#obl");
   if (locationCode) {
     const [l] = await sql<{ id: string }>(`SELECT id FROM locations WHERE code = $1`, [locationCode]);
-    await page.locator("#obl").selectOption(l!.id);
+    await page.locator("#obl").filter({ visible: true }).selectOption(l!.id);
   }
-  const line = page.locator("fieldset").first();
+  const line = page.locator("fieldset").filter({ visible: true }).first();
   await line.locator('input[role="combobox"]').fill(v.code);
   await page.locator(`[role="option"][data-model-id="${v.model_id}"]`).click();
   await line.locator('select[id^="v"]').selectOption(v.variant_id);
@@ -135,7 +135,9 @@ test("نواقص مخزون: a set missing a piece in the warehouse shows for it
 
   const wood = await login(browser, "factory.wood");
   await go(wood, "/factory", "[data-testid=\"restock\"]");
-  const row = wood.locator(`[data-restock="${v!.variant_id}"]`).first();
+  const panel = wood.getByTestId("stock-panel").filter({ visible: true });
+  await panel.locator("summary").click(); // folded on a phone
+  const row = panel.locator(`[data-restock="${v!.variant_id}"]`);
   await expect(row).toContainText("ناقص");
   await shot(wood, "03-factory-restock");
   await confirm(wood, "صنّع", "صنّع", row);

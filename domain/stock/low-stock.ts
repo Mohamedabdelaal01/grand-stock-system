@@ -9,7 +9,7 @@ const isColourFinish = (code: string) => code.startsWith("C-") || code === "X-OT
 
 /**
  * Owner 2026-12-15: when a model's free full sets in the main warehouse drop under
- * `lowStockSets`, its factory division's managers get one notification. It fires again only after
+ * its stock target (its own number, else `lowStockSets`), its factory division's managers get one notification. It fires again only after
  * the count went back up to the threshold and dropped again. The first time a variant is seen it is
  * only recorded, so models that are already low on the day this starts don't all fire at once.
  * Standard finishes only (custom colours are made to order). Runs in housekeeping (every 15 min).
@@ -30,9 +30,10 @@ export async function lowStockSweep(now = new Date()) {
         SELECT piece_sku_id, free FROM v_piece_availability WHERE location_id = ${wh.id}::uuid AND piece_sku_id = ANY(${skuIds}::uuid[])`
     : [];
   const free = new Map(rows.map((r) => [r.piece_sku_id, Number(r.free)]));
-  const threshold = Number(s.lowStockSets);
+  const shared = Number(s.lowStockSets);
   for (const v of standard) {
     out.checked++;
+    const threshold = v.stockTargetSets ?? shared;
     const sets = completeSets(v.pieces.map((p) => ({ qtyPerSet: p.qtyPerSet, free: free.get(p.id) ?? 0 })));
     const low = threshold > 0 && sets < threshold;
     if (!v.lowStockCheckedAt) {
