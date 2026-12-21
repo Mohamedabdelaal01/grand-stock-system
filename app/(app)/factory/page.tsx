@@ -19,6 +19,8 @@ import { RestockSection } from "./restock";
 import { prisma } from "@/lib/db";
 import { divisionSchedule, type DivisionSchedule } from "@/domain/factory/capacity";
 import { ScheduleSummary } from "./schedule/schedule-view";
+import { supplierFollowUp } from "@/domain/production/supplier-follow-up";
+import { SupplierFollowUp } from "./supplier-follow-up";
 
 export const metadata = { title: "المطلوب من المصنع" };
 
@@ -34,13 +36,15 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
   const divisionIds = v.divisionId
     ? [v.divisionId]
     : (await prisma.factoryDivision.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true } })).map((d) => d.id);
-  const [demand, open, restock, schedules, sheet, settings] = await Promise.all([
+  const [demand, open, restock, schedules, sheet, settings, followUp] = await Promise.all([
     factoryDemand(v.divisionId),
     listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined }),
     restockNeeds(v.divisionId),
     Promise.all(divisionIds.map((id) => divisionSchedule(prisma, id))).then((x) => x.filter((s): s is DivisionSchedule => !!s)),
     byModel ? Promise.resolve([]) : factorySheet(actor, v.divisionId),
     getSettings(prisma),
+    // Owner 2026-12-21 (DECISIONS 109): upholstery due from its supplier within N days of the customer.
+    showSupplier ? supplierFollowUp(actor, v.divisionId) : Promise.resolve({ days: 0, rows: [] }),
   ]);
   const waiting = await waitingRequestIds(open);
   // C3: requests whose contract waits only on this division go first (urgent still leads).
@@ -52,6 +56,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader title={v.locked && v.divisionName ? `المطلوب — ${v.divisionName}` : "المطلوب"} subtitle="الطلبات المفتوحة من مديرين الفروع، متجمعة بالموديل" />
       {!v.locked ? <DivisionFilter base={byModel ? "/factory?view=models" : "/factory"} current={v.code} divisions={v.options} /> : null}
+      {followUp.days > 0 ? <SupplierFollowUp rows={followUp.rows} days={followUp.days} /> : null}
       {schedules.map((s) => (
         <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
       ))}

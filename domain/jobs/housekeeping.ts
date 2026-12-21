@@ -10,6 +10,7 @@ import { coordinationSweep } from "@/domain/factory/coordination";
 import { lowStockSweep } from "@/domain/stock/low-stock";
 import { farReserveSweep } from "@/domain/contracts/far";
 import { paymentReminderSweep } from "@/domain/contracts/payment-reminder";
+import { supplierFollowUpSweep } from "@/domain/production/supplier-follow-up";
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -112,6 +113,8 @@ export async function housekeeping(now = new Date()) {
   out.farShort = far.short;
   // Owner 2026-12-19: N days before delivery, the salesperson collects 100% from the customer.
   out.paymentReminders = (await paymentReminderSweep(now)).reminded;
+  // Owner 2026-12-21: upholstery still at the supplier N days before the customer's day.
+  out.supplierFollowUps = (await supplierFollowUpSweep(now)).notified;
   // Phase A: once a day, confirm the production domain still reaches this system.
   try {
     out.domainCheck = (await dailyDomainCheck(now)) ? 1 : 0;

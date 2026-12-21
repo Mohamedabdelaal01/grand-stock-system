@@ -14,7 +14,9 @@ import {
 import { acceptFreedOffer } from "@/domain/production/offers";
 import { factorySheet, sheetStatusText } from "@/domain/queries/production";
 import { warehouseFeed } from "@/domain/queries/ops";
-import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays } from "../helpers/fixtures";
+import { addUnits, loc, makePdf, makeUser, makeVariant, reqStatus, rid, inDays, withSetting } from "../helpers/fixtures";
+import { supplierFollowUp, supplierFollowUpSweep } from "@/domain/production/supplier-follow-up";
+import { cairoToday } from "@/domain/contracts/dates";
 
 let sales: Actor, manager: Actor, manager2: Actor, otherBranchManager: Actor, factory: Actor, wh: Actor;
 const phone = "01112345678";
@@ -402,5 +404,61 @@ describe("DECISIONS 104 upholstery never goes ready by hand; the warehouse sees 
     const feed = await warehouseFeed();
     expect(feed.fromSuppliers.find((r) => r.id === pr.id)?.supplier).toBe("ايوب");
     expect(feed.ready.some((r) => r.id === pr.id)).toBe(false);
+  });
+});
+
+describe("DECISIONS 109 upholstery: follow up with the supplier N days before the customer's day", () => {
+  const sofa = () => shortContract(sales, [["كنبة 3", 1], ["فوتيه", 2]], { "كنبة 3": 1 }, "انتريهات");
+  const setDay = (contractId: string, day: string) => prisma.contract.update({ where: { id: contractId }, data: { promisedDeliveryDate: new Date(`${day}T00:00:00Z`) } });
+
+  it("lists what is still at the supplier within 3 days (or late), what is left to come, for the upholstery managers only", async () => {
+    const uph = await makeUser("FACTORY_MANAGER", undefined, "UPH");
+    const wood = await makeUser("FACTORY_MANAGER", undefined, "WOOD");
+    const near = await sofa();
+    const prNear = await contractRequest(manager, near, "فوتيه");
+    await setDay(near.res.contractId, inDays(2));
+    const far = await sofa();
+    const prFar = await contractRequest(manager, far, "فوتيه");
+    await setDay(far.res.contractId, inDays(10));
+
+    const mine = async (a: Actor) => (await supplierFollowUp(a)).rows.filter((r) => [prNear.id, prFar.id].includes(r.id));
+    const [row] = await mine(uph);
+    expect(row).toMatchObject({ id: prNear.id, daysLeft: 2, due: inDays(2), orderedDay: null, pieces: "فوتيه × 2", supplier: null });
+    expect(await mine(uph)).toHaveLength(1);
+    expect(await mine(wood)).toHaveLength(0);
+    expect(await mine(factory)).toHaveLength(1);
+
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: prNear.id, supplier: "عهد" });
+    await orderFromSupplier(factory, { requestId: rid(), productionRequestId: prNear.id });
+    const wh1 = await loc("WH1");
+    const line = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: prNear.id } });
+    await receiveProduction(wh, { requestId: rid(), productionRequestId: prNear.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] });
+    await setDay(near.res.contractId, inDays(-1));
+    expect((await mine(uph))[0]).toMatchObject({ supplier: "عهد", orderedDay: inDays(0), pieces: "فوتيه × 1", daysLeft: -1 });
+
+    await receiveProduction(wh, { requestId: rid(), productionRequestId: prNear.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] });
+    expect(await mine(uph)).toHaveLength(0);
+    await withSetting("supplierFollowUpDays", 0, async () => expect((await supplierFollowUp(uph)).days).toBe(0));
+  });
+
+  it("reminds the upholstery managers once a Cairo day, from 9 in the morning", async () => {
+    const uph = await makeUser("FACTORY_MANAGER", undefined, "UPH");
+    const wood = await makeUser("FACTORY_MANAGER", undefined, "WOOD");
+    const c = await sofa();
+    await contractRequest(manager, c, "فوتيه");
+    await setDay(c.res.contractId, inDays(1));
+    const today = cairoToday();
+    const notes = (u: Actor) => prisma.notification.findMany({ where: { userId: u.id, type: "production.supplier_follow_up" } });
+
+    await supplierFollowUpSweep(new Date(`${today}T04:00:00Z`)); // 6 or 7 in Cairo
+    expect(await notes(uph)).toHaveLength(0);
+    await supplierFollowUpSweep(new Date(`${today}T10:00:00Z`));
+    const [n] = await notes(uph);
+    expect(n!.titleAr).toMatch(/لازم يوصل من الموردين خلال 3 أيام/);
+    expect(n!.bodyAr).toMatch(/ما اتطلبوش من المورد/);
+    expect(n!.link).toBe("/factory#supplier-follow-up");
+    await supplierFollowUpSweep(new Date(`${today}T11:00:00Z`));
+    expect(await notes(uph)).toHaveLength(1);
+    expect(await notes(wood)).toHaveLength(0);
   });
 });

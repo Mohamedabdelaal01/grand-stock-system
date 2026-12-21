@@ -70,6 +70,11 @@ export const settings = {
   /** Days before the customer's delivery the salesperson is reminded to collect 100% (0 = off). */
   paymentReminderDays: 5,
   /**
+   * Owner 2026-12-21 (DECISIONS 109): days before the customer's delivery the upholstery manager
+   * sees a request still not in from its supplier (factory page + one reminder a day). 0 = off.
+   */
+  supplierFollowUpDays: 3,
+  /**
    * Owner 2026-12-19 (DECISIONS 102): who makes a production request, picked per request in the
    * factory sheet (the owner's old delivery sheet's "المورد" list). ADMIN edits it in settings.
    */

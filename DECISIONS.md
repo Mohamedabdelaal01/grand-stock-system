@@ -556,3 +556,18 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     back ON_DISPLAY. The opening form's «طقم كامل» adds one set by the catalog's count per piece
     (− takes one back, the line shows how many whole sets), and a model with one colour picks
     it. Transfers, returns and receipts are unchanged.
+
+109. **Upholstery manager follows up with the supplier 3 days before the customer's day** (owner
+    2026-12-21: "قبل استلام العميل قبلها ب ٣ ايام يخش علي التابة دي يظهرله الحاجات اللي فاضلها ٣
+    ايام والمفروض تيجي من المورد علشان يتابع مع المورد"). Setting `supplierFollowUpDays` (default
+    3, admin settings, 0 = off). The factory page (when upholstery is shown) opens with «تابع مع
+    المورد»: every upholstery request still NEW / IN_PROGRESS / READY whose customer day (the
+    contract's promised date, else the request's "needed by") is within that many days or already
+    passed, late first, with the pieces still to come (ordered − received), the supplier and the
+    day it was ordered, or «لسه ما اتطلبش من المورد» in red. Chips filter by supplier so the
+    manager calls each one about his list; a card opens the request. Housekeeping
+    (`supplierFollowUpSweep`) sends each upholstery manager one in-app/phone line a Cairo day,
+    from 9 AM, only when the list is not empty (count, how many late, how many not ordered),
+    linking to `/factory#supplier-follow-up`. No WhatsApp template (a new template needs Meta
+    approval). Read model and sweep in `domain/production/supplier-follow-up.ts`, scoped by
+    `scopeProduction` (a wood manager never sees it).
