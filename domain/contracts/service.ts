@@ -5,10 +5,9 @@ import { codes } from "@/domain/core/codes";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, factoryManagers, notifyUsers, usersWithPermission, warehouseManagers } from "@/domain/core/notify";
+import { branchManagers, notifyUsers, usersWithPermission, warehouseManagers } from "@/domain/core/notify";
 import { cairoTime, firstName, locationName } from "@/domain/notifications/facts";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
-import { evaluateCoordination } from "@/domain/factory/coordination";
 import { factoryEarliest, formatSets, linesSets } from "@/domain/factory/capacity";
 import { divisionForVariant, divisionShortName } from "@/domain/factory/divisions";
 import { getSettings } from "@/domain/core/settings";
@@ -21,10 +20,11 @@ import { onContractCancelled } from "@/domain/production/service";
 import { contractRequestSchema, daySchema, type ContractRequestInput } from "./schema";
 import { earliestDelivery, type EarliestDelivery } from "./earliest";
 import { isCustomFinishCode } from "@/domain/catalog/color-spec";
-import { addDays, cairoToday, dayDate, dayLabel, isoOf, weekdayLabel } from "./dates";
+import { cairoToday, dayDate, dayLabel, isoOf, weekdayLabel } from "./dates";
 import { reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { z } from "zod";
 import { expandLine } from "./requirements";
+import { applyPromisedDate } from "./promised-date";
 import { DELIVERED_RELEASE_REASON, contractMachine } from "./state";
 import { farReserveFrom, isDeferred, sendFarToFactory } from "./far";
 import { approveShortages } from "./shortages";
@@ -919,40 +919,7 @@ export async function updatePromisedDate(actor: Actor, raw: z.input<typeof promi
   assertCan(actor, "contract.promisedDate", "تغيير ميعاد التسليم لمدير الفرع بس");
   const input = promisedDateSchema.parse(raw);
   return idempotent(input.requestId, actor.id, "contract.promised_date", async (tx) => {
-    await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${input.contractId}::uuid FOR UPDATE`;
-    const c = await tx.contract.findUnique({ where: { id: input.contractId } });
-    if (!c) throw new NotFoundError("العقد مش موجود");
-    assertOwnBranch(actor, c.branchId, "العقد ده مش في فرعك");
-    if (c.status !== "OPEN") throw new DomainError("العقد ده مقفول");
-    if (input.date < cairoToday()) throw new DomainError("الميعاد الجديد لازم يكون النهارده أو بعد كده", "PROMISED_DATE_PAST");
-    const before = c.promisedDeliveryDate ? isoOf(c.promisedDeliveryDate) : null;
-    if (before === input.date) throw new DomainError("ده نفس الميعاد الحالي");
-    // A far contract not yet reserved moves its reserve day with the customer's date.
-    const settingsNow = await getSettings(tx);
-    const reserveFrom = c.reserveFrom && !c.farReservedAt ? addDays(input.date, -settingsNow.farReserveDays) : null;
-    await tx.contract.update({
-      where: { id: c.id },
-      // A new date gets its own 100% payment reminder (DECISIONS 101).
-      data: { promisedDeliveryDate: dayDate(input.date), paymentRemindedAt: null, ...(reserveFrom ? { reserveFrom: dayDate(reserveFrom) } : {}) },
-    });
-    await audit(tx, actor, "contract.promised_date", "contract", c.id, { promisedDeliveryDate: before }, { promisedDeliveryDate: input.date, reason: input.reason });
-    const open = await tx.productionRequest.findMany({
-      where: { contractId: c.id, status: { in: ["NEW", "IN_PROGRESS", "READY"] } },
-      select: { divisionId: true },
-    });
-    const title = `ميعاد تسليم عقد ${c.contractNumber} بقى ${dayLabel(input.date)}`;
-    const body = `${before ? `كان ${dayLabel(before)} — ` : ""}${input.reason}`;
-    await notifyUsers(tx, [c.salesUserId], { type: "contract.promised_date", titleAr: title, bodyAr: body, link: `/contracts/${c.id}` });
-    if (open.length) {
-      await notifyUsers(tx, await factoryManagers(tx, open.map((o) => o.divisionId)), {
-        type: "contract.promised_date",
-        titleAr: title,
-        bodyAr: body,
-        link: "/factory/shared",
-      });
-    }
-    await evaluateCoordination(tx, c.id);
-    await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
-    return { ok: true, date: input.date };
+    const r = await applyPromisedDate(tx, actor, input, { by: "BRANCH", check: (c) => assertOwnBranch(actor, c.branchId, "العقد ده مش في فرعك") });
+    return { ok: true, date: r.date };
   });
 }

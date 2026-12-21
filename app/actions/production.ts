@@ -13,6 +13,7 @@ import {
   setFactoryInfo,
   setProductionSupplier,
   orderFromSupplier,
+  changeDateFromSupplier,
   type ProductionRequestInput,
 } from "@/domain/production/service";
 
@@ -39,6 +40,9 @@ export async function moveInQueueAction(input: { requestId: string; productionRe
 }
 export async function setSupplierAction(input: { requestId: string; productionRequestId: string; supplier: string | null }) {
   return act((a) => setProductionSupplier(a, input));
+}
+export async function changeDateFromSupplierAction(input: { requestId: string; productionRequestId: string; date: string; reason: string }) {
+  return act((a) => changeDateFromSupplier(a, input));
 }
 export async function orderFromSupplierAction(input: { requestId: string; productionRequestId: string; supplier?: string | null }) {
   return act((a) => orderFromSupplier(a, input));

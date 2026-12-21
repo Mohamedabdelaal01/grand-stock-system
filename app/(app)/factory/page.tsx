@@ -56,7 +56,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader title={v.locked && v.divisionName ? `المطلوب — ${v.divisionName}` : "المطلوب"} subtitle="الطلبات المفتوحة من مديرين الفروع، متجمعة بالموديل" />
       {!v.locked ? <DivisionFilter base={byModel ? "/factory?view=models" : "/factory"} current={v.code} divisions={v.options} /> : null}
-      {followUp.days > 0 ? <SupplierFollowUp rows={followUp.rows} days={followUp.days} /> : null}
+      {followUp.days > 0 ? <SupplierFollowUp rows={followUp.rows} days={followUp.days} canMove={can(actor, "production.advance")} today={cairoToday()} /> : null}
       {schedules.map((s) => (
         <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
       ))}

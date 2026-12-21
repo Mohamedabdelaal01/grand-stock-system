@@ -571,3 +571,17 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     linking to `/factory#supplier-follow-up`. No WhatsApp template (a new template needs Meta
     approval). Read model and sweep in `domain/production/supplier-follow-up.ts`, scoped by
     `scopeProduction` (a wood manager never sees it).
+
+110. **The upholstery manager moves the customer's date after the supplier, with a reason**
+    (owner 2026-12-21: "بعد ما يأكد عايزه لو هينفع يغير معاد التسليم تاني ويذكر السبب علشان يظهر
+    لمدير الفرع و السيلز"). Read as the customer's delivery date (the one the follow-up list
+    counts down to). Each card of «تابع مع المورد» that is on a contract has «غيّر ميعاد التسليم»
+    (date ≥ today + reason, `changeDateFromSupplier`, production.advance in the request's own
+    division, upholstery only, request still open). It moves the contract's promised date through
+    the same core as the branch manager's edit (`applyPromisedDate` in
+    `domain/contracts/promised-date.ts`: lock, audit with the reason, payment reminder re-armed, far
+    reserve day moved, coordination), and tells the contract branch's managers and the salesperson
+    («… — كلّم العميل», body names the supplier and the reason) plus other factory divisions still
+    owing pieces; never the person who did it. The contract page lists every date change from the
+    audit log («ميعاد التسليم اتغيّر»: from → to, reason, who, when; `promisedDateChanges`). The
+    branch manager keeps his own edit on the contract page.

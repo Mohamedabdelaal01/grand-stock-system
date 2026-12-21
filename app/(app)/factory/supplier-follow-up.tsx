@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Field, Input, Textarea } from "@/components/ui/input";
+import { useAction } from "@/hooks/use-action";
+import { changeDateFromSupplierAction } from "@/app/actions/production";
 import { Section } from "@/components/domain/page";
 import { ToneBadge, UrgentBadge } from "@/components/domain/status-badge";
 import type { SupplierDueRow } from "@/domain/production/supplier-follow-up";
@@ -23,7 +28,7 @@ export function daysLeftText(n: number): string {
  * Owner 2026-12-21 (DECISIONS 109): what must still come from the upholstery suppliers within
  * `days` of the customer's day, by supplier, so the manager calls each one about his orders.
  */
-export function SupplierFollowUp({ rows, days }: { rows: SupplierDueRow[]; days: number }) {
+export function SupplierFollowUp({ rows, days, canMove, today }: { rows: SupplierDueRow[]; days: number; canMove: boolean; today: string }) {
   const [pick, setPick] = useState<string | null>(null);
   const counts = new Map<string, number>();
   for (const r of rows) counts.set(r.supplier ?? NO_SUPPLIER, (counts.get(r.supplier ?? NO_SUPPLIER) ?? 0) + 1);
@@ -63,14 +68,12 @@ export function SupplierFollowUp({ rows, days }: { rows: SupplierDueRow[]; days:
           ) : null}
           <ul className="space-y-2" data-testid="supplier-follow-up">
             {shown.map((r) => (
-              <li key={r.id} data-follow-up={r.id}>
-                <Link
-                  href={`/production/${r.id}`}
-                  className={cn(
-                    "block rounded-[10px] border bg-surface px-3 py-3 hover:border-ink-2",
-                    r.daysLeft <= 0 ? "border-danger" : "border-sand",
-                  )}
-                >
+              <li
+                key={r.id}
+                data-follow-up={r.id}
+                className={cn("rounded-[10px] border bg-surface px-3 py-3", r.daysLeft <= 0 ? "border-danger" : "border-sand")}
+              >
+                <Link href={`/production/${r.id}`} className="block hover:opacity-80">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-bold">
                       {r.contractNumber ? <>عقد <bdi className="num">{r.contractNumber}</bdi></> : PURPOSE_AR[r.purpose]} — {r.model} {r.finish}
@@ -95,11 +98,56 @@ export function SupplierFollowUp({ rows, days }: { rows: SupplierDueRow[]; days:
                     )}
                   </p>
                 </Link>
+                {canMove && r.contractNumber ? (
+                  <div className="mt-2">
+                    <MoveDate r={r} today={today} />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
         </>
       )}
     </Section>
+  );
+}
+
+/**
+ * Owner 2026-12-21 (DECISIONS 110): after the call with the supplier, move the customer's date
+ * with a reason; the branch manager and the salesperson are told and the contract page shows it.
+ */
+function MoveDate({ r, today }: { r: SupplierDueRow; today: string }) {
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState("");
+  const [reason, setReason] = useState("");
+  const a = useAction(changeDateFromSupplierAction, {
+    success: "الميعاد اتغيّر — مدير الفرع والسيلز جالهم إشعار",
+    onSuccess: () => {
+      setOpen(false);
+      setDate("");
+      setReason("");
+    },
+  });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm">غيّر ميعاد التسليم</Button>
+      </DialogTrigger>
+      <DialogContent title={`ميعاد تسليم عقد ${r.contractNumber}`}>
+        <p className="mb-3 text-[15px] text-ink-2">
+          الميعاد دلوقتي <span className="num">{formatDay(r.due)}</span>. لو المورد قالك ميعاد تاني، اكتبه هنا مع السبب.
+        </p>
+        <Field label="الميعاد الجديد للعميل" htmlFor={`sd-${r.id}`} error={a.fieldErrors.date}>
+          <Input id={`sd-${r.id}`} type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} dir="ltr" className="w-48" />
+        </Field>
+        <Field label="السبب" htmlFor={`sr-${r.id}`} error={a.fieldErrors.reason} hint="بيوصل لمدير الفرع وللسيلز عشان يكلّموا العميل، وبيظهر في صفحة العقد">
+          <Textarea id={`sr-${r.id}`} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder={`مثلاً: ${r.supplier ?? "المورد"} مستني القماش`} />
+        </Field>
+        {a.error ? <p role="alert" className="mb-3 text-danger">{a.error}</p> : null}
+        <Button variant="primary" disabled={a.pending || !date || reason.trim().length < 3} onClick={() => a.run({ productionRequestId: r.id, date, reason })}>
+          {a.pending ? "بيتحفظ..." : "احفظ"}
+        </Button>
+      </DialogContent>
+    </Dialog>
   );
 }

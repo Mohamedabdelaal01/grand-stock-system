@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
-import { createContractRequest, cancelContract, cancelReservation, decideReservation } from "@/domain/contracts/service";
+import { createContractRequest, cancelContract, cancelReservation, decideReservation, updatePromisedDate } from "@/domain/contracts/service";
 import {
   advanceProduction,
   cancelProduction,
@@ -10,7 +10,9 @@ import {
   setFactoryInfo,
   setProductionSupplier,
   orderFromSupplier,
+  changeDateFromSupplier,
 } from "@/domain/production/service";
+import { promisedDateChanges } from "@/domain/queries/promised-date";
 import { acceptFreedOffer } from "@/domain/production/offers";
 import { factorySheet, sheetStatusText } from "@/domain/queries/production";
 import { warehouseFeed } from "@/domain/queries/ops";
@@ -460,5 +462,38 @@ describe("DECISIONS 109 upholstery: follow up with the supplier N days before th
     await supplierFollowUpSweep(new Date(`${today}T11:00:00Z`));
     expect(await notes(uph)).toHaveLength(1);
     expect(await notes(wood)).toHaveLength(0);
+  });
+});
+
+describe("DECISIONS 110 upholstery manager moves the customer's date after the supplier, with a reason", () => {
+  it("moves the contract's date, tells the branch manager and sales, and the contract page lists it", async () => {
+    const uph = await makeUser("FACTORY_MANAGER", undefined, "UPH");
+    const wood = await makeUser("FACTORY_MANAGER", undefined, "WOOD");
+    const c = await shortContract(sales, [["كنبة 3", 1], ["فوتيه", 2]], { "كنبة 3": 1 }, "انتريهات");
+    const pr = await contractRequest(manager, c, "فوتيه");
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "ايوب" });
+    const move = (a: Actor, date: string, reason = "المورد مستني القماش") => changeDateFromSupplier(a, { requestId: rid(), productionRequestId: pr.id, date, reason });
+
+    await expect(move(manager, inDays(5))).rejects.toThrow();
+    await expect(move(wood, inDays(5))).rejects.toThrow();
+    await expect(move(uph, inDays(-1))).rejects.toThrow(/النهارده أو بعد كده/);
+    await expect(move(uph, inDays(5), "x")).rejects.toThrow();
+    await move(uph, inDays(35));
+
+    const contract = await prisma.contract.findUniqueOrThrow({ where: { id: c.res.contractId } });
+    expect(contract.promisedDeliveryDate!.toISOString().slice(0, 10)).toBe(inDays(35));
+    const told = await prisma.notification.findMany({ where: { type: "contract.promised_date", link: `/contracts/${c.res.contractId}` } });
+    expect(told.map((n) => n.userId).sort()).toEqual(expect.arrayContaining([manager.id, sales.id]));
+    expect(told.some((n) => n.userId === uph.id)).toBe(false);
+    expect(told[0]!.titleAr).toMatch(/كلّم العميل/);
+    expect(told[0]!.bodyAr).toMatch(/بعد ما تابع مع ايوب: المورد مستني القماش/);
+
+    const [last] = await promisedDateChanges(c.res.contractId);
+    expect(last).toMatchObject({ before: inDays(30), after: inDays(35), reason: "المورد مستني القماش", fromSupplier: true, supplier: "ايوب" });
+    // The branch manager's own edit still works and is listed too.
+    await updatePromisedDate(manager, { requestId: rid(), contractId: c.res.contractId, date: inDays(36), reason: "العميل طلب يأخر" });
+    const all = await promisedDateChanges(c.res.contractId);
+    expect(all[0]).toMatchObject({ after: inDays(36), fromSupplier: false });
+    expect(all).toHaveLength(2);
   });
 });
