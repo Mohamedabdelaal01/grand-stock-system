@@ -3,6 +3,7 @@
 import { act } from "@/lib/action";
 import { saveLocation, saveSettings, saveUser } from "@/domain/admin/service";
 import { decideSignup } from "@/domain/admin/signup";
+import { runDailyJobs, setToday } from "@/domain/admin/time-machine";
 import { saveUserPermissions, type permissionsSchema } from "@/domain/admin/permissions";
 import { createVariant, saveCategory, saveFinish, saveModel, savePieceType, setVariantPieces } from "@/domain/catalog/service";
 import type { z } from "zod";
@@ -91,4 +92,10 @@ export async function decideSignupAction(input: { requestId: string; userId: str
 }
 export async function saveUserPermissionsAction(input: z.input<typeof permissionsSchema>) {
   return act((a) => saveUserPermissions(a, input));
+}
+export async function setTodayAction(input: { requestId: string; day: string | null }) {
+  return act((a) => setToday(a, input));
+}
+export async function runDailyJobsAction(_input: { requestId: string }) {
+  return act((a) => runDailyJobs(a));
 }

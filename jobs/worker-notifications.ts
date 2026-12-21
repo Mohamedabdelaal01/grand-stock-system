@@ -13,6 +13,10 @@ import { makeDriver } from "@/domain/notifications/whatsapp/driver";
 import { checkHealth, heartbeat, queueDailySummary, tick } from "@/domain/notifications/whatsapp/worker";
 import { pushConfig } from "@/domain/notifications/push/config";
 import { pushTick, WebPushSender } from "@/domain/notifications/push/worker";
+import { installClock, syncClock } from "@/domain/core/clock";
+
+// The demo's «آلة الزمن» (TIME_MACHINE=on, never on the production domain).
+if (installClock()) void syncClock(prisma);
 
 const POLL_MS = 5_000;
 const BEAT_MS = 30_000;

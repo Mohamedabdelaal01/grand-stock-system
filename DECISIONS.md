@@ -750,3 +750,14 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     - `contractState` counts «تصنيع» lines not arrived (`outsideWaiting`): the contract isn't ready,
       can't be delivered, and the ready notice fires when the last one arrives. Hand-over
       (`handOverOutsideItems`, `closeOutsideOnly`) refuses a line that hasn't arrived.
+
+120. **Demo time machine** (owner 2026-12-21: "عايز اخلي النهارده ٣٠ … كأني في الة زمن"). On the demo
+    an ADMIN sets the system's today (`/admin/time-machine`, `setToday`): a whole-day offset in
+    app_settings `clockOffsetDays`, never before the real day, at most a year ahead, audited.
+    `domain/core/clock.ts` patches the global `Date` (`Date.now()` / `new Date()` move; dates
+    built from a value don't) in the web process (instrumentation.ts), the notifications worker
+    and the housekeeping job; each reads the offset every few seconds. The browser's clock moves
+    too (inline script in the app layout) and every page shows a yellow bar with the system's
+    day. Changing the day runs the daily jobs once (`housekeeping()`, the demo has no cron), and
+    «شغّل مهام اليوم تاني» runs them again. Needs env TIME_MACHINE=on and refuses on the production
+    domain (`timeMachineAllowed`), so production can't move. E2E runs with it on (server.sh).

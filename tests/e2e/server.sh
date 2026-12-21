@@ -16,6 +16,7 @@ export ADMIN_NAME="أدمن" ADMIN_PHONE="01099999999" ADMIN_PASSWORD="Admin@202
 export WHATSAPP_ENABLED=true WHATSAPP_DRIVER=log
 # Demo role switcher: the "nour" tester can act as any user (lib/auth/switch.ts).
 export ROLE_SWITCH_USERS=nour
+export TIME_MACHINE=on
 
 rm -rf "$STORAGE_LOCAL_DIR"
 psql "$BASE/postgres" -tAc "SELECT 1 FROM pg_database WHERE datname='$DB'" | grep -q 1 || psql "$BASE/postgres" -c "CREATE DATABASE \"$DB\"" >/dev/null

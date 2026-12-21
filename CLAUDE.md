@@ -157,6 +157,11 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Queue order changes only through `moveInQueue` (`production.reorder`, NEW requests, same
   priority). Limits live in settings `factoryDailySets` / `factoryOffDays` (0 = no queue).
 
+## Demo time machine (DECISIONS 120)
+- `domain/core/clock.ts`: with env TIME_MACHINE=on (never on the production domain) the global `Date`
+  is shifted by app_settings `clockOffsetDays`. Use `new Date()` / `cairoToday()` as usual (they
+  follow it); use `realNow()` only for the time machine itself. Set only through `setToday`.
+
 ## Delivery dates (DECISIONS 101)
 - The promised date is picked on the contract review, never before `previewContract().earliest`
   (`domain/contracts/earliest.ts`, enforced again in `createContractRequest`). Tests run with the
