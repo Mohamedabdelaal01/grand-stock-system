@@ -160,7 +160,7 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 
 ## Demo time machine (DECISIONS 120)
 - `domain/core/clock.ts`: with env TIME_MACHINE=on (never on the production domain) the global `Date`
-  is shifted by app_settings `clockOffsetDays`. Use `new Date()` / `cairoToday()` as usual (they
+  is shifted by app_settings `clockOffsetMs` (a coming day starts at noon Cairo). Use `new Date()` / `cairoToday()` as usual (they
   follow it); use `realNow()` only for the time machine itself. Set only through `setToday`.
 
 ## Delivery dates (DECISIONS 101)
