@@ -566,3 +566,17 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     المفروض تتسلّم = open with the customer's date passed or within `DUE_DAYS` (7), earliest
     first. Search stays inside the chosen tab; an empty result points to «الكل». Old
     `?status=` links still work. A delivered contract's card shows the day it was handed over.
+109. **The factory sees the warehouse stock beside its requests, and what each model lacks**
+    (owner 2026-12-21: "مدير المصنع بتاع الاخشاب يظهرله الاستوك برضو في الجنب و كل موديل ناقصه
+    كام واحدة علشان يكمل الاستوك"). The factory page («المطلوب») has a «المخزون» panel: on a
+    computer it sits beside the requests (sticky), on a phone it is folded on top with the count of
+    short models. One row per standard model of the division (custom colours are made to order):
+    free full sets in the main warehouse «في المخزن X من Y طقم», what is missing as whole sets plus
+    loose pieces («ناقص: 1 طقم كامل + كومودينو × 1»), loose pieces, pieces already ordered for
+    the warehouse, and «صنّع». Y is the model's own target (`variants.stock_target_sets`, set by the
+    CEO / ADMIN from the panel, action `stock.target`, audited) or the shared `lowStockSets`
+    setting (default 2, now labelled «المخزن الرئيسي لازم يبقى فيه من كل موديل»), so one number
+    drives both the low-stock alert and the target. `restockPlan(pieces, target)`: sets = the larger
+    of the target and the most-present piece (a broken set above the target still completes);
+    missing per piece = sets × per-set − free − already ordered. «صنّع» stays manual (DECISIONS 89)
+    and orders exactly that. The UPH division gets the same panel (it had «نواقص مخزون» before).

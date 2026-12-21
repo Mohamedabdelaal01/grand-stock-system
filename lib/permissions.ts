@@ -11,6 +11,7 @@ import { ForbiddenError } from "@/domain/core/errors";
  */
 export const ACTIONS = [
   "stock.view",
+  "stock.target",
   "contract.create",
   "contract.view",
   "reservation.decide",
@@ -74,6 +75,7 @@ const R = (...roles: Role[]) => roles;
 /** Admin "الصلاحيات" page: what each task is called, grouped like the system's menus. */
 export const ACTION_AR: Record<Action, { label: string; group: string }> = {
   "stock.view": { label: "يشوف المخزون", group: "المخزون" },
+  "stock.target": { label: "يحدد المخزن لازم يبقى فيه كام طقم من كل موديل", group: "المخزون" },
   "units.view": { label: "يشوف القطع وتفاصيلها", group: "المخزون" },
   "units.add": { label: "يضيف قطع جديدة للمخزون", group: "المخزون" },
   "units.opening": { label: "يسجّل رصيد افتتاحي / رصيد المعرض", group: "المخزون" },
@@ -133,6 +135,8 @@ export const ACTION_AR: Record<Action, { label: string; group: string }> = {
 
 export const MATRIX: Record<Action, readonly Role[]> = {
   "stock.view": R("SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN"),
+  /** Owner 2026-12-21: sets per model the warehouse should hold (the factory makes up the rest). */
+  "stock.target": R("CEO", "ADMIN"),
   "contract.create": R("SALES", "BRANCH_MANAGER"),
   "contract.view": R("SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "CEO", "ADMIN"),
   "reservation.decide": R("BRANCH_MANAGER"),
