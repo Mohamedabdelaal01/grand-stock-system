@@ -430,6 +430,8 @@ model Variant {
   isActive          Boolean   @default(true) @map("is_active")
   lowStockCheckedAt DateTime? @map("low_stock_checked_at") @db.Timestamptz(3)
   lowStockSince     DateTime? @map("low_stock_since") @db.Timestamptz(3)
+  /// Owner 2026-12-21: sets the warehouse should hold of this model; null = settings lowStockSets.
+  stockTargetSets   Int?      @map("stock_target_sets")
 
   model         ProductModel        @relation(fields: [modelId], references: [id])
   finish        Finish              @relation(fields: [finishId], references: [id])

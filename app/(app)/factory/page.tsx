@@ -13,9 +13,9 @@ import { DivisionFilter } from "@/components/domain/division-filter";
 import { factoryView } from "@/domain/factory/scope";
 import { waitingRequestIds } from "@/domain/factory/shared";
 import { can, canSeeFactory } from "@/lib/permissions";
-import { restockNeeds } from "@/domain/production/restock";
+import { stockLevels } from "@/domain/production/restock";
 import { company } from "@/config/company";
-import { RestockSection } from "./restock";
+import { StockPanel } from "./restock";
 import { prisma } from "@/lib/db";
 import { divisionSchedule, type DivisionSchedule } from "@/domain/factory/capacity";
 import { ScheduleSummary } from "./schedule/schedule-view";
@@ -37,7 +37,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
   const [demand, open, restock, schedules, sheet, settings] = await Promise.all([
     factoryDemand(v.divisionId),
     listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined }),
-    restockNeeds(v.divisionId),
+    stockLevels(v.divisionId),
     Promise.all(divisionIds.map((id) => divisionSchedule(prisma, id))).then((x) => x.filter((s): s is DivisionSchedule => !!s)),
     byModel ? Promise.resolve([]) : factorySheet(actor, v.divisionId),
     getSettings(prisma),
@@ -52,75 +52,88 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader title={v.locked && v.divisionName ? `المطلوب — ${v.divisionName}` : "المطلوب"} subtitle="الطلبات المفتوحة من مديرين الفروع، متجمعة بالموديل" />
       {!v.locked ? <DivisionFilter base={byModel ? "/factory?view=models" : "/factory"} current={v.code} divisions={v.options} /> : null}
-      {schedules.map((s) => (
-        <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
-      ))}
-      <RestockSection rows={restock} canMake={can(actor, "production.restock")} warehouse={company.warehouses[0]!.name} />
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg">طلبات الفروع</h2>
-        <nav aria-label="طريقة العرض" className="flex gap-2">
-          {[
-            { label: "شيت (كل طلب في سطر)", models: false },
-            { label: "بالموديل", models: true },
-          ].map((t) => {
-            const q = new URLSearchParams({ ...(t.models ? { view: "models" } : {}), ...(sp.div ? { div: sp.div } : {}) }).toString();
-            return (
-              <Link
-                key={t.label}
-                href={q ? `/factory?${q}` : "/factory"}
-                aria-current={byModel === t.models ? "page" : undefined}
-                className={cn(
-                  "inline-flex min-h-11 items-center rounded-full border px-4 text-[15px]",
-                  byModel === t.models ? "border-ink bg-ink text-surface" : "border-sand-2 bg-surface hover:border-ink-2",
-                )}
-              >
-                {t.label}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
-      {!byModel ? (
-        sheet.length === 0 ? (
-          <EmptyState title="مفيش طلبات مفتوحة" hint="أول ما مدير فرع يبعت طلب تصنيع هيظهر هنا على طول." />
-        ) : (
-          <FactorySheet
-            rows={sheet}
-            suppliers={settings.suppliers}
-            showSupplier={showSupplier}
-            canEdit={can(actor, "production.advance")}
-            canCancel={can(actor, "production.cancel")}
-            today={cairoToday()}
+      {/* Owner 2026-12-21: the warehouse stock beside the requests (left on a computer, folded on top on a phone). */}
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6">
+        <aside className="lg:col-start-2 lg:row-start-1" aria-label="المخزون">
+          <StockPanel
+            rows={restock}
+            canMake={can(actor, "production.restock")}
+            canTarget={can(actor, "stock.target")}
+            sharedTarget={Number(settings.lowStockSets) || 0}
+            warehouse={company.warehouses[0]!.name}
           />
-        )
-      ) : demand.length === 0 ? (
-        <EmptyState title="مفيش طلبات مفتوحة" hint="أول ما مدير فرع يبعت طلب تصنيع هيظهر هنا على طول." />
-      ) : (
-        <div className="space-y-2">
-          <div className="hidden grid-cols-[2fr_1.4fr_repeat(4,1fr)_1.2fr] gap-2 rounded-[10px] bg-band px-4 py-2 text-[14px] font-medium lg:grid">
-            <span>الموديل</span><span>مطلوب جديد</span><span>تحت التصنيع</span><span>جاهز مستني استلام</span><span>متاح في المخزن دلوقتي</span><span>عدد الطلبات</span><span>أقدم طلب</span>
-          </div>
-          {rows.map((d) => (
-            <DemandRow
-              key={d.variantId}
-              d={{ ...d, oldest: d.oldest?.toISOString() ?? null }}
-              requests={sorted
-                .filter((r) => r.variantId === d.variantId)
-                .map((r) => ({
-                  id: r.id,
-                  code: r.code,
-                  status: r.status,
-                  branch: r.branch.nameAr,
-                  purpose: r.purpose,
-                  contractNumber: r.contract?.contractNumber ?? null,
-                  urgent: r.priority === "URGENT",
-                  waiting: waiting.has(r.id),
-                  lines: r.lines.filter((l) => l.qty - l.qtyReceived > 0).map((l) => `${l.pieceSku.pieceType.nameAr} ${l.qty - l.qtyReceived}`).join("، "),
-                }))}
-            />
+        </aside>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+          {schedules.map((s) => (
+            <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
           ))}
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg">طلبات الفروع</h2>
+            <nav aria-label="طريقة العرض" className="flex gap-2">
+              {[
+                { label: "شيت (كل طلب في سطر)", models: false },
+                { label: "بالموديل", models: true },
+              ].map((t) => {
+                const q = new URLSearchParams({ ...(t.models ? { view: "models" } : {}), ...(sp.div ? { div: sp.div } : {}) }).toString();
+                return (
+                  <Link
+                    key={t.label}
+                    href={q ? `/factory?${q}` : "/factory"}
+                    aria-current={byModel === t.models ? "page" : undefined}
+                    className={cn(
+                      "inline-flex min-h-11 items-center rounded-full border px-4 text-[15px]",
+                      byModel === t.models ? "border-ink bg-ink text-surface" : "border-sand-2 bg-surface hover:border-ink-2",
+                    )}
+                  >
+                    {t.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+          {!byModel ? (
+            sheet.length === 0 ? (
+              <EmptyState title="مفيش طلبات مفتوحة" hint="أول ما مدير فرع يبعت طلب تصنيع هيظهر هنا على طول." />
+            ) : (
+              <FactorySheet
+                rows={sheet}
+                suppliers={settings.suppliers}
+                showSupplier={showSupplier}
+                canEdit={can(actor, "production.advance")}
+                canCancel={can(actor, "production.cancel")}
+                today={cairoToday()}
+              />
+            )
+          ) : demand.length === 0 ? (
+            <EmptyState title="مفيش طلبات مفتوحة" hint="أول ما مدير فرع يبعت طلب تصنيع هيظهر هنا على طول." />
+          ) : (
+            <div className="space-y-2">
+              <div className="hidden grid-cols-[2fr_1.4fr_repeat(4,1fr)_1.2fr] gap-2 rounded-[10px] bg-band px-4 py-2 text-[14px] font-medium lg:grid">
+                <span>الموديل</span><span>مطلوب جديد</span><span>تحت التصنيع</span><span>جاهز مستني استلام</span><span>متاح في المخزن دلوقتي</span><span>عدد الطلبات</span><span>أقدم طلب</span>
+              </div>
+              {rows.map((d) => (
+                <DemandRow
+                  key={d.variantId}
+                  d={{ ...d, oldest: d.oldest?.toISOString() ?? null }}
+                  requests={sorted
+                    .filter((r) => r.variantId === d.variantId)
+                    .map((r) => ({
+                      id: r.id,
+                      code: r.code,
+                      status: r.status,
+                      branch: r.branch.nameAr,
+                      purpose: r.purpose,
+                      contractNumber: r.contract?.contractNumber ?? null,
+                      urgent: r.priority === "URGENT",
+                      waiting: waiting.has(r.id),
+                      lines: r.lines.filter((l) => l.qty - l.qtyReceived > 0).map((l) => `${l.pieceSku.pieceType.nameAr} ${l.qty - l.qtyReceived}`).join("، "),
+                    }))}
+                />
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </>
   );
 }

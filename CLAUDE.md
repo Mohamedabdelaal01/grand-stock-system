@@ -159,6 +159,11 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Custom colour finishes (`isCustomFinishCode`: C-… / X-OTHER) are never taken from stock or a
   showroom: keep that filter in any new unit picker.
 
+## Stock target (DECISIONS 109)
+- A model's target sets in the main warehouse = `variants.stock_target_sets ?? lowStockSets`.
+  `stockLevels` / `restockNeeds` (`domain/production/restock.ts`) and `lowStockSweep` both use it;
+  the factory page's «المخزون» panel shows it. Only `setStockTarget` (`stock.target`) changes it.
+
 ## Reports (DECISIONS 96)
 - Each report is a builder in `domain/reports/<kind>.ts` returning a `ReportDoc` (tiles, views,
   filters, sections of cards or tables). `/reports/[kind]` renders it with `ReportView`; the API

@@ -3,14 +3,14 @@ import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { cancelReservation, createContractRequest, decideReservation, expireHolds, previewContract } from "@/domain/contracts/service";
 import { sendContractShortages } from "@/domain/contracts/shortages";
-import { createRestockRequest, restockNeeds, restockPlan } from "@/domain/production/restock";
+import { createRestockRequest, restockNeeds, restockPlan, setStockTarget, stockLevels } from "@/domain/production/restock";
 import { inboxItems } from "@/domain/queries/inbox";
 import { borrowsAwaitingApproval } from "@/domain/queries/ops";
 import { borrowShortageFromDisplay } from "@/domain/contracts/borrow-shortage";
 import { deliverContract, deliveryPlan } from "@/domain/contracts/delivery";
 import { contractState } from "@/domain/contracts/readiness";
 import { getContract } from "@/domain/queries/contracts";
-import { addUnits, division, inDays, loc, makeUser, makeVariant, reqStatus, rid, unitStates } from "../helpers/fixtures";
+import { addUnits, division, inDays, loc, makeUser, makeVariant, reqStatus, rid, unitStates, withSetting } from "../helpers/fixtures";
 
 let sales: Actor, bm: Actor, ainBm: Actor, hlwBm: Actor, wood: Actor, uph: Actor, chief: Actor, ceo: Actor;
 
@@ -238,9 +238,42 @@ describe("shortages go to the factory on approval (owner 2026-12-17)", () => {
 
 describe("نواقص مخزون (owner 2026-12-17)", () => {
   it("restockPlan: sets = the most-present piece; missing = what each lacks minus what is already ordered", () => {
-    expect(restockPlan([{ qtyPerSet: 1, free: 1, open: 0 }, { qtyPerSet: 1, free: 2, open: 0 }, { qtyPerSet: 2, free: 4, open: 0 }])).toEqual({ sets: 2, fullNow: 1, missing: [1, 0, 0] });
-    expect(restockPlan([{ qtyPerSet: 1, free: 2, open: 0 }, { qtyPerSet: 2, free: 3, open: 1 }])).toEqual({ sets: 2, fullNow: 1, missing: [0, 0] });
-    expect(restockPlan([{ qtyPerSet: 1, free: 0, open: 0 }, { qtyPerSet: 2, free: 0, open: 0 }])).toEqual({ sets: 0, fullNow: 0, missing: [0, 0] });
+    expect(restockPlan([{ qtyPerSet: 1, free: 1, open: 0 }, { qtyPerSet: 1, free: 2, open: 0 }, { qtyPerSet: 2, free: 4, open: 0 }])).toMatchObject({ sets: 2, fullNow: 1, missing: [1, 0, 0] });
+    expect(restockPlan([{ qtyPerSet: 1, free: 2, open: 0 }, { qtyPerSet: 2, free: 3, open: 1 }])).toMatchObject({ sets: 2, fullNow: 1, missing: [0, 0] });
+    expect(restockPlan([{ qtyPerSet: 1, free: 0, open: 0 }, { qtyPerSet: 2, free: 0, open: 0 }])).toMatchObject({ sets: 0, fullNow: 0, missing: [0, 0] });
+  });
+
+  it("restockPlan with a stock target (owner 2026-12-21): tops up to the target, whole sets + loose pieces", () => {
+    // Owner's example: target 3, one full set + one set without its nightstand → 1 whole set + كومودينو × 1.
+    const pieces = [{ qtyPerSet: 1, free: 2, open: 0 }, { qtyPerSet: 2, free: 2, open: 0 }];
+    expect(restockPlan(pieces, 3)).toEqual({ sets: 3, fullNow: 1, missing: [1, 4], wholeSets: 1, extra: [0, 2] });
+    // Nothing at all: the whole target, as sets.
+    expect(restockPlan([{ qtyPerSet: 1, free: 0, open: 0 }, { qtyPerSet: 1, free: 0, open: 0 }], 2)).toEqual({ sets: 2, fullNow: 0, missing: [2, 2], wholeSets: 2, extra: [0, 0] });
+    // Already ordered counts; above the target nothing is missing; a broken set still completes above it.
+    expect(restockPlan([{ qtyPerSet: 1, free: 1, open: 1 }], 2).missing).toEqual([0]);
+    expect(restockPlan([{ qtyPerSet: 1, free: 5, open: 0 }], 2).missing).toEqual([0]);
+    expect(restockPlan([{ qtyPerSet: 1, free: 4, open: 0 }, { qtyPerSet: 1, free: 3, open: 0 }], 2)).toMatchObject({ sets: 4, missing: [0, 1], wholeSets: 0 });
+  });
+
+  it("each model's own target wins over the setting; only the CEO / ADMIN set it, audited", async () => {
+    const v = await makeVariant([["سرير", 1], ["دولاب", 1]]);
+    await addUnits(v.skus["سرير"]!.id, "WH1", 1);
+    await addUnits(v.skus["دولاب"]!.id, "WH1", 1);
+    const woodId = (await division("WOOD")).id;
+    const level = async () => (await stockLevels(woodId)).find((r) => r.variantId === v.variant.id)!;
+    await withSetting("lowStockSets", 2, async () => {
+      expect(await level()).toMatchObject({ fullNow: 1, target: 2, ownTarget: false, wholeSets: 1, missing: 2 });
+      await expect(setStockTarget(wood, { requestId: rid(), variantId: v.variant.id, target: 4 })).rejects.toThrow(/التنفيذي والأدمن/);
+      await setStockTarget(ceo, { requestId: rid(), variantId: v.variant.id, target: 4 });
+      expect(await level()).toMatchObject({ target: 4, ownTarget: true, wholeSets: 3, missing: 6 });
+      await setStockTarget(ceo, { requestId: rid(), variantId: v.variant.id, target: 1 });
+      expect(await level()).toMatchObject({ target: 1, missing: 0 });
+      expect((await restockNeeds(woodId)).some((r) => r.variantId === v.variant.id)).toBe(false);
+      await setStockTarget(ceo, { requestId: rid(), variantId: v.variant.id, target: null });
+      expect(await level()).toMatchObject({ target: 2, ownTarget: false });
+    });
+    const rows = await prisma.auditLog.findMany({ where: { action: "stock.target", entityId: v.variant.id }, orderBy: { createdAt: "asc" } });
+    expect(rows.map((r) => r.after)).toEqual([{ stockTargetSets: 4 }, { stockTargetSets: 1 }, { stockTargetSets: null }]);
   });
 
   it("a piece sold out of a warehouse set shows for its division; 'صنّع' opens a STOCK request once", async () => {
