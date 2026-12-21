@@ -1442,9 +1442,11 @@ model ContractOutsideItem {
   categoryId        String        @map("category_id") @db.Uuid
   /// MADE: the division that makes it (from the category, never changes).
   divisionId        String?       @map("division_id") @db.Uuid
-  /// MADE: a single piece (a fifth of a set) instead of a whole set.
+  /// Pieces instead of whole sets (MADE: each piece takes a fifth of a set).
   isPiece           Boolean       @default(false) @map("is_piece")
   qty               Int
+  /// isPiece: the pieces picked and the count of each, [{ name, qty }] (qty = their total).
+  pieces            Json          @default("[]")
   note              String
   /// DISPLAY: the showroom the piece stands in.
   displayLocationId String?       @map("display_location_id") @db.Uuid

@@ -706,7 +706,9 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     offers no «لون خاص» and lists no custom-colour variants (`catalogTree({ standardOnly })`); the
     service still accepts old custom variants. A contract may carry outside lines
     (`contract_outside_items`, `domain/contracts/outside.ts`):
-    - «تصنيع» (MADE): category, طقم or قطعة, qty, note. Never held, received or delivered. It takes
+    - «تصنيع» (MADE): category, whole sets (qty) or pieces picked with a count each (owner: "اختار
+      القطع وعدد كل واحدة"; names from the category's models plus one typed «قطعة تانية», stored
+      in `pieces` jsonb, qty = their total), note. Never held, received or delivered. It takes
       room in its division — wood: the daily queue (`divisionSchedule`, a set = 1, a piece = a
       fifth, `outsidePieceShare`); upholstery: the supplier's week once the upholstery manager
       picks him and presses «اتطلب من المورد» (`orderOutsideFromSupplier`, `supplierLoads`) — from
@@ -715,7 +717,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
       هيبقي تسليم العقد كله بعد ٣٠ يوم": the earliest delivery of the whole contract is
       `outsideMadeDays` (30, admin settings) from the contract day.
     - «من المعرض – خارج السيستم» (DISPLAY): a displayed piece of a model not on the system, sold as
-      it is, from the own or any other showroom (owner: "تبقي موجودة في كل الفروع و مش موجود عدد
+      it is, whole sets or picked pieces like «تصنيع», from the own or any other showroom (owner: "تبقي موجودة في كل الفروع و مش موجود عدد
       ليها … ويقدر معرض ياخدها من معرض تاني"). No count, no factory room, no date rule; another
       showroom's manager is told. Closed with the contract's delivery.
     The factory page lists open «تصنيع» lines (no customer data). Cancelling the contract cancels

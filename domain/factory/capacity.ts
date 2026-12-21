@@ -273,7 +273,7 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
           purpose: "OUTSIDE",
           contractNumber: o.contractNumber,
           branch: o.branch,
-          model: `${o.category} تصنيع (${o.isPiece ? "قطعة" : "طقم"} × ${o.qty})`,
+          model: `${o.category} تصنيع (${o.what})`,
           finish: `— ${o.note}`,
           sets: p.sets,
           startDay: p.startDay,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OUTSIDE_MADE_LABEL, earliestDelivery, leadDays } from "@/domain/contracts/earliest";
-import { outsideLabel, outsideSets } from "@/domain/contracts/outside";
+import { mergePieces, outsideLabel, outsideSets } from "@/domain/contracts/outside";
 
 const settings = { leadDaysWoodStandard: 7, leadDaysWoodCustom: 15, leadDaysUph: 10 };
 
@@ -43,7 +43,9 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
     expect(outsideSets({ kind: "MADE", isPiece: false, qty: 2 })).toBe(2);
     expect(outsideSets({ kind: "MADE", isPiece: true, qty: 3 })).toBe(0.6);
     expect(outsideSets({ kind: "DISPLAY", isPiece: false, qty: 1 })).toBe(0);
-    expect(outsideLabel({ kind: "DISPLAY", isPiece: false, qty: 1 }, "انتريهات", "فرع حلوان")).toBe("انتريهات من معرض حلوان — × 1");
+    expect(outsideLabel({ kind: "DISPLAY", isPiece: false, qty: 1 }, "انتريهات", "فرع حلوان")).toBe("انتريهات من معرض حلوان — طقم × 1");
     expect(outsideLabel({ kind: "MADE", isPiece: true, qty: 1 }, "غرف نوم")).toBe("غرف نوم تصنيع — قطعة × 1");
+    expect(outsideLabel({ kind: "MADE", isPiece: true, qty: 3, pieces: [{ name: "سرير", qty: 1 }, { name: "كومود", qty: 2 }] }, "غرف نوم")).toBe("غرف نوم تصنيع — سرير × 1، كومود × 2");
+    expect(mergePieces([{ name: "كومود", qty: 1 }, { name: " كومود", qty: 2 }, { name: "سرير", qty: 0 }])).toEqual([{ name: "كومود", qty: 3 }]);
   });
 });

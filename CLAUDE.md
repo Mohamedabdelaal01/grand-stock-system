@@ -171,7 +171,7 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 
 ## Outside lines (DECISIONS 119)
 - Standard models only in the contract form (`catalogTree({ standardOnly: true })`). Custom work is
-  a `contract_outside_items` line (`domain/contracts/outside.ts`): MADE («تصنيع») only takes factory
+  a `contract_outside_items` line (whole sets, or `pieces` [{name, qty}] labelled by `outsideWhat`) (`domain/contracts/outside.ts`): MADE («تصنيع») only takes factory
   room (`countingOutsideWhere`; wood queue in `divisionSchedule`, supplier week in `supplierLoads`)
   until `finishOutside`; DISPLAY («من المعرض – خارج السيستم») only tells the showroom. Neither has
   units, holds or deliveries. A MADE line moves the whole contract to `outsideMadeDays`.

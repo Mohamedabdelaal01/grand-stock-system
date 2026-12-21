@@ -33,11 +33,12 @@ beforeAll(async () => {
   uphCategoryId = (await prisma.category.findFirstOrThrow({ where: { nameAr: "انتريهات" } })).id;
 });
 
-const made = (over: Partial<{ categoryId: string; isPiece: boolean; qty: number; note: string }> = {}) => ({
+const made = (over: Partial<{ categoryId: string; isPiece: boolean; qty: number; pieces: { name: string; qty: number }[]; note: string }> = {}) => ({
   kind: "MADE" as const,
   categoryId,
   isPiece: false,
   qty: 1,
+  pieces: [] as { name: string; qty: number }[],
   note: "سرير لون جوز",
   ...over,
 });
@@ -65,6 +66,9 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
       ).rejects.toThrow(/أقرب ميعاد تسليم متاح/);
       await expect(previewContract(prisma, sales, { lines: [], outside: [] })).rejects.toThrow(/ضيف قطعة/);
       await expect(previewContract(prisma, sales, { lines: [], outside: [{ ...display, displayLocationId: null }] })).rejects.toThrow(/اختار المعرض/);
+      await expect(previewContract(prisma, sales, { lines: [], outside: [made({ isPiece: true })] })).rejects.toThrow(/علّم القطع/);
+      const pv3 = await previewContract(prisma, sales, { lines: [], outside: [{ ...display, isPiece: true, pieces: [{ name: "فوتيه", qty: 2 }] }] });
+      expect(pv3.outside[0]!.label).toMatch(/فوتيه × 2$/);
     }));
 
   it("take room in the wood queue (set = 1, piece = a fifth) only after the branch manager approves, until «خلصت»", () =>
@@ -74,7 +78,7 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
           const today = cairoToday();
           const c = await createContractRequest(sales, {
             requestId: rid(), contractNumber: number("OUT"), customerName: "منى", customerPhone: phone, promisedDeliveryDate: addDays(today, 30),
-            lines: [], outside: [made({ qty: 2 }), made({ isPiece: true, note: "كومود لون خاص" })],
+            lines: [], outside: [made({ qty: 2 }), made({ isPiece: true, qty: 9, pieces: [{ name: "كومود", qty: 1 }, { name: "تسريحة", qty: 1 }, { name: "كومود", qty: 1 }], note: "كومود لون خاص" })],
           });
           expect(c).toMatchObject({ outside: 2, held: 0, short: 0, far: { sentToFactory: false } });
           // Far and not approved yet: no room taken.
@@ -82,18 +86,19 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
 
           await decideFarContract(bm, { requestId: rid(), contractId: c.contractId, approve: true });
           const s = (await divisionSchedule(prisma, divisionId, today))!;
-          expect(s.queue.map((q) => q.sets).sort()).toEqual([0.2, 2]);
+          expect(s.queue.map((q) => q.sets).sort()).toEqual([0.6, 2]);
+          expect(s.queue.map((q) => q.model)).toContainEqual(expect.stringContaining("كومود × 2، تسريحة × 1"));
           expect(s.queue.every((q) => q.outside && q.contractNumber === c.contractNumber)).toBe(true);
           const notes = await prisma.notification.findMany({ where: { userId: factory.id, type: "contract.outside_made" } });
           expect(notes.some((n) => n.titleAr.includes(c.contractNumber))).toBe(true);
 
           // Another division's manager can't touch it; the factory manager finishes it.
-          const items = await prisma.contractOutsideItem.findMany({ where: { contractId: c.contractId }, orderBy: { qty: "desc" } });
+          const items = await prisma.contractOutsideItem.findMany({ where: { contractId: c.contractId }, orderBy: { isPiece: "asc" } });
           await expect(finishOutside(uphFactory, { requestId: rid(), itemId: items[0]!.id })).rejects.toThrow();
           await expect(finishOutside(sales, { requestId: rid(), itemId: items[0]!.id })).rejects.toThrow();
           await finishOutside(factory, { requestId: rid(), itemId: items[0]!.id });
           const after = (await divisionSchedule(prisma, divisionId, today))!;
-          expect(after.queue.map((q) => q.sets)).toEqual([0.2]);
+          expect(after.queue.map((q) => q.sets)).toEqual([0.6]);
           expect(after.doneToday).toBe(2);
           await expect(finishOutside(factory, { requestId: rid(), itemId: items[0]!.id })).rejects.toThrow(/خلص/);
 

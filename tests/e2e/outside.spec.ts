@@ -39,7 +39,10 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   const [bed] = await sql<{ id: string }>("SELECT id FROM categories WHERE name_ar = 'غرف نوم'");
   await sales.getByRole("radio", { name: "تصنيع" }).click();
   await sales.locator("#out-cat").selectOption(bed!.id);
-  await sales.getByText("قطعة لوحدها").click();
+  await sales.getByTestId("outside-form").getByText("قطع", { exact: true }).click();
+  const pieces = sales.getByTestId("outside-pieces");
+  await pieces.getByRole("checkbox", { name: "سرير", exact: true }).check();
+  await pieces.getByLabel("عدد كومود", { exact: true }).fill("2");
   await sales.locator("#out-note").fill("سرير لون جوز غامق");
   await shot(sales, "01-add-made");
   await sales.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
@@ -49,9 +52,13 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   await sales.getByRole("radio", { name: "من المعرض – خارج السيستم" }).click();
   await sales.locator("#out-cat").selectOption(living!.id);
   await sales.locator("#out-place").selectOption(hlw!.id);
+  await sales.getByTestId("outside-form").getByText("قطع", { exact: true }).click();
+  await sales.getByTestId("outside-pieces").getByLabel("عدد فوتيه", { exact: true }).fill("1");
   await sales.locator("#out-note").fill("فوتيه هزاز معروض");
   await sales.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
   await expect(sales.getByTestId("outside-line")).toHaveCount(2);
+  await expect(sales.getByTestId("outside-line").first()).toContainText("سرير × 1، كومود × 2");
+  await expect(sales.getByTestId("outside-line").last()).toContainText("فوتيه × 1");
   await shot(sales, "02-lines");
 
   await sales.getByRole("button", { name: "التالي: مراجعة" }).click();
@@ -66,11 +73,12 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   await expect(sales.getByTestId("contract-outside").filter({ visible: true })).toContainText("سرير لون جوز غامق");
   await shot(sales, "04-contract");
 
-  // The wood factory counts a fifth of a set and finishes it.
+  // The wood factory counts a fifth of a set per piece and finishes it.
   const wood = await login(browser, "factory.wood");
   await go(wood, "/factory", "main");
   const row = wood.getByTestId("outside-made").filter({ visible: true }).locator("li", { hasText: number });
-  await expect(row).toContainText("0.2");
+  await expect(row).toContainText("0.6");
+  await expect(row).toContainText("سرير × 1، كومود × 2");
   await shot(wood, "05-factory");
   await row.getByRole("button", { name: "خلصت" }).click();
   await expect(wood.getByText("اتسجّل إنه خلص")).toBeVisible();

@@ -45,7 +45,7 @@ function Row({ r, suppliers, supplierHints, canEdit }: { r: FactoryOutsideRow; s
     <li className="rounded-[10px] border border-sand bg-surface px-3 py-3" data-outside={r.id}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-bold">
-          عقد <bdi className="num">{r.contractNumber}</bdi> — {r.category} تصنيع ({r.isPiece ? "قطعة" : "طقم"} × <span className="num">{r.qty}</span>)
+          عقد <bdi className="num">{r.contractNumber}</bdi> — {r.category} تصنيع ({r.what})
         </p>
         <ToneBadge tone="neutral">
           <span className="num">{formatSets(r.sets)}</span> طقم من الطاقة

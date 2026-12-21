@@ -3,7 +3,7 @@
  * (a custom colour, a model that is not on the system) is made and handed over by the old system
  * (the sheet). A contract may still name it as an "outside" line so the factory's room is right:
  *
- * - «تصنيع» (MADE): a whole set or a single piece of a category. It takes room in its division
+ * - «تصنيع» (MADE): whole sets of a category, or pieces picked by name with a count each. It takes room in its division
  *   (wood: the daily queue, a piece = a fifth of a set; upholstery: the supplier it is ordered
  *   from) until the factory presses «خلصت» / «المورد بعته». The whole contract is then delivered
  *   together, never before `outsideMadeDays` (30) from the contract day.
@@ -31,18 +31,30 @@ import { contractMachine } from "./state";
 import { cairoToday, dayLabel, isoOf } from "./dates";
 import type { Prisma } from "@/lib/generated/prisma/client";
 
+/** One picked piece of an outside line: the category's piece name (or one typed) and its count. */
+export const outsidePieceSchema = z.object({
+  name: z.string().trim().min(1, { message: "اكتب اسم القطعة" }).max(40, { message: "اسم القطعة طويل أوي" }),
+  qty: qtySchema,
+});
+
+export type OutsidePiece = z.infer<typeof outsidePieceSchema>;
+
 export const outsideItemSchema = z
   .object({
     kind: z.enum(["MADE", "DISPLAY"]),
     categoryId: uuidSchema,
-    /** MADE: a single piece (a fifth of a set) instead of a whole set. */
+    /** Pieces instead of whole sets (each piece takes a fifth of a set when MADE). */
     isPiece: z.boolean().default(false),
+    /** Whole sets; with pieces it is their total (worked out again on the server). */
     qty: qtySchema.default(1),
+    /** isPiece: the pieces and the count of each (owner 2026-12-21). */
+    pieces: z.array(outsidePieceSchema).max(20, { message: "قطع كتير أوي في سطر واحد" }).default([]),
     note: z.string().trim().min(2, { message: "اكتب ملاحظة (الموديل واللون)" }).max(300, { message: "الملاحظة طويلة أوي" }),
     /** DISPLAY: the showroom the piece stands in (own or another). */
     displayLocationId: uuidSchema.nullish(),
   })
-  .refine((i) => i.kind !== "DISPLAY" || !!i.displayLocationId, { message: "اختار المعرض اللي فيه القطعة", path: ["displayLocationId"] });
+  .refine((i) => i.kind !== "DISPLAY" || !!i.displayLocationId, { message: "اختار المعرض اللي فيه القطعة", path: ["displayLocationId"] })
+  .refine((i) => !i.isPiece || i.pieces.length > 0, { message: "علّم القطع اللي العميل عايزها", path: ["pieces"] });
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -54,10 +66,30 @@ export function outsideSets(i: { kind: string; isPiece: boolean; qty: number }):
   return round(i.qty * (i.isPiece ? outsidePieceShare : 1));
 }
 
-/** "غرف نوم تصنيع — طقم × 1" / "انتريهات من معرض فيصل — × 1". */
-export function outsideLabel(i: { kind: string; isPiece: boolean; qty: number }, categoryName: string, placeName?: string | null): string {
-  if (i.kind === "MADE") return `${categoryName} تصنيع — ${i.isPiece ? "قطعة" : "طقم"} × ${i.qty}`;
-  return `${categoryName} من ${placeName ? `معرض ${placeName.replace(/^فرع\s+/, "")}` : "المعرض"} — × ${i.qty}`;
+/** Same names added up, order kept; nothing at zero. Pure. */
+export function mergePieces(pieces: OutsidePiece[]): OutsidePiece[] {
+  const out = new Map<string, number>();
+  for (const p of pieces) if (p.qty > 0) out.set(p.name.trim(), (out.get(p.name.trim()) ?? 0) + p.qty);
+  return [...out].map(([name, qty]) => ({ name, qty }));
+}
+
+/** A stored line's pieces (jsonb), read safely. */
+export function piecesOf(raw: unknown): OutsidePiece[] {
+  const parsed = z.array(outsidePieceSchema).safeParse(raw);
+  return parsed.success ? parsed.data : [];
+}
+
+/** "طقم × 2" / "سرير × 1، كومود × 2" (a line saved before pieces had names: "قطعة × 3"). Pure. */
+export function outsideWhat(i: { isPiece: boolean; qty: number; pieces?: unknown }): string {
+  if (!i.isPiece) return `طقم × ${i.qty}`;
+  const pieces = piecesOf(i.pieces);
+  return pieces.length ? pieces.map((p) => `${p.name} × ${p.qty}`).join("، ") : `قطعة × ${i.qty}`;
+}
+
+/** "غرف نوم تصنيع — سرير × 1، كومود × 2" / "انتريهات من معرض فيصل — طقم × 1". */
+export function outsideLabel(i: { kind: string; isPiece: boolean; qty: number; pieces?: unknown }, categoryName: string, placeName?: string | null): string {
+  if (i.kind === "MADE") return `${categoryName} تصنيع — ${outsideWhat(i)}`;
+  return `${categoryName} من ${placeName ? `معرض ${placeName.replace(/^فرع\s+/, "")}` : "المعرض"} — ${outsideWhat(i)}`;
 }
 
 export const OUTSIDE_KIND_AR = { MADE: "تصنيع", DISPLAY: "من المعرض – خارج السيستم" } as const;
@@ -79,7 +111,10 @@ export async function resolveOutside(db: Db, items: OutsideItemInput[]) {
     db.location.findMany({ where: { id: { in: items.flatMap((i) => (i.displayLocationId ? [i.displayLocationId] : [])) } } }),
   ]);
   const out = [];
-  for (const i of items) {
+  for (const raw of items) {
+    const pieces = raw.isPiece ? mergePieces(raw.pieces) : [];
+    if (raw.isPiece && !pieces.length) throw new DomainError("علّم القطع اللي العميل عايزها", "NO_PIECES");
+    const i = { ...raw, pieces, qty: raw.isPiece ? pieces.reduce((s, p) => s + p.qty, 0) : raw.qty };
     const cat = categories.find((c) => c.id === i.categoryId);
     if (!cat || !cat.isActive) throw new DomainError("القسم ده مش موجود أو موقوف", "BAD_CATEGORY");
     if (i.kind === "MADE") {
@@ -89,7 +124,7 @@ export async function resolveOutside(db: Db, items: OutsideItemInput[]) {
     } else {
       const place = places.find((p) => p.id === i.displayLocationId);
       if (!place || place.type !== "BRANCH" || !place.isActive) throw new DomainError("اختار معرض صحيح", "BAD_PLACE");
-      out.push({ ...i, isPiece: false, categoryName: cat.nameAr, divisionId: null as string | null, divisionCode: null as string | null, placeName: place.nameAr });
+      out.push({ ...i, categoryName: cat.nameAr, divisionId: null as string | null, divisionCode: null as string | null, placeName: place.nameAr });
     }
   }
   return out;
@@ -123,8 +158,9 @@ export async function insertOutsideItems(
           kind: r.kind,
           categoryId: r.categoryId,
           divisionId: r.divisionId,
-          isPiece: r.kind === "MADE" ? r.isPiece : false,
+          isPiece: r.isPiece,
           qty: r.qty,
+          pieces: r.pieces,
           note: r.note,
           displayLocationId: r.displayLocationId ?? null,
           createdBy: actor.id,
@@ -133,7 +169,7 @@ export async function insertOutsideItems(
     );
   }
   await audit(tx, actor, "contract.outside_add", "contract", contract.id, null, {
-    items: resolved.map((r) => ({ kind: r.kind, category: r.categoryName, isPiece: r.isPiece, qty: r.qty, note: r.note, place: r.placeName })),
+    items: resolved.map((r) => ({ kind: r.kind, category: r.categoryName, isPiece: r.isPiece, qty: r.qty, pieces: r.pieces, note: r.note, place: r.placeName })),
   });
   const branch = await tx.location.findUniqueOrThrow({ where: { id: contract.branchId }, select: { nameAr: true } });
   const promised = contract.promisedDeliveryDate ? ` — ميعاد التسليم ${dayLabel(contract.promisedDeliveryDate)}` : "";
@@ -146,7 +182,7 @@ export async function insertOutsideItems(
     await notifyUsers(tx, await branchManagers(tx, placeId), {
       type: "contract.outside_display",
       titleAr: `قطعة معروضة عندك اتباعت في عقد ${contract.contractNumber} (${branch.nameAr})`,
-      bodyAr: `${list.map((r) => `${r.categoryName}: ${r.note}${r.qty > 1 ? ` × ${r.qty}` : ""}`).join("، ")}. بتتسلّم من السيستم القديم${promised}`,
+      bodyAr: `${list.map((r) => `${r.categoryName} (${outsideWhat(r)}): ${r.note}`).join("، ")}. بتتسلّم من السيستم القديم${promised}`,
     });
   }
   return created;
@@ -210,8 +246,7 @@ export async function outsideQueueItems(db: Db, divisionId: string) {
     branch: r.contract.branch.nameAr,
     category: r.category.nameAr,
     note: r.note,
-    isPiece: r.isPiece,
-    qty: r.qty,
+    what: outsideWhat(r),
     promised: r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null,
   }));
 }
@@ -250,8 +285,7 @@ export async function factoryOutsideItems(actor: Actor, divisionId: string | nul
       contractNumber: r.contract.contractNumber,
       branch: r.contract.branch.nameAr,
       category: r.category.nameAr,
-      isPiece: r.isPiece,
-      qty: r.qty,
+      what: outsideWhat(r),
       sets: outsideSets(r),
       note: r.note,
       supplier: r.supplier,
