@@ -344,10 +344,14 @@ export async function finishOutside(actor: Actor, raw: z.input<typeof outsideDon
     const now = new Date();
     await tx.contractOutsideItem.update({ where: { id: item.id }, data: { status: "DONE", doneAt: now, doneBy: actor.id } });
     await audit(tx, actor, "outside.done", "contract_outside_item", item.id, { status: "OPEN" }, { status: "DONE" });
+    // Nothing special left to make before the customer's day: the branch manager may bring it forward.
+    const stillMaking = await tx.contractOutsideItem.count({ where: { contractId: item.contractId, kind: "MADE", status: "OPEN" } });
+    const promised = item.contract.promisedDeliveryDate ? isoOf(item.contract.promisedDeliveryDate) : null;
+    const early = !stillMaking && promised && promised > cairoToday() ? `. خلص قبل ميعاد العميل (${dayLabel(promised)}): لو العميل عايز يستلم بدري، مدير الفرع يقدّم الميعاد من صفحة العقد، والاستاندر بيتحجز له قبل الميعاد الجديد` : "";
     await notifyUsers(tx, [item.contract.salesUserId, ...(await branchManagers(tx, item.contract.branchId))], {
       type: "contract.outside_done",
       titleAr: `${item.category.nameAr} تصنيع لعقد ${item.contract.contractNumber} خلص`,
-      bodyAr: `${item.note} — بيتسلّم من السيستم القديم`,
+      bodyAr: `${item.note} — بيتسلّم من السيستم القديم${early}`,
       link: `/contracts/${item.contractId}`,
     });
     await emit(tx, { type: "production" });
