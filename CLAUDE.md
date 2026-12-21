@@ -149,6 +149,9 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - `domain/factory/capacity.ts` is the one place for sets-per-day: `pieceShares`/`linesSets`
   (piece = share of its set, بوف = 0), `queueOrder`, `planQueue` (pure), `divisionSchedule`,
   `finishIfAdded`, `factoryEarliest`, `requestPlan`. Plans are computed on read, never stored.
+- Upholstery suppliers (DECISIONS 113): `supplierWeeklySets` per supplier; load and days in
+  `domain/factory/supplier-capacity.ts` (`supplierLoads`, `finishAt`, `supplierChoices`,
+  `expectedFromSupplier`, used by `orderFromSupplier`). Tests run with it empty (global-setup).
 - Queue order changes only through `moveInQueue` (`production.reorder`, NEW requests, same
   priority). Limits live in settings `factoryDailySets` / `factoryOffDays` (0 = no queue).
 

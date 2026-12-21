@@ -171,8 +171,6 @@ const requestInclude = {
   branch: { select: { nameAr: true } },
 } as const;
 
-type RequestRow = Awaited<ReturnType<typeof loadOpen>>[number];
-
 async function loadOpen(db: Db, divisionId: string) {
   return db.productionRequest.findMany({
     where: { divisionId, status: { in: ["NEW", "IN_PROGRESS"] } },
@@ -181,7 +179,13 @@ async function loadOpen(db: Db, divisionId: string) {
 }
 
 /** Sets a request still takes (what is not received yet). */
-export function requestSets(r: Pick<RequestRow, "lines" | "variant">, remainingOnly = true): number {
+export function requestSets(
+  r: {
+    lines: { pieceSkuId: string; qty: number; qtyReceived: number; pieceSku: { pieceType: { nameAr: string } } }[];
+    variant: { pieces: { id: string; qtyPerSet: number; pieceType: { nameAr: string } }[] };
+  },
+  remainingOnly = true,
+): number {
   return linesSets(
     r.lines.map((l) => ({ pieceSkuId: l.pieceSkuId, qty: remainingOnly ? l.qty - l.qtyReceived : l.qty, pieceTypeName: l.pieceSku.pieceType.nameAr })),
     r.variant.pieces.map((p) => ({ id: p.id, qtyPerSet: p.qtyPerSet, pieceTypeName: p.pieceType.nameAr })),

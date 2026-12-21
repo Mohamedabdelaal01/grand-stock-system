@@ -179,6 +179,14 @@ export const settingsSchema = z.object({
     .max(60, { message: "قايمة الموردين كبيرة أوي" })
     .transform((l) => [...new Set(l.filter(Boolean))])
     .default(companyDefaults.suppliers),
+  /** Owner 2026-12-21 (DECISIONS 113): sets a supplier finishes in a week (missing / 0 = no limit). */
+  supplierWeeklySets: z
+    .record(
+      z.string().trim().max(40),
+      z.coerce.number({ message: "اكتب رقم" }).min(0, { message: "الرقم لازم يكون 0 أو أكتر" }).max(1000, { message: "رقم كبير أوي" }),
+    )
+    .transform((m) => Object.fromEntries(Object.entries(m).filter(([k, v]) => k && v > 0)))
+    .default(companyDefaults.supplierWeeklySets),
   /** Owner 2026-12-19 (DECISIONS 106): warehouse bays, delivery staff and shippers. */
   warehouseBins: nameList("اسم المكان طويل أوي", "قايمة الأماكن كبيرة أوي").default(companyDefaults.warehouseBins),
   deliveryStaff: nameList("الاسم طويل أوي", "القايمة كبيرة أوي").default(companyDefaults.deliveryStaff),

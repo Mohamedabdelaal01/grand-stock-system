@@ -627,3 +627,19 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     owing pieces; never the person who did it. The contract page lists every date change from the
     audit log («ميعاد التسليم اتغيّر»: from → to, reason, who, when; `promisedDateChanges`). The
     branch manager keeps his own edit on the contract page.
+
+113. **Weekly capacity per upholstery supplier** (owner 2026-12-21: "متوسط طاقة انتاج المورد عهد
+    الاسبوعية ٥٠ موديل"). Read as 50 sets a week, counted like the factory's daily limit (97): a full
+    انتريه / ركنة = 1, a single piece = its share, بوف = 0. Setting `supplierWeeklySets` (supplier →
+    sets a week; missing or 0 = no limit; default `{ "عهد": 50 }`), edited in الإدارة ← الإعدادات
+    beside the supplier list. What a supplier has = his upholstery requests ordered and not sent
+    yet (IN_PROGRESS with `supplier_ordered_at`), oldest order first; `planQueue` spreads his week
+    over the working days of `factoryOffDays` (`domain/factory/supplier-capacity.ts`, computed on
+    read). (1) «اتطلب من المورد» sets the expected day to the latest of: the old rule (today +
+    `leadDaysUph`, or a later day already set) and the day this order would be done behind what he
+    has. (2) The factory page (when upholstery shows) has «شغل الموردين»: per supplier with a limit,
+    "عنده X طقم من Y في الأسبوع", a bar (red past a week's work) and the day he clears it; suppliers
+    without a limit are listed only when they hold orders. (3) Picking a supplier (request page, and
+    the sheet's supplier list for NEW requests) shows each one's load; on the request page the day
+    it would be done there, and a red warning (never a block) when that is after the customer's day.
+    The contract form's earliest delivery is unchanged (the supplier is picked later).

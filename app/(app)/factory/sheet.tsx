@@ -58,6 +58,7 @@ const shown = (key: string, v: string) => (DATE_COLS.has(key) && v !== EMPTY ? f
 export function FactorySheet({
   rows,
   suppliers,
+  supplierHints = {},
   showSupplier,
   canEdit,
   canCancel,
@@ -65,6 +66,8 @@ export function FactorySheet({
 }: {
   rows: SheetRow[];
   suppliers: string[];
+  /** DECISIONS 113: "what he has / his week" per supplier with a weekly limit, shown while picking. */
+  supplierHints?: Record<string, string>;
   /** The supplier column (انتريهات وركنات); off when only wood is shown. */
   showSupplier: boolean;
   canEdit: boolean;
@@ -167,7 +170,7 @@ export function FactorySheet({
                 <td colSpan={cols.length} className="px-3 py-6 text-center text-ink-2">مفيش طلبات بالفلاتر دي</td>
               </tr>
             ) : (
-              visible.map((r) => <SheetLine key={r.id} r={r} suppliers={suppliers} showSupplier={showSupplier} canEdit={canEdit} canCancel={canCancel} today={today} />)
+              visible.map((r) => <SheetLine key={r.id} r={r} suppliers={suppliers} supplierHints={supplierHints} showSupplier={showSupplier} canEdit={canEdit} canCancel={canCancel} today={today} />)
             )}
           </tbody>
         </table>
@@ -309,7 +312,7 @@ function StatusText({ r }: { r: SheetRow }) {
 const cellSelect =
   "h-10 w-full rounded-[8px] border border-sand bg-surface px-2 text-[15px] focus-visible:outline-2 focus-visible:outline-brand disabled:bg-band disabled:text-ink-2";
 
-function SheetLine({ r, suppliers, showSupplier, canEdit, canCancel, today }: { r: SheetRow; suppliers: string[]; showSupplier: boolean; canEdit: boolean; canCancel: boolean; today: string }) {
+function SheetLine({ r, suppliers, supplierHints, showSupplier, canEdit, canCancel, today }: { r: SheetRow; suppliers: string[]; supplierHints: Record<string, string>; showSupplier: boolean; canEdit: boolean; canCancel: boolean; today: string }) {
   const router = useRouter();
   const refresh = () => router.refresh();
   const [dialog, setDialog] = useState<null | "start" | "cancel">(null);
@@ -393,7 +396,11 @@ function SheetLine({ r, suppliers, showSupplier, canEdit, canCancel, today }: { 
         ) : canEdit && r.status !== "CANCELLED" ? (
           <select aria-label={`مورد ${r.code}`} className={cellSelect} value={r.supplier ?? ""} disabled={busy} onChange={(e) => void sup.run({ productionRequestId: r.id, supplier: e.target.value || null })}>
             <option value="">—</option>
-            {supplierOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+            {supplierOptions.map((s) => (
+              <option key={s} value={s}>
+                {r.status === "NEW" && supplierHints[s] ? `${s} (عنده ${supplierHints[s]})` : s}
+              </option>
+            ))}
           </select>
         ) : (
           r.supplier ?? "—"

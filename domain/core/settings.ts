@@ -27,6 +27,7 @@ export const SETTING_KEYS = [
   "paymentReminderDays",
   "supplierFollowUpDays",
   "suppliers",
+  "supplierWeeklySets",
   "warehouseBins",
   "deliveryStaff",
   "shippers",

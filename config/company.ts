@@ -94,6 +94,12 @@ export const settings = {
   deliveryStaff: ["يوسف", "حسام", "احمد اسماعيل", "محمد صلاح", "ياسين"] as string[],
   /** …who carries it (the sheet's "مسئولي الشحن": drivers, the company car, an outside car). */
   shippers: ["شريف", "هاني", "سعيد", "عمرو فايز", "الشركه", "عربيه غريبه"] as string[],
+  /**
+   * Owner 2026-12-21 (DECISIONS 113): sets an upholstery supplier finishes in a week, counted like
+   * `factoryDailySets` (a full set = 1, a single piece = its share). A supplier missing here, or 0,
+   * has no limit. ADMIN edits it beside the supplier list.
+   */
+  supplierWeeklySets: { "عهد": 50 } as Record<string, number>,
   suppliers: ["المصنع", "ايوب", "عهد", "النمراوي", "حسام", "علي", "نوح", "الفايد", "كريم", "محمد علي", "حمزه", "زغلول", "عيش", "الجحر", "ابو النور"] as string[],
 } as const;
 
