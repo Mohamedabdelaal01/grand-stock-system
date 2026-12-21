@@ -149,7 +149,7 @@ describe("D9 exports, reports and dashboard", () => {
     const bm = await makeUser("BRANCH_MANAGER", "FSL");
     const factory = await makeUser("FACTORY_MANAGER");
     expect(reportsFor(bm)).toContain("contracts");
-    expect(reportsFor(factory)).toEqual(["production"]);
+    expect(reportsFor(factory)).toEqual(["production", "suppliers"]);
     await expect(buildReport(factory, "contracts")).rejects.toThrow();
     for (const kind of reportsFor(bm)) {
       const wb = await readSheet(await buildReport(bm, kind));

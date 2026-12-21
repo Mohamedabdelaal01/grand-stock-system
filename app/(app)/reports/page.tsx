@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { requireActor } from "@/lib/auth/session";
 import { assertCan, can, roleFor } from "@/lib/permissions";
-import { REPORTS, REPORT_HINTS, reportsFor } from "@/domain/reports";
+import { REPORTS, REPORT_HINTS, availableReports } from "@/domain/reports";
 import { PageHeader, Section } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 
@@ -11,7 +11,7 @@ export const metadata = { title: "التقارير" };
 export default async function ReportsPage() {
   const actor = await requireActor();
   assertCan(actor, "reports.view");
-  const kinds = reportsFor(actor);
+  const kinds = await availableReports(actor);
   const as = roleFor(actor, "reports.view");
   const scope = as === "BRANCH_MANAGER" ? "تقارير فرعك بس" : as === "WAREHOUSE_MANAGER" ? "تقارير المخزن" : as === "FACTORY_MANAGER" ? "تقارير المصنع" : "تقارير الشركة كلها";
   return (

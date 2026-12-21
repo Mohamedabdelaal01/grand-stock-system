@@ -12,6 +12,8 @@ const BUSINESS_TABLES = [
   "production_rejections", "entity_attachments", "customer_returns", "customer_return_items",
   // DECISIONS 106
   "unit_missing_parts", "contract_deliveries",
+  // DECISIONS 113-114
+  "contract_changes", "maintenance_requests", "maintenance_request_items",
 ];
 
 describe("attachments kind CHECK", () => {

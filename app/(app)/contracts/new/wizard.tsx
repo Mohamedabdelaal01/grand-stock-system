@@ -22,7 +22,7 @@ import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
 import { cn } from "@/lib/utils";
 import { dayLabel, weekdayLabel } from "@/domain/contracts/dates";
 
-interface Line {
+export interface Line {
   variantId: string;
   kind: "SET" | "PIECE";
   pieceSkuId?: string;
@@ -491,7 +491,7 @@ function ChangeResult({ result, preview, isManager, onDone }: { result: Contract
   );
 }
 
-function describeLine(tree: CatalogTree, l: Line) {
+export function describeLine(tree: CatalogTree, l: Line) {
   const v = tree.variants.find((x) => x.id === l.variantId);
   const m = tree.models.find((x) => x.id === v?.modelId);
   const piece = l.kind === "PIECE" ? v?.pieces.find((p) => p.id === l.pieceSkuId)?.name : "طقم كامل";
@@ -549,7 +549,7 @@ function draftInfo(tree: CatalogTree, d: Draft) {
   return { model, category, variants, custom, variant, n, pieceN, piecesInPlay, badPieceQty, badColor, adjustable, perSet, badSetQty, qtyOk, valid };
 }
 
-function AddItem({
+export function AddItem({
   tree,
   displayAllowed,
   onAdd,

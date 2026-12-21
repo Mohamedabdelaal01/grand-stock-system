@@ -188,6 +188,14 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   never has ON_DISPLAY. The warehouse manager's opening balance and counts are the warehouse only
   (`openingPlaces`, `createCountSession`); a showroom's balance is its branch manager's.
 
+## Contract edit, maintenance, supplier and performance reports (DECISIONS 113–116)
+- `editContract` (`domain/contracts/edit.ts`) is the only way pieces leave an open contract short of
+  cancelling; additions reuse `registerContractRequest`. Each save appends a `contract_changes` row.
+- Maintenance (`domain/maintenance/*`): `recordMaintenance` / `scheduleMaintenance` /
+  `completeMaintenance` / `cancelMaintenance` through `maintenanceMachine`; reads scoped by
+  `scopeMaintenance`. The factory hears of a defect without customer data.
+- Reports `suppliers` (UPH only, `availableReports` hides it from wood managers) and `performance`.
+
 ## Durability (D1–D10)
 No hard deletes (triggers) · append-only ledgers · migration linter + PRE_DEPLOY backup ·
 nightly encrypted off-site dump (age public key only on the server) · PDF mirror with
