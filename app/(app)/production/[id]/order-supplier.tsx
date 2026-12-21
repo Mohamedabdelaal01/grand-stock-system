@@ -23,7 +23,7 @@ export interface SupplierChoice {
 
 /**
  * DECISIONS 103: upholstery — pick the supplier and order in one step; the status moves by itself after.
- * DECISIONS 113: each supplier with a weekly limit shows what he has, and the day this request would
+ * DECISIONS 117: each supplier with a weekly limit shows what he has, and the day this request would
  * be done there; a warning (never a block) when that is after the customer's day.
  */
 export function OrderFromSupplier({

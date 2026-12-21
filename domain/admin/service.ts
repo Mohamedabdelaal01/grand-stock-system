@@ -179,7 +179,7 @@ export const settingsSchema = z.object({
     .max(60, { message: "قايمة الموردين كبيرة أوي" })
     .transform((l) => [...new Set(l.filter(Boolean))])
     .default(companyDefaults.suppliers),
-  /** Owner 2026-12-21 (DECISIONS 113): sets a supplier finishes in a week (missing / 0 = no limit). */
+  /** Owner 2026-12-21 (DECISIONS 117): sets a supplier finishes in a week (missing / 0 = no limit). */
   supplierWeeklySets: z
     .record(
       z.string().trim().max(40),
@@ -191,6 +191,8 @@ export const settingsSchema = z.object({
   warehouseBins: nameList("اسم المكان طويل أوي", "قايمة الأماكن كبيرة أوي").default(companyDefaults.warehouseBins),
   deliveryStaff: nameList("الاسم طويل أوي", "القايمة كبيرة أوي").default(companyDefaults.deliveryStaff),
   shippers: nameList("الاسم طويل أوي", "القايمة كبيرة أوي").default(companyDefaults.shippers),
+  /** Owner 2026-12-21 (DECISIONS 114): maintenance technicians. */
+  maintenanceStaff: nameList("الاسم طويل أوي", "القايمة كبيرة أوي").default(companyDefaults.maintenanceStaff),
   /** Owner 2026-12-19 (DECISIONS 105): QR labels and serials (off until the pieces are labelled). */
   labelsEnabled: z.boolean().default(companyDefaults.labelsEnabled),
 });

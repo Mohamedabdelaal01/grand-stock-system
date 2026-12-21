@@ -47,7 +47,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
     getSettings(prisma),
     // Owner 2026-12-21 (DECISIONS 111): upholstery due from its supplier within N days of the customer.
     showSupplier ? supplierFollowUp(actor, v.divisionId) : Promise.resolve({ days: 0, rows: [] }),
-    // Owner 2026-12-21 (DECISIONS 113): what each supplier has against his week.
+    // Owner 2026-12-21 (DECISIONS 117): what each supplier has against his week.
     showSupplier ? supplierLoads(prisma).then((x) => x.loads) : Promise.resolve([]),
   ]);
   const waiting = await waitingRequestIds(open);

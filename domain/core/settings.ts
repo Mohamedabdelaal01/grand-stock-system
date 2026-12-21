@@ -31,6 +31,7 @@ export const SETTING_KEYS = [
   "warehouseBins",
   "deliveryStaff",
   "shippers",
+  "maintenanceStaff",
   "labelsEnabled",
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];

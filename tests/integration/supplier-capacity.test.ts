@@ -5,7 +5,7 @@ import { advanceProduction, createProductionRequest, orderFromSupplier, setProdu
 import { supplierChoices, supplierLoads } from "@/domain/factory/supplier-capacity";
 import { inDays, loc, makeUser, makeVariant, rid, withSetting } from "../helpers/fixtures";
 
-/** Owner 2026-12-21 (DECISIONS 113): an upholstery supplier finishes about N sets a week. */
+/** Owner 2026-12-21 (DECISIONS 117): an upholstery supplier finishes about N sets a week. */
 let bm: Actor, factory: Actor;
 const W = `ورشة تجربة ${Date.now()}`;
 const FREE = `ورشة مفتوحة ${Date.now()}`;

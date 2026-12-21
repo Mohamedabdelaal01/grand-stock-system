@@ -455,7 +455,7 @@ export async function orderFromSupplier(actor: Actor, input: { requestId: string
     let expected = pr.expectedReadyDate && isoOf(pr.expectedReadyDate) >= today
       ? pr.expectedReadyDate
       : dayDate(addDays(today, (await getSettings(tx)).leadDaysUph));
-    // DECISIONS 113: a supplier with a weekly limit finishes it after what he already has.
+    // DECISIONS 117: a supplier with a weekly limit finishes it after what he already has.
     const bySupplier = await expectedFromSupplier(tx, pr.supplier, await requestSetsById(tx, pr.id), today);
     if (bySupplier && bySupplier > isoOf(expected)) expected = dayDate(bySupplier);
     await tx.productionRequest.update({

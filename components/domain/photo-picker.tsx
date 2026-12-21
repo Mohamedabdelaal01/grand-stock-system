@@ -19,7 +19,7 @@ export function PhotoPicker({
   max = 3,
 }: {
   id: string;
-  kind: "REJECTION_PHOTO" | "RETURN_PHOTO" | "UNIT_PHOTO";
+  kind: "REJECTION_PHOTO" | "RETURN_PHOTO" | "UNIT_PHOTO" | "MAINTENANCE_PHOTO";
   value: string[];
   onChange: (ids: string[]) => void;
   max?: number;

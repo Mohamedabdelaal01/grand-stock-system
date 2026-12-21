@@ -5,7 +5,7 @@ import type { Actor } from "@/domain/core/actor";
 import { audit } from "@/domain/core/audit";
 import { DomainError, ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { getSettings } from "@/domain/core/settings";
-import { actingRoles, assertCan, can, type Action } from "@/lib/permissions";
+import { actingRoles, assertCan, can, scopeMaintenance, type Action } from "@/lib/permissions";
 import { storage } from "@/lib/storage";
 
 /** R5: PDF only (magic bytes), size limit, random key, sha256 recorded. BRANCH_MANAGER only. */
@@ -41,15 +41,17 @@ export async function uploadPdf(actor: Actor, file: { name: string; type: string
 
 export const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 export const PHOTO_MAX_PER_ITEM = 3;
-export type PhotoKind = Extract<AttachmentKind, "REJECTION_PHOTO" | "RETURN_PHOTO" | "UNIT_PHOTO">;
-export type PhotoEntity = "production_rejection" | "customer_return_item" | "stock_unit";
-export const PHOTO_KINDS: PhotoKind[] = ["REJECTION_PHOTO", "RETURN_PHOTO", "UNIT_PHOTO"];
+export type PhotoKind = Extract<AttachmentKind, "REJECTION_PHOTO" | "RETURN_PHOTO" | "UNIT_PHOTO" | "MAINTENANCE_PHOTO">;
+export type PhotoEntity = "production_rejection" | "customer_return_item" | "stock_unit" | "maintenance_request";
+export const PHOTO_KINDS: PhotoKind[] = ["REJECTION_PHOTO", "RETURN_PHOTO", "UNIT_PHOTO", "MAINTENANCE_PHOTO"];
 
 const PHOTO_UPLOAD: Record<PhotoKind, Action> = {
   REJECTION_PHOTO: "production.reject",
   RETURN_PHOTO: "return.record",
   /** A photo of one physical piece (display pieces in another colour), shown to every branch. */
   UNIT_PHOTO: "units.photos",
+  /** DECISIONS 114: the problem a customer reports at home. */
+  MAINTENANCE_PHOTO: "maintenance.record",
 };
 
 /** Detects JPEG / PNG / WebP from the first bytes; anything else is refused. */
@@ -164,6 +166,11 @@ async function canSeeEntity(actor: Actor, type: PhotoEntity, id: string): Promis
   if (roles.some((r) => r === "CEO" || r === "ADMIN" || r === "WAREHOUSE_MANAGER")) return true;
   // A unit's photos show what a display piece looks like; every branch may see them (no customer data).
   if (type === "stock_unit") return true;
+  if (type === "maintenance_request") {
+    // DECISIONS 114: like the request itself (its branch, its salesperson; the factory never).
+    const m = await prisma.maintenanceRequest.findFirst({ where: { AND: [{ id }, scopeMaintenance(actor)] }, select: { id: true } });
+    return !!m;
+  }
   if (type === "production_rejection") {
     const r = await prisma.productionRejection.findUnique({
       where: { id },

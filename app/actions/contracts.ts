@@ -11,6 +11,7 @@ import { sendContractShortages } from "@/domain/contracts/shortages";
 import { borrowShortageFromDisplay } from "@/domain/contracts/borrow-shortage";
 import { resolveColorVariants } from "@/domain/catalog/colors";
 import type { ColorPart } from "@/domain/catalog/color-spec";
+import { editContract, type EditContractInput } from "@/domain/contracts/edit";
 
 export async function previewContractAction(input: Pick<ContractRequestInput, "lines"> & { requestId: string; promisedDeliveryDate?: string | null }) {
   return act((a) => previewContract(prisma, a, input), []);
@@ -57,4 +58,8 @@ export async function decideFarContractAction(input: { requestId: string; contra
 }
 export async function sendShortagesAction(input: { requestId: string; contractId: string }) {
   return act((a) => sendContractShortages(a, input));
+}
+/** Owner 2026-12-21 (DECISIONS 113): «عدّل العقد». */
+export async function editContractAction(input: EditContractInput) {
+  return act((a) => editContract(a, input));
 }

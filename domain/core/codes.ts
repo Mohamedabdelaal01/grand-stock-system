@@ -1,6 +1,6 @@
 import type { Tx } from "@/lib/db";
 
-type Seq = "unit_serial_seq" | "reservation_code_seq" | "production_code_seq" | "transfer_code_seq" | "count_code_seq" | "return_code_seq";
+type Seq = "unit_serial_seq" | "reservation_code_seq" | "production_code_seq" | "transfer_code_seq" | "count_code_seq" | "return_code_seq" | "maintenance_code_seq";
 
 async function next(tx: Tx, seq: Seq): Promise<number> {
   const rows = await tx.$queryRawUnsafe<{ v: bigint }[]>(`SELECT nextval('${seq}') AS v`);
@@ -17,4 +17,5 @@ export const codes = {
   transfer: async (tx: Tx) => `TRF-${year()}-${pad(await next(tx, "transfer_code_seq"))}`,
   count: async (tx: Tx) => `CNT-${year()}-${pad(await next(tx, "count_code_seq"), 4)}`,
   customerReturn: async (tx: Tx) => `RET-${year()}-${pad(await next(tx, "return_code_seq"))}`,
+  maintenance: async (tx: Tx) => `MNT-${year()}-${pad(await next(tx, "maintenance_code_seq"))}`,
 };

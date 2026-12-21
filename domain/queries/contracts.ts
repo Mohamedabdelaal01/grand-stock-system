@@ -32,6 +32,7 @@ export interface PieceProgress {
   /** Custom colour: made by the factory for this contract, never filled from stock (DECISIONS 101). */
   custom: boolean;
   qtyRequired: number;
+  qtyDelivered: number;
   qtyShort: number;
   segments: Segment[];
   units: { id: string; serial: string; status: string; commitment: string; location: string; reservationStatus: string }[];
@@ -115,6 +116,7 @@ export async function contractProgress(contractIds: string[]): Promise<Map<strin
       variantId: r.pieceSku.variantId,
       custom: isCustomFinishCode(r.pieceSku.variant.finish.code),
       qtyRequired: r.qtyRequired,
+      qtyDelivered: r.qtyDelivered,
       qtyShort: s.qtyShort,
       segments: segs,
       units: my.map((a) => ({

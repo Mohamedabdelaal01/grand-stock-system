@@ -5,7 +5,7 @@ import { addDays, cairoToday, isoOf } from "@/domain/contracts/dates";
 import { cleanOffDays, planQueue, requestSets, round, type QueueItem } from "./capacity";
 
 /**
- * Owner 2026-12-21 (DECISIONS 113): "متوسط طاقة انتاج المورد عهد الاسبوعية ٥٠ موديل". An upholstery
+ * Owner 2026-12-21 (DECISIONS 117): "متوسط طاقة انتاج المورد عهد الاسبوعية ٥٠ موديل". An upholstery
  * supplier finishes about N sets a week (`supplierWeeklySets`, counted like the factory's daily
  * limit: a full set = 1, a single piece = its share, بوف = 0). What he has now is every request
  * ordered from him and not sent yet (IN_PROGRESS with `supplier_ordered_at`), oldest order first.

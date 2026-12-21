@@ -4,7 +4,7 @@ import type { SupplierLoad } from "@/domain/factory/supplier-capacity";
 import { cn } from "@/lib/utils";
 
 /**
- * Owner 2026-12-21 (DECISIONS 113): what each upholstery supplier has now (ordered, not sent yet)
+ * Owner 2026-12-21 (DECISIONS 117): what each upholstery supplier has now (ordered, not sent yet)
  * against his week. Suppliers with a weekly limit first; the others only when they hold orders.
  */
 export function SupplierLoads({ loads }: { loads: SupplierLoad[] }) {

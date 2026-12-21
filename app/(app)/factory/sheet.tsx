@@ -66,7 +66,7 @@ export function FactorySheet({
 }: {
   rows: SheetRow[];
   suppliers: string[];
-  /** DECISIONS 113: "what he has / his week" per supplier with a weekly limit, shown while picking. */
+  /** DECISIONS 117: "what he has / his week" per supplier with a weekly limit, shown while picking. */
   supplierHints?: Record<string, string>;
   /** The supplier column (انتريهات وركنات); off when only wood is shown. */
   showSupplier: boolean;

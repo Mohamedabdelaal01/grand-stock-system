@@ -297,9 +297,17 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
   assertCan(actor, "contract.create", "تسجيل العقود للسيلز ومدير الفرع بس");
   const input = contractRequestSchema.parse(raw);
   if (!actor.locationId) throw new ForbiddenError("حسابك مش مربوط بفرع");
-  const branchId = actor.locationId;
+  return idempotent(input.requestId, actor.id, "contract.create", (tx) => registerContractRequest(tx, actor, input));
+}
 
-  return idempotent(input.requestId, actor.id, "contract.create", async (tx) => {
+/**
+ * The body of `createContractRequest`, inside the caller's transaction: a new contract, or new
+ * lines on an open one (R2). The contract edit (DECISIONS 113) adds pieces through here too.
+ */
+export async function registerContractRequest(tx: Tx, actor: Actor, input: z.output<typeof contractRequestSchema>): Promise<ContractRequestResult> {
+  if (!actor.locationId) throw new ForbiddenError("حسابك مش مربوط بفرع");
+  const branchId = actor.locationId;
+  {
     const settings = await getSettings(tx);
     const branch = await tx.location.findUnique({ where: { id: branchId } });
     if (!branch || branch.type !== "BRANCH" || !branch.isActive) throw new ForbiddenError("حسابك مش مربوط بفرع شغال");
@@ -334,8 +342,12 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       ? isDeferred(existing) ? isoOf(existing.reserveFrom!) : null
       : farReserveFrom(input.promisedDeliveryDate ?? null, settings);
     if (existing) {
+      // R2: the same person adds lines to his own open contract; the branch's manager may add to
+      // any open contract of his branch (contract edit, DECISIONS 113).
       const ownOpen =
-        existing.status === "OPEN" && existing.salesUserId === actor.id && existing.branchId === branchId;
+        existing.status === "OPEN" &&
+        existing.branchId === branchId &&
+        (existing.salesUserId === actor.id || actsAs(actor, "contract.edit", "BRANCH_MANAGER"));
       if (!ownOpen) {
         throw new DomainError(
           existing.status !== "OPEN"
@@ -578,7 +590,7 @@ export async function createContractRequest(actor: Actor, raw: ContractRequestIn
       borrowed: heldBorrowed,
       factoryRequests,
     };
-  });
+  }
 }
 
 async function lockReservation(tx: Tx, id: string) {

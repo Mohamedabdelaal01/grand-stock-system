@@ -46,6 +46,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
   const [bins, setBins] = useState((initial.warehouseBins ?? []).join("\n"));
   const [staff, setStaff] = useState((initial.deliveryStaff ?? []).join("\n"));
   const [shippers, setShippers] = useState((initial.shippers ?? []).join("\n"));
+  const [techs, setTechs] = useState((initial.maintenanceStaff ?? []).join("\n"));
   const lines = (t: string) => t.split("\n").map((x) => x.trim()).filter(Boolean);
   const [offDays, setOffDays] = useState<number[]>([...(initial.factoryOffDays ?? [])]);
   const a = useAction(saveSettingsAction, { success: "الإعدادات اتحفظت" });
@@ -60,7 +61,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       className="max-w-xl rounded-[10px] border border-sand bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), supplierFollowUpDays: Number(s.supplierFollowUpDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays, suppliers: lines(suppliers), supplierWeeklySets: Object.fromEntries(lines(suppliers).map((n) => [n, Number(normalizeDigits(weekly[n] ?? "") || 0)]).filter(([, v]) => v !== 0)), warehouseBins: lines(bins), deliveryStaff: lines(staff), shippers: lines(shippers) });
+        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), supplierFollowUpDays: Number(s.supplierFollowUpDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays, suppliers: lines(suppliers), supplierWeeklySets: Object.fromEntries(lines(suppliers).map((n) => [n, Number(normalizeDigits(weekly[n] ?? "") || 0)]).filter(([, v]) => v !== 0)), warehouseBins: lines(bins), deliveryStaff: lines(staff), shippers: lines(shippers), maintenanceStaff: lines(techs) });
       }}
     >
       {num("approvalHoldHours", "مهلة مسك القطع لحد موافقة مدير الفرع (بالساعات)", "لو المدير ما وافقش في المهلة دي القطع بترجع متاحة")}
@@ -172,6 +173,9 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       </Field>
       <Field label="الشحن (سواق أو عربية، اسم في كل سطر)" htmlFor="shippers" error={a.fieldErrors.shippers}>
         <Textarea id="shippers" rows={5} disabled={readOnly} value={shippers} onChange={(e) => setShippers(e.target.value)} />
+      </Field>
+      <Field label="فنيين الصيانة (اسم في كل سطر)" htmlFor="techs" hint="اللي بيروحوا للعميل في طلبات الصيانة. لو القايمة فاضية بيتكتب الاسم بإيده." error={a.fieldErrors.maintenanceStaff}>
+        <Textarea id="techs" rows={4} disabled={readOnly} value={techs} onChange={(e) => setTechs(e.target.value)} />
       </Field>
       <label className="mb-4 flex min-h-12 items-center gap-2">
         <input type="checkbox" className="size-5 accent-ink" disabled={readOnly} checked={s.partialDeliveryException} onChange={(e) => set("partialDeliveryException", e.target.checked)} />

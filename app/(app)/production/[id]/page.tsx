@@ -68,7 +68,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
   const warehouses = isWH && receivable ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
   const rest = r.contract && r.status !== "CANCELLED" ? await contractState(prisma, r.contract.id) : null;
   const plan = await requestPlan(prisma, r);
-  // DECISIONS 113: each supplier's load and the day this request would be done there.
+  // DECISIONS 117: each supplier's load and the day this request would be done there.
   const ordering = isFactory && supplierFlow && r.status === "NEW" ? await supplierChoices(prisma, r) : null;
   const backHref = isFactory ? "/factory/requests" : isWH ? "/warehouse" : "/production";
 
