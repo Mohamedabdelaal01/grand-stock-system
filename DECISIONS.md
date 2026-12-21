@@ -556,3 +556,13 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     back ON_DISPLAY. The opening form's «طقم كامل» adds one set by the catalog's count per piece
     (− takes one back, the line shows how many whole sets), and a model with one colour picks
     it. Transfers, returns and receipts are unchanged.
+
+108. **Contracts page in tabs: short, complete, due, delivered** (owner 2026-12-21: "عايز العقود
+    اللي اتسلمت تظهر للمدير المخزن … ظاهرله كل العقود واللي ناقص فيها و اللي كاملة و اللي
+    اتسلمت واللي المفروض تتسلم"). /contracts (already in the warehouse manager's side menu)
+    swaps the status drop-down for tabs with counts: المفتوحة · ناقصة · كاملة وجاهزة · المفروض
+    تتسلّم · اتسلّمت · ملغية · الكل (`contractViews`, same scope as the list, so every role gets
+    them for its own contracts). كاملة = `contractStates().ready`; ناقصة = every other open one;
+    المفروض تتسلّم = open with the customer's date passed or within `DUE_DAYS` (7), earliest
+    first. Search stays inside the chosen tab; an empty result points to «الكل». Old
+    `?status=` links still work. A delivered contract's card shows the day it was handed over.
