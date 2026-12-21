@@ -169,6 +169,13 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   `stockLevels` / `restockNeeds` (`domain/production/restock.ts`) and `lowStockSweep` both use it;
   the factory page's «المخزون» panel shows it. Only `setStockTarget` (`stock.target`) changes it.
 
+## Outside lines (DECISIONS 119)
+- Standard models only in the contract form (`catalogTree({ standardOnly: true })`). Custom work is
+  a `contract_outside_items` line (`domain/contracts/outside.ts`): MADE («تصنيع») only takes factory
+  room (`countingOutsideWhere`; wood queue in `divisionSchedule`, supplier week in `supplierLoads`)
+  until `finishOutside`; DISPLAY («من المعرض – خارج السيستم») only tells the showroom. Neither has
+  units, holds or deliveries. A MADE line moves the whole contract to `outsideMadeDays`.
+
 ## Reports (DECISIONS 96)
 - Each report is a builder in `domain/reports/<kind>.ts` returning a `ReportDoc` (tiles, views,
   filters, sections of cards or tables). `/reports/[kind]` renders it with `ReportView`; the API

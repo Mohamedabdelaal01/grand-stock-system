@@ -8,6 +8,8 @@ import { addDays } from "@/domain/contracts/dates";
  * - A short piece: today + its factory days (wood standard 7, wood custom colour 15, upholstery 10,
  *   all in الإعدادات).
  * - A division with a daily limit: never before the day after its queue would finish the pieces.
+ * - A «تصنيع» line (DECISIONS 119, made by the old system): the whole contract waits
+ *   `outsideMadeDays` (30).
  * The contract takes the latest of these. Pure, so the form and the service agree (unit-tested).
  */
 export interface LeadSettings {
@@ -38,15 +40,26 @@ export interface EarliestDelivery {
   queueDay: string | null;
 }
 
+/** The wait's label when a «تصنيع» line decides the day. */
+export const OUTSIDE_MADE_LABEL = "التصنيع الخاص";
+
 export function earliestDelivery(input: {
   today: string;
   settings: LeadSettings;
   short: { label: string; divisionCode: string; custom: boolean }[];
   /** Per division with a daily limit: the day its queue would finish the short pieces. */
   queueReadyDays?: string[];
+  /** DECISIONS 119: the contract has a «تصنيع» line; days it takes (null = none). */
+  outsideMadeDays?: number | null;
 }): EarliestDelivery {
   let day = addDays(input.today, 1);
   let longest: EarliestWait | null = null;
+  if (input.outsideMadeDays !== null && input.outsideMadeDays !== undefined) {
+    const days = Math.max(0, input.outsideMadeDays);
+    longest = { label: OUTSIDE_MADE_LABEL, divisionCode: "", custom: true, days };
+    const d = addDays(input.today, Math.max(1, days));
+    if (d > day) day = d;
+  }
   for (const s of input.short) {
     const days = leadDays(input.settings, s.divisionCode, s.custom);
     const d = addDays(input.today, Math.max(1, days));

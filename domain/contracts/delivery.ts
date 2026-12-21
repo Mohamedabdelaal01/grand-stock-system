@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DELIVERED_RELEASE_REASON } from "./state";
+import { closeDisplayItems } from "./outside";
 import type { Db } from "@/lib/db";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
@@ -189,6 +190,8 @@ export async function deliverContract(actor: Actor, raw: z.input<typeof deliverS
       where: { id: contract.id },
       data: done ? { status: "DELIVERED", deliveredAt: new Date(), readyNotifiedAt: null } : placePart ? {} : { readyNotifiedAt: null },
     });
+    // DECISIONS 119: its «من المعرض – خارج السيستم» pieces go with it (handed over by the old system).
+    if (done) await closeDisplayItems(tx, contract.id);
     await notifyUsers(tx, [contract.salesUserId, ...(await branchManagers(tx, contract.branchId))], {
       type: "contract.delivered",
       titleAr: done

@@ -24,6 +24,7 @@ import { pickFreeUnits } from "@/domain/reservations/allocate";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { evaluateCoordination } from "@/domain/factory/coordination";
 import { sendShortagesToFactory } from "./shortages";
+import { notifyOutsideToFactory } from "./outside";
 import { addDays, cairoToday, dayLabel, daysBetween, isoOf } from "./dates";
 import { requirementStatus } from "./requirements";
 
@@ -48,6 +49,8 @@ export async function sendFarToFactory(tx: Tx, actor: Actor, contractId: string)
   const promised = contract.promisedDeliveryDate ? isoOf(contract.promisedDeliveryDate) : null;
   const created = await sendShortagesToFactory(tx, actor, contractId, `طلب تلقائي: عقد تسليمه بعيد${promised ? ` (${dayLabel(promised)})` : ""}`);
   await tx.contract.update({ where: { id: contractId }, data: { farApprovedAt: new Date(), farDecidedBy: actor.id, farRejectedAt: null, farRejectReason: null } });
+  // DECISIONS 119: its «تصنيع» lines take factory room from now on.
+  if (!contract.farApprovedAt) await notifyOutsideToFactory(tx, contractId);
   await audit(tx, actor, "contract.far_to_factory", "contract", contractId, null, { requests: created.map((c) => c.code) });
   return created;
 }
@@ -100,7 +103,10 @@ export async function decideFarContract(actor: Actor, raw: z.input<typeof farDec
 export function pendingFarContracts(branchId: string) {
   return prisma.contract.findMany({
     where: { branchId, status: "OPEN", reserveFrom: { not: null }, farApprovedAt: null, farRejectedAt: null, farReservedAt: null },
-    include: { lines: { include: { variant: { include: { model: true, finish: true } } } } },
+    include: {
+      lines: { include: { variant: { include: { model: true, finish: true } } } },
+      outsideItems: { where: { status: "OPEN" }, include: { category: true, displayLocation: true } },
+    },
     orderBy: { createdAt: "asc" },
   });
 }

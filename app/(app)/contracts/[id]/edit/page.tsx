@@ -26,7 +26,7 @@ export default async function EditContractPage({ params }: { params: Promise<{ i
     throw e;
   }
   if (!actsAs(actor, "contract.edit", "BRANCH_MANAGER") || actor.locationId !== c.branchId) notFound();
-  const [tree, settings] = await Promise.all([catalogTree(), getSettings(prisma)]);
+  const [tree, settings] = await Promise.all([catalogTree({ standardOnly: true }), getSettings(prisma)]);
   const pieces = c.pieces
     .filter((p) => p.qtyRequired - p.qtyDelivered > 0)
     .map((p) => ({

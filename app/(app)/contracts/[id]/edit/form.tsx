@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
@@ -54,11 +54,6 @@ export function EditContractForm({
   const [customerPhone, setCustomerPhone] = useState(phone0);
   const [remove, setRemove] = useState<Record<string, number>>({});
   const [lines, setLines] = useState<Line[]>([]);
-  const [colorVariants, setColorVariants] = useState<CatalogTree["variants"]>([]);
-  const fullTree = useMemo(
-    () => ({ ...tree, variants: [...tree.variants, ...colorVariants.filter((c) => !tree.variants.some((v) => v.id === c.id))] }),
-    [tree, colorVariants],
-  );
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
@@ -270,18 +265,15 @@ export function EditContractForm({
 
       <h2 className="mb-2 text-lg">زوّد قطع أو أطقم</h2>
       <AddItem
-        tree={fullTree}
+        tree={tree}
         displayAllowed={displayAllowed}
-        onAdd={(added, newVariants) => {
-          if (newVariants.length) setColorVariants((x) => [...x.filter((v) => !newVariants.some((n) => n.id === v.id)), ...newVariants]);
-          setLines((x) => [...x, ...added]);
-        }}
+        onAdd={(added) => setLines((x) => [...x, ...added])}
       />
       {lines.length ? (
         <ul className="mt-3 space-y-2" aria-label="هيتضاف للعقد">
           {lines.map((l, i) => (
             <li key={i} className="flex items-center justify-between gap-2 rounded-[10px] border border-success bg-success-tint px-3 py-2">
-              <span>+ {describeLine(fullTree, l)}</span>
+              <span>+ {describeLine(tree, l)}</span>
               <Button size="icon" variant="ghost" aria-label="شيل" onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>
                 <Trash2 />
               </Button>

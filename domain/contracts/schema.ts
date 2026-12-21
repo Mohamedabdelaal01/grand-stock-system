@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { outsideItemSchema } from "./outside";
 import { normalizeDigits, phoneSchema, qtySchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 
 export const contractLineSchema = z
@@ -26,7 +27,8 @@ export const daySchema = z
   .transform((s) => normalizeDigits(s).trim())
   .pipe(z.union([z.literal("").transform(() => null), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "التاريخ غلط" })]));
 
-export const contractRequestSchema = z.object({
+export const contractRequestSchema = z
+  .object({
   requestId: requestIdSchema,
   contractNumber: z
     .string()
@@ -37,7 +39,9 @@ export const contractRequestSchema = z.object({
   notes: z.string().trim().max(1000).optional().nullable(),
   /** Follow-up 03 B: "ميعاد التسليم المتفق عليه مع العميل" (YYYY-MM-DD, Cairo day). */
   promisedDeliveryDate: daySchema.nullish(),
-  lines: z.array(contractLineSchema).min(1, { message: "ضيف قطعة واحدة على الأقل" }).max(40),
+  lines: z.array(contractLineSchema).max(40).default([]),
+  /** DECISIONS 119: «تصنيع» and «من المعرض – خارج السيستم» lines (made and handed over by the old system). */
+  outside: z.array(outsideItemSchema).max(20).default([]),
   /**
    * What the review step showed as "موجود" for each piece of each line (lineRef = "<lineIndex>:<pieceSkuId>").
    * The server holds stock as usual, then reports any difference (TAKEN / BECAME_AVAILABLE).
@@ -46,7 +50,8 @@ export const contractRequestSchema = z.object({
     .array(z.object({ lineRef: z.string().max(80), pieceSkuId: uuidSchema, expected: z.number().int().min(0).max(5000) }))
     .max(400)
     .optional(),
-});
+  })
+  .refine((c) => c.lines.length + c.outside.length > 0, { message: "ضيف قطعة واحدة على الأقل", path: ["lines"] });
 
 export type ContractRequestInput = z.input<typeof contractRequestSchema>;
 export type ContractLineInput = z.infer<typeof contractLineSchema>;

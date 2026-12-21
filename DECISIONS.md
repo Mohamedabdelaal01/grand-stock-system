@@ -699,3 +699,25 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     LIVING-CALIVAR, LIVING-NERO; محمد علي — LIVING-NINJA, LIVING-NEW-WARDA; CORNER-BASMA by hand.
     Open NEW upholstery requests with no supplier take their model's. A database seeded later
     from scratch starts without them (set them in the catalog).
+
+119. **Standard only: custom work stays in the old system, the new one counts its factory room**
+    (owner 2026-12-21: "السيستم دا للاستاندرات فقط … يتحسبو في الانتاج بس انها بتاخد مساحة من
+    قدرة المصنع … هيسلموها من السيستم القديم اللي هو الشيت"). The contract form (new and edit)
+    offers no «لون خاص» and lists no custom-colour variants (`catalogTree({ standardOnly })`); the
+    service still accepts old custom variants. A contract may carry outside lines
+    (`contract_outside_items`, `domain/contracts/outside.ts`):
+    - «تصنيع» (MADE): category, طقم or قطعة, qty, note. Never held, received or delivered. It takes
+      room in its division — wood: the daily queue (`divisionSchedule`, a set = 1, a piece = a
+      fifth, `outsidePieceShare`); upholstery: the supplier's week once the upholstery manager
+      picks him and presses «اتطلب من المورد» (`orderOutsideFromSupplier`, `supplierLoads`) — from
+      the moment the contract counts (near contract at once; far one after its branch manager's
+      approval) until «خلصت» / «المورد بعته» (`finishOutside`). Owner: "لو في العقد حتة تصنيع خاص
+      هيبقي تسليم العقد كله بعد ٣٠ يوم": the earliest delivery of the whole contract is
+      `outsideMadeDays` (30, admin settings) from the contract day.
+    - «من المعرض – خارج السيستم» (DISPLAY): a displayed piece of a model not on the system, sold as
+      it is, from the own or any other showroom (owner: "تبقي موجودة في كل الفروع و مش موجود عدد
+      ليها … ويقدر معرض ياخدها من معرض تاني"). No count, no factory room, no date rule; another
+      showroom's manager is told. Closed with the contract's delivery.
+    The factory page lists open «تصنيع» lines (no customer data). Cancelling the contract cancels
+    them. A contract with outside lines only owes the warehouse nothing (neither "ناقصة" nor
+    "جاهزة"); housekeeping closes it DELIVERED on its promised day once every «تصنيع» line is done.

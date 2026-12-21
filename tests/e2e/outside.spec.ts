@@ -1,0 +1,78 @@
+import { expect, test, type Page } from "@playwright/test";
+import { addContractLine, go, login, sql, uniq } from "./helpers";
+
+/** SHOTS_DIR=… saves the screens shown to the owner. */
+const shot = async (page: Page, name: string) => {
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png`, fullPage: true });
+};
+
+/**
+ * Owner 2026-12-21 (DECISIONS 119): no «لون خاص» in the contract form; a «تصنيع» line (made and
+ * handed over by the old system) pushes the whole contract to 30 days and takes room in the wood
+ * queue until the factory presses «خلصت»; «من المعرض – خارج السيستم» names another showroom.
+ */
+test("sales adds «تصنيع» and «من المعرض» lines; the wood factory counts the set and presses «خلصت»", async ({ browser }) => {
+  const sales = await login(browser, "sales.mad");
+  await go(sales, "/contracts/new", "#cn");
+  const number = uniq("OUT");
+  await sales.locator("#cn").fill(number);
+  await sales.locator("#cname").fill("عميل التصنيع الخاص");
+  await sales.locator("#cphone").fill("01012345678");
+  await sales.getByRole("button", { name: "التالي: القطع" }).click();
+
+  const [w] = await sql<{ model_id: string; variant_id: string }>(
+    `SELECT m.id model_id, v.id variant_id FROM variants v JOIN product_models m ON m.id = v.model_id
+       JOIN categories c ON c.id = m.category_id JOIN factory_divisions d ON d.id = c.division_id
+       JOIN finishes f ON f.id = v.finish_id
+      WHERE d.code = 'UPH' AND v.is_active AND m.is_active AND f.code NOT LIKE 'C-%' AND f.code <> 'X-OTHER'
+        AND EXISTS (SELECT 1 FROM piece_skus ps WHERE ps.variant_id = v.id AND ps.is_active)
+      ORDER BY m.code LIMIT 1`,
+  );
+  // The finish list offers no «لون خاص» any more.
+  const [m] = await sql<{ code: string }>("SELECT code FROM product_models WHERE id = $1", [w!.model_id]);
+  await sales.locator("#model-search").fill(m!.code);
+  await sales.locator(`[role="option"][data-model-id="${w!.model_id}"]`).click();
+  await expect(sales.getByTestId("draft").last().locator('select[id^="finish-"] option', { hasText: "لون خاص" })).toHaveCount(0);
+  await sales.getByRole("button", { name: /^شيل / }).click();
+  await addContractLine(sales, { modelId: w!.model_id, variantId: w!.variant_id, qty: 1 });
+
+  const [bed] = await sql<{ id: string }>("SELECT id FROM categories WHERE name_ar = 'غرف نوم'");
+  await sales.getByRole("radio", { name: "تصنيع" }).click();
+  await sales.locator("#out-cat").selectOption(bed!.id);
+  await sales.getByText("قطعة لوحدها").click();
+  await sales.locator("#out-note").fill("سرير لون جوز غامق");
+  await shot(sales, "01-add-made");
+  await sales.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
+
+  const [hlw] = await sql<{ id: string }>("SELECT id FROM locations WHERE code = 'HLW'");
+  const [living] = await sql<{ id: string }>("SELECT id FROM categories WHERE name_ar = 'انتريهات'");
+  await sales.getByRole("radio", { name: "من المعرض – خارج السيستم" }).click();
+  await sales.locator("#out-cat").selectOption(living!.id);
+  await sales.locator("#out-place").selectOption(hlw!.id);
+  await sales.locator("#out-note").fill("فوتيه هزاز معروض");
+  await sales.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
+  await expect(sales.getByTestId("outside-line")).toHaveCount(2);
+  await shot(sales, "02-lines");
+
+  await sales.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await expect(sales.getByText(/علشان فيه تصنيع خاص \(30 يوم\)/)).toBeVisible();
+  const min = (await sales.locator("#cpromised").getAttribute("min"))!;
+  const days = Math.round((Date.parse(min) - Date.parse(new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date()))) / 86400000);
+  expect(days).toBe(30);
+  await expect(sales.getByTestId("outside-review")).toContainText("مدير فرع حلوان هيوصله إشعار");
+  await shot(sales, "03-review");
+  await sales.getByRole("button", { name: "ابعت لمدير الفرع" }).click();
+  await expect(sales).toHaveURL(/\/contracts\/[0-9a-f-]+/);
+  await expect(sales.getByTestId("contract-outside").filter({ visible: true })).toContainText("سرير لون جوز غامق");
+  await shot(sales, "04-contract");
+
+  // The wood factory counts a fifth of a set and finishes it.
+  const wood = await login(browser, "factory.wood");
+  await go(wood, "/factory", "main");
+  const row = wood.getByTestId("outside-made").filter({ visible: true }).locator("li", { hasText: number });
+  await expect(row).toContainText("0.2");
+  await shot(wood, "05-factory");
+  await row.getByRole("button", { name: "خلصت" }).click();
+  await expect(wood.getByText("اتسجّل إنه خلص")).toBeVisible();
+  await expect(wood.getByTestId("outside-made").filter({ visible: true }).locator("li", { hasText: number })).toHaveCount(0);
+});

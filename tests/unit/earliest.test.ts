@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { earliestDelivery, leadDays } from "@/domain/contracts/earliest";
+import { OUTSIDE_MADE_LABEL, earliestDelivery, leadDays } from "@/domain/contracts/earliest";
+import { outsideLabel, outsideSets } from "@/domain/contracts/outside";
 
 const settings = { leadDaysWoodStandard: 7, leadDaysWoodCustom: 15, leadDaysUph: 10 };
 
@@ -29,5 +30,20 @@ describe("earliest delivery (owner 2026-12-19, DECISIONS 101)", () => {
     expect(queued).toMatchObject({ day: "2030-01-13", queueDay: "2030-01-13" });
     // Zero days still means tomorrow at the earliest.
     expect(earliestDelivery({ today: "2030-01-01", settings: { leadDaysWoodStandard: 0, leadDaysWoodCustom: 0, leadDaysUph: 0 }, short: [{ label: "x", divisionCode: "WOOD", custom: false }] }).day).toBe("2030-01-02");
+  });
+});
+
+describe("«تصنيع» lines (DECISIONS 119)", () => {
+  it("push the earliest day to outsideMadeDays and name the wait", () => {
+    const r = earliestDelivery({ today: "2030-01-01", settings, short: [{ label: "سرير", divisionCode: "UPH", custom: false }], outsideMadeDays: 30 });
+    expect(r).toMatchObject({ day: "2030-01-31", longest: { label: OUTSIDE_MADE_LABEL, days: 30 } });
+    expect(earliestDelivery({ today: "2030-01-01", settings, short: [], outsideMadeDays: null }).day).toBe("2030-01-02");
+  });
+  it("count a whole set as 1 and a piece as a fifth; «من المعرض» takes nothing", () => {
+    expect(outsideSets({ kind: "MADE", isPiece: false, qty: 2 })).toBe(2);
+    expect(outsideSets({ kind: "MADE", isPiece: true, qty: 3 })).toBe(0.6);
+    expect(outsideSets({ kind: "DISPLAY", isPiece: false, qty: 1 })).toBe(0);
+    expect(outsideLabel({ kind: "DISPLAY", isPiece: false, qty: 1 }, "انتريهات", "فرع حلوان")).toBe("انتريهات من معرض حلوان — × 1");
+    expect(outsideLabel({ kind: "MADE", isPiece: true, qty: 1 }, "غرف نوم")).toBe("غرف نوم تصنيع — قطعة × 1");
   });
 });

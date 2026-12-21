@@ -28,6 +28,7 @@ import { applyPromisedDate } from "./promised-date";
 import { DELIVERED_RELEASE_REASON, contractMachine } from "./state";
 import { farReserveFrom, isDeferred, sendFarToFactory } from "./far";
 import { approveShortages } from "./shortages";
+import { cancelOutsideItems, insertOutsideItems, notifyOutsideToFactory, outsideLabel, outsideNeeds, resolveOutside, type ResolvedOutside } from "./outside";
 import {
   afterBorrowApproved,
   afterBorrowReleased,
@@ -86,9 +87,11 @@ async function loadVariants(db: Db, variantIds: string[]) {
  * R2 review step: for each piece, how many exist now ("موجود — هيتمسك") and how many are
  * short ("ناقص — مدير الفرع هيطلب تصنيعه"). Read-only; the real hold happens on submit.
  */
-export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRequestInput, "lines"> & { promisedDeliveryDate?: string | null }) {
+export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRequestInput, "lines" | "outside"> & { promisedDeliveryDate?: string | null }) {
   assertCan(actor, "contract.create");
   const lines = contractRequestSchema.shape.lines.parse(raw.lines);
+  const outside = await resolveOutside(db, contractRequestSchema.shape.outside.parse(raw.outside));
+  if (!lines.length && !outside.length) throw new DomainError("ضيف قطعة واحدة على الأقل");
   const settings = await getSettings(db);
   const promised = raw.promisedDeliveryDate ? daySchema.safeParse(raw.promisedDeliveryDate) : null;
   const reserveFrom = farReserveFrom(promised?.success ? promised.data : null, settings);
@@ -167,8 +170,9 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     p.short = p.qty - p.willHold;
     used.set(usedKey, already + couldHold);
   }
+  // The factory note is about short standard pieces; «تصنيع» lines only move the earliest day.
   const factory = await shortageFactoryDays(db, pieces, variants);
-  const earliest = await earliestFor(db, settings, pieces.map((p) => ({ ...p, short: shortIfHeld.get(p.key) ?? 0 })), variants);
+  const earliest = await earliestFor(db, settings, pieces.map((p) => ({ ...p, short: shortIfHeld.get(p.key) ?? 0 })), variants, outside);
   const promisedDay = promised?.success ? promised.data : null;
   return {
     pieces,
@@ -177,7 +181,21 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     far: reserveFrom ? { reserveFrom, days: settings.farContractDays } : null,
     factory: factory.map((f) => ({ ...f, tooEarly: !!promisedDay && promisedDay < f.deliveryDay })),
     earliest,
+    outside: outside.map((o) => previewOutside(o)),
   };
+}
+
+/** DECISIONS 119: an outside line in the review step. */
+export interface PreviewOutside {
+  kind: "MADE" | "DISPLAY";
+  label: string;
+  note: string;
+  /** Showroom of a «من المعرض» line that is not the contract's own (its manager is told). */
+  otherPlace: string | null;
+}
+
+function previewOutside(o: ResolvedOutside): PreviewOutside {
+  return { kind: o.kind, label: outsideLabel(o, o.categoryName, o.placeName), note: o.note, otherPlace: o.kind === "DISPLAY" ? o.placeName : null };
 }
 
 export const CUSTOM_FROM_DISPLAY = "القطع اللي بلون خاص بتتصنع في المصنع للعقد، مش بتتاخد من المعروض";
@@ -188,6 +206,7 @@ async function earliestFor(
   settings: Awaited<ReturnType<typeof getSettings>>,
   pieces: PreviewPiece[],
   variants: Awaited<ReturnType<typeof loadVariants>>,
+  outside: ResolvedOutside[] = [],
 ): Promise<EarliestDelivery> {
   const short: { label: string; divisionCode: string; custom: boolean }[] = [];
   const divisionOf = new Map<string, string>();
@@ -197,8 +216,15 @@ async function earliestFor(
     if (!divisionOf.has(v.id)) divisionOf.set(v.id, (await divisionForVariant(db, v.id)).code);
     short.push({ label: `${p.pieceName} ${p.modelName}${p.custom ? " لون خاص" : ""}`, divisionCode: divisionOf.get(v.id)!, custom: p.custom });
   }
-  const queue = short.length ? await shortageFactoryDays(db, pieces, variants) : [];
-  return earliestDelivery({ today: cairoToday(), settings, short, queueReadyDays: queue.map((q) => q.readyDay) });
+  const made = outside.some((o) => o.kind === "MADE");
+  const queue = short.length || made ? await shortageFactoryDays(db, pieces, variants, outside) : [];
+  return earliestDelivery({
+    today: cairoToday(),
+    settings,
+    short,
+    queueReadyDays: queue.map((q) => q.readyDay),
+    outsideMadeDays: made ? settings.outsideMadeDays : null,
+  });
 }
 
 /**
@@ -209,8 +235,10 @@ async function shortageFactoryDays(
   db: Db,
   pieces: PreviewPiece[],
   variants: Awaited<ReturnType<typeof loadVariants>>,
+  outside: ResolvedOutside[] = [],
 ): Promise<PreviewFactory[]> {
-  const needs: { divisionId: string; sets: number }[] = [];
+  // DECISIONS 119: «تصنيع» lines take room in their division like short pieces.
+  const needs: { divisionId: string; sets: number }[] = outsideNeeds(outside);
   const divisionOf = new Map<string, string>();
   for (const p of pieces) {
     if (p.short <= 0) continue;
@@ -286,6 +314,8 @@ export interface ContractRequestResult {
   borrowed: number;
   /** Automatic production requests made now for the missing pieces (manager's own contract). */
   factoryRequests: number;
+  /** DECISIONS 119: outside lines written now. */
+  outside: number;
 }
 
 /**
@@ -329,7 +359,7 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
       }
       // Owner 2026-12-19 (DECISIONS 101): never before the earliest day we can deliver.
       if (input.promisedDeliveryDate) {
-        const { earliest } = await previewContract(tx, actor, { lines: input.lines });
+        const { earliest } = await previewContract(tx, actor, { lines: input.lines, outside: input.outside });
         if (input.promisedDeliveryDate < earliest.day) {
           throw new DomainError(`أقرب ميعاد تسليم متاح ${weekdayLabel(earliest.day)} — اختار اليوم ده أو بعده`, "PROMISED_TOO_EARLY");
         }
@@ -483,6 +513,10 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
         pieces.push({ lineRef: `${lineIndex}:${e.pieceSkuId}`, pieceSkuId: e.pieceSkuId, qty: e.qty, held: got, short: e.qty - got });
       }
     }
+    // DECISIONS 119: «تصنيع» / «من المعرض» lines (the old system makes and hands them over).
+    const outsideRows = input.outside.length
+      ? await insertOutsideItems(tx, actor, await tx.contract.findUniqueOrThrow({ where: { id: contractId } }), input.outside)
+      : [];
     for (const [fromId, b] of borrowReservations) {
       await notifyBorrowRequested(tx, { fromLocationId: fromId, fromName: b.name, branchName: branch.nameAr, contractNumber: input.contractNumber, models: b.models.join("، "), holdHours: settings.approvalHoldHours });
     }
@@ -510,7 +544,9 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
         await notifyUsers(tx, await usersWithPermission(tx, "reservation.decide", branchId), {
           type: "contract.far_pending",
           titleAr: `عقد ${contractNo} تسليمه بعيد ومستني موافقتك`,
-          bodyAr: `${actor.nameAr} سجّل ${short} قطعة — مش هتتمسك من المخزن. وافق عشان تتبعت للمصنع، وهتتحجز أوتوماتيك يوم ${dayLabel(reserveFrom)}`,
+          bodyAr: short
+            ? `${actor.nameAr} سجّل ${short} قطعة — مش هتتمسك من المخزن. وافق عشان تتبعت للمصنع، وهتتحجز أوتوماتيك يوم ${dayLabel(reserveFrom)}`
+            : `${actor.nameAr} سجّل عقد فيه ${outsideRows.length} سطر خارج السيستم — وافق عشان التصنيع يتحسب في طاقة المصنع`,
           link: "/inbox",
         });
       }
@@ -530,6 +566,13 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
                 wa: { params: [contractNo, firstName(actor.nameAr), held, cairoTime(new Date(Date.now() + settings.approvalHoldHours * 3600_000))], path: "inbox" },
               }
             : { event: "contract.shortage_needs_request" as const, wa: { params: [contractNo, short], path: link } }),
+        });
+      } else if (outsideRows.length && !heldBorrowed) {
+        await notifyUsers(tx, managers, {
+          type: "contract.outside",
+          titleAr: `عقد ${contractNo} اتسجّل وكله خارج السيستم`,
+          bodyAr: `${actor.nameAr} — ${outsideRows.length} سطر بيتعمل ويتسلّم من السيستم القديم`,
+          link,
         });
       } else if (heldBorrowed) {
         await notifyUsers(tx, managers, {
@@ -573,8 +616,11 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
         });
       }
     }
+    // A near contract's «تصنيع» lines take factory room at once (a far one's on approval).
+    if (outsideRows.length && !reserveFrom) await notifyOutsideToFactory(tx, contractId, outsideRows.map((o) => o.id));
     await emit(tx, { type: "reservation", ids: [contractId], branchId });
     await emit(tx, { type: "stock", ids: [...new Set(pieces.map((p) => p.pieceSkuId))] });
+    if (outsideRows.some((o) => o.kind === "MADE")) await emit(tx, { type: "production" });
 
     return {
       contractId,
@@ -589,6 +635,7 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
       far: reserveFrom ? { reserveFrom, sentToFactory } : null,
       borrowed: heldBorrowed,
       factoryRequests,
+      outside: outsideRows.length,
     };
   }
 }
@@ -889,6 +936,7 @@ export async function cancelContract(actor: Actor, input: { requestId: string; c
       }
     }
     const prodChanges = await onContractCancelled(tx, actor, c, input.reason);
+    await cancelOutsideItems(tx, actor, c.id);
     if (partly) {
       const reqs = await tx.contractRequirement.findMany({ where: { contractId: c.id } });
       for (const r of reqs) {

@@ -13,7 +13,7 @@ import { resolveColorVariants } from "@/domain/catalog/colors";
 import type { ColorPart } from "@/domain/catalog/color-spec";
 import { editContract, type EditContractInput } from "@/domain/contracts/edit";
 
-export async function previewContractAction(input: Pick<ContractRequestInput, "lines"> & { requestId: string; promisedDeliveryDate?: string | null }) {
+export async function previewContractAction(input: Pick<ContractRequestInput, "lines" | "outside"> & { requestId: string; promisedDeliveryDate?: string | null }) {
   return act((a) => previewContract(prisma, a, input), []);
 }
 /** Contract, production and opening-balance forms: the model in the typed colours, created on first use. */

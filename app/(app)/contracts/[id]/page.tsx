@@ -6,6 +6,7 @@ import { getContract } from "@/domain/queries/contracts";
 import { expireOverdueFor } from "@/domain/contracts/service";
 import { isDomainError } from "@/domain/core/errors";
 import { PageHeader, Section, Code } from "@/components/domain/page";
+import { contractOutsideItems } from "@/domain/contracts/outside";
 import { ContractProgress } from "@/components/domain/contract-progress";
 import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, ReworkBadge, ToneBadge } from "@/components/domain/status-badge";
 import { ConfirmAction } from "@/components/domain/confirm-action";
@@ -63,7 +64,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
   // DECISIONS 93: other showrooms that display the short pieces (the CEO approves taking them).
   const canBorrow = open && bm("shortage.fillFromStock") && !isDeferred(c);
   const deliveredPieces = c.pieces.reduce((a, p) => a + p.qtyDelivered, 0);
-  const [returns, canReturn, free, settings, state, trail, elsewhere, dates, handovers, dateChanges, edits, maintenance] = await Promise.all([
+  const [returns, canReturn, free, settings, state, trail, elsewhere, dates, handovers, dateChanges, edits, maintenance, outside] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
     open && bm("shortage.fillFromStock") ? freeCounts(prisma, fillable.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
@@ -76,6 +77,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
     promisedDateChanges(c.id),
     contractChanges(c.id),
     can(actor, "maintenance.view") ? listMaintenance(actor, "all", { contractId: c.id }).then((r) => r.rows) : Promise.resolve([]),
+    contractOutsideItems(c.id),
   ]);
   const milestones = dates.get(c.id);
   // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
@@ -276,9 +278,36 @@ export default async function ContractPage({ params, searchParams }: { params: P
         </Section>
       ) : null}
 
-      <Section title="القطع">
-        <ContractProgress pieces={c.pieces} />
-      </Section>
+      {c.pieces.length || !outside.length ? (
+        <Section title="القطع">
+          <ContractProgress pieces={c.pieces} />
+        </Section>
+      ) : null}
+
+      {outside.length ? (
+        <Section title={`خارج السيستم (${outside.length})`}>
+          <p className="mb-2 text-[15px] text-ink-2">بيتعمل ويتسلّم من السيستم القديم مع باقي العقد. «تصنيع» بياخد مكانه في طاقة المصنع لحد ما المصنع يخلّصه.</p>
+          <ul className="space-y-2" data-testid="contract-outside">
+            {outside.map((o) => (
+              <li key={o.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium">{o.label}</p>
+                  <ToneBadge tone={o.status === "DONE" ? "done" : o.status === "CANCELLED" ? "cancelled" : o.kind === "MADE" ? "prod" : "display"}>
+                    {o.status === "DONE"
+                      ? o.kind === "MADE" ? "المصنع خلّصه" : "اتسلّم"
+                      : o.status === "CANCELLED"
+                        ? "اتلغى"
+                        : o.kind === "MADE"
+                          ? o.ordered ? `عند ${o.supplier}` : "في المصنع"
+                          : "في المعرض"}
+                  </ToneBadge>
+                </div>
+                <p className="text-[15px]">{o.note}</p>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       {open && (bm("shortage.fillFromStock") || bm("production.create")) && shortVariants.length ? (
         <Section

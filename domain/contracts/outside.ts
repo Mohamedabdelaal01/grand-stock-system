@@ -1,0 +1,406 @@
+/**
+ * Owner 2026-12-21 (DECISIONS 119): the new system is for standard models only. Anything special
+ * (a custom colour, a model that is not on the system) is made and handed over by the old system
+ * (the sheet). A contract may still name it as an "outside" line so the factory's room is right:
+ *
+ * - «تصنيع» (MADE): a whole set or a single piece of a category. It takes room in its division
+ *   (wood: the daily queue, a piece = a fifth of a set; upholstery: the supplier it is ordered
+ *   from) until the factory presses «خلصت» / «المورد بعته». The whole contract is then delivered
+ *   together, never before `outsideMadeDays` (30) from the contract day.
+ * - «من المعرض – خارج السيستم» (DISPLAY): a displayed piece of a model that is not on the
+ *   system, sold as it is, from any showroom. No counts, no factory room, no date rule; that
+ *   showroom's manager is told.
+ *
+ * Neither is held, received by the warehouse or scanned at delivery.
+ */
+import { z } from "zod";
+import { prisma, withTx, type Db, type Tx } from "@/lib/db";
+import type { Actor } from "@/domain/core/actor";
+import { SYSTEM_ACTOR } from "@/domain/core/actor";
+import { audit } from "@/domain/core/audit";
+import { DomainError, NotFoundError } from "@/domain/core/errors";
+import { emit } from "@/domain/core/events";
+import { idempotent } from "@/domain/core/idempotency";
+import { branchManagers, factoryManagers, notifyUsers } from "@/domain/core/notify";
+import { getSettings } from "@/domain/core/settings";
+import { qtySchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
+import { outsidePieceShare, supplierDivisions } from "@/config/company";
+import { assertCan } from "@/lib/permissions";
+import { assertDivisionAccess, divisionCodeForCategory } from "@/domain/factory/divisions";
+import { contractMachine } from "./state";
+import { cairoToday, dayLabel, isoOf } from "./dates";
+import type { Prisma } from "@/lib/generated/prisma/client";
+
+export const outsideItemSchema = z
+  .object({
+    kind: z.enum(["MADE", "DISPLAY"]),
+    categoryId: uuidSchema,
+    /** MADE: a single piece (a fifth of a set) instead of a whole set. */
+    isPiece: z.boolean().default(false),
+    qty: qtySchema.default(1),
+    note: z.string().trim().min(2, { message: "اكتب ملاحظة (الموديل واللون)" }).max(300, { message: "الملاحظة طويلة أوي" }),
+    /** DISPLAY: the showroom the piece stands in (own or another). */
+    displayLocationId: uuidSchema.nullish(),
+  })
+  .refine((i) => i.kind !== "DISPLAY" || !!i.displayLocationId, { message: "اختار المعرض اللي فيه القطعة", path: ["displayLocationId"] });
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+export type OutsideItemInput = z.infer<typeof outsideItemSchema>;
+
+/** Sets a MADE line takes from its division (a whole set = 1, a piece = a fifth). Pure. */
+export function outsideSets(i: { kind: string; isPiece: boolean; qty: number }): number {
+  if (i.kind !== "MADE") return 0;
+  return round(i.qty * (i.isPiece ? outsidePieceShare : 1));
+}
+
+/** "غرف نوم تصنيع — طقم × 1" / "انتريهات من معرض فيصل — × 1". */
+export function outsideLabel(i: { kind: string; isPiece: boolean; qty: number }, categoryName: string, placeName?: string | null): string {
+  if (i.kind === "MADE") return `${categoryName} تصنيع — ${i.isPiece ? "قطعة" : "طقم"} × ${i.qty}`;
+  return `${categoryName} من ${placeName ? `معرض ${placeName.replace(/^فرع\s+/, "")}` : "المعرض"} — × ${i.qty}`;
+}
+
+export const OUTSIDE_KIND_AR = { MADE: "تصنيع", DISPLAY: "من المعرض – خارج السيستم" } as const;
+export const OUTSIDE_STATUS_AR = { OPEN: "مفتوح", DONE: "خلص", CANCELLED: "اتلغى" } as const;
+
+/** The division a category's «تصنيع» goes to (its division, else the mapped one). */
+async function divisionOfCategory(db: Db, category: { nameAr: string; divisionId: string | null }) {
+  if (category.divisionId) return category.divisionId;
+  const d = await db.factoryDivision.findUnique({ where: { code: divisionCodeForCategory(category.nameAr) } });
+  if (!d) throw new DomainError("أقسام المصنع مش متسجلة — كلّم الأدمن");
+  return d.id;
+}
+
+/** Check outside lines and give each its category, division and showroom names (no writes). */
+export async function resolveOutside(db: Db, items: OutsideItemInput[]) {
+  if (!items.length) return [];
+  const [categories, places] = await Promise.all([
+    db.category.findMany({ where: { id: { in: items.map((i) => i.categoryId) } }, include: { division: true } }),
+    db.location.findMany({ where: { id: { in: items.flatMap((i) => (i.displayLocationId ? [i.displayLocationId] : [])) } } }),
+  ]);
+  const out = [];
+  for (const i of items) {
+    const cat = categories.find((c) => c.id === i.categoryId);
+    if (!cat || !cat.isActive) throw new DomainError("القسم ده مش موجود أو موقوف", "BAD_CATEGORY");
+    if (i.kind === "MADE") {
+      const divisionId = await divisionOfCategory(db, cat);
+      const division = cat.division ?? (await db.factoryDivision.findUniqueOrThrow({ where: { id: divisionId } }));
+      out.push({ ...i, displayLocationId: null, categoryName: cat.nameAr, divisionId, divisionCode: division.code, placeName: null as string | null });
+    } else {
+      const place = places.find((p) => p.id === i.displayLocationId);
+      if (!place || place.type !== "BRANCH" || !place.isActive) throw new DomainError("اختار معرض صحيح", "BAD_PLACE");
+      out.push({ ...i, isPiece: false, categoryName: cat.nameAr, divisionId: null as string | null, divisionCode: null as string | null, placeName: place.nameAr });
+    }
+  }
+  return out;
+}
+
+export type ResolvedOutside = Awaited<ReturnType<typeof resolveOutside>>[number];
+
+/** Per division, the sets the contract's «تصنيع» lines would take. */
+export function outsideNeeds(items: Pick<ResolvedOutside, "kind" | "isPiece" | "qty" | "divisionId">[]) {
+  return items.filter((i) => i.kind === "MADE" && i.divisionId).map((i) => ({ divisionId: i.divisionId!, sets: outsideSets(i) }));
+}
+
+/**
+ * Write a contract's outside lines (inside the registering transaction) and tell the managers of
+ * other showrooms whose displayed piece was sold.
+ */
+export async function insertOutsideItems(
+  tx: Tx,
+  actor: Actor,
+  contract: { id: string; contractNumber: string; branchId: string; promisedDeliveryDate: Date | null },
+  items: OutsideItemInput[],
+) {
+  const resolved = await resolveOutside(tx, items);
+  if (!resolved.length) return [];
+  const created = [];
+  for (const r of resolved) {
+    created.push(
+      await tx.contractOutsideItem.create({
+        data: {
+          contractId: contract.id,
+          kind: r.kind,
+          categoryId: r.categoryId,
+          divisionId: r.divisionId,
+          isPiece: r.kind === "MADE" ? r.isPiece : false,
+          qty: r.qty,
+          note: r.note,
+          displayLocationId: r.displayLocationId ?? null,
+          createdBy: actor.id,
+        },
+      }),
+    );
+  }
+  await audit(tx, actor, "contract.outside_add", "contract", contract.id, null, {
+    items: resolved.map((r) => ({ kind: r.kind, category: r.categoryName, isPiece: r.isPiece, qty: r.qty, note: r.note, place: r.placeName })),
+  });
+  const branch = await tx.location.findUniqueOrThrow({ where: { id: contract.branchId }, select: { nameAr: true } });
+  const promised = contract.promisedDeliveryDate ? ` — ميعاد التسليم ${dayLabel(contract.promisedDeliveryDate)}` : "";
+  const byPlace = new Map<string, ResolvedOutside[]>();
+  for (const r of resolved) {
+    if (r.kind !== "DISPLAY" || r.displayLocationId === contract.branchId) continue;
+    byPlace.set(r.displayLocationId!, [...(byPlace.get(r.displayLocationId!) ?? []), r]);
+  }
+  for (const [placeId, list] of byPlace) {
+    await notifyUsers(tx, await branchManagers(tx, placeId), {
+      type: "contract.outside_display",
+      titleAr: `قطعة معروضة عندك اتباعت في عقد ${contract.contractNumber} (${branch.nameAr})`,
+      bodyAr: `${list.map((r) => `${r.categoryName}: ${r.note}${r.qty > 1 ? ` × ${r.qty}` : ""}`).join("، ")}. بتتسلّم من السيستم القديم${promised}`,
+    });
+  }
+  return created;
+}
+
+/**
+ * The factory hears of a contract's «تصنيع» lines once they take room (no customer data): on a
+ * near contract at once, on a far one when its branch manager approves. `ids` limits it to new lines.
+ */
+export async function notifyOutsideToFactory(tx: Tx, contractId: string, ids?: string[]) {
+  const made = await tx.contractOutsideItem.findMany({
+    where: { contractId, kind: "MADE", status: "OPEN", ...(ids ? { id: { in: ids } } : {}) },
+    include: { category: true, contract: { select: { contractNumber: true, promisedDeliveryDate: true, branch: { select: { nameAr: true } } } } },
+  });
+  const byDivision = new Map<string, typeof made>();
+  for (const m of made) byDivision.set(m.divisionId!, [...(byDivision.get(m.divisionId!) ?? []), m]);
+  for (const [divisionId, list] of byDivision) {
+    const c = list[0]!.contract;
+    await notifyUsers(tx, await factoryManagers(tx, divisionId), {
+      type: "contract.outside_made",
+      titleAr: `تصنيع خاص جديد — عقد ${c.contractNumber} (${c.branch.nameAr})`,
+      bodyAr: `${list.map((m) => `${outsideLabel(m, m.category.nameAr)}: ${m.note}`).join("، ")}. بيتعمل ويتسلّم من السيستم القديم، وبياخد مكانه في طاقة المصنع لحد ما تدوس «خلصت»${c.promisedDeliveryDate ? ` — ميعاد العميل ${dayLabel(c.promisedDeliveryDate)}` : ""}`,
+      link: "/factory",
+    });
+  }
+}
+
+/**
+ * Prisma filter: «تصنيع» lines that take factory room now — open, on a contract that is not
+ * cancelled and not waiting for (or refused by) its branch manager's approval.
+ */
+export const countingOutsideWhere = {
+  kind: "MADE",
+  status: "OPEN",
+  contract: {
+    status: { not: "CANCELLED" },
+    farRejectedAt: null,
+    OR: [{ reserveFrom: null }, { farApprovedAt: { not: null } }, { farReservedAt: { not: null } }],
+  },
+} satisfies Prisma.ContractOutsideItemWhereInput;
+
+const queueInclude = {
+  category: { select: { nameAr: true } },
+  contract: { select: { contractNumber: true, farApprovedAt: true, promisedDeliveryDate: true, branch: { select: { nameAr: true } } } },
+} as const;
+
+/** The day a counting line joined its division's queue (approval, or its own day if later). */
+export function outsideSince(i: { createdAt: Date; contract: { farApprovedAt: Date | null } }): Date {
+  const a = i.contract.farApprovedAt;
+  return a && a > i.createdAt ? a : i.createdAt;
+}
+
+/** A division's counting «تصنيع» lines, for its queue (wood) — oldest first. */
+export async function outsideQueueItems(db: Db, divisionId: string) {
+  const rows = await db.contractOutsideItem.findMany({ where: { ...countingOutsideWhere, divisionId }, include: queueInclude });
+  return rows.map((r) => ({
+    id: r.id,
+    sets: outsideSets(r),
+    since: outsideSince(r),
+    contractNumber: r.contract.contractNumber,
+    branch: r.contract.branch.nameAr,
+    category: r.category.nameAr,
+    note: r.note,
+    isPiece: r.isPiece,
+    qty: r.qty,
+    promised: r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null,
+  }));
+}
+
+/** «تصنيع» lines finished today in a division (they used today's room). */
+export async function outsideDoneToday(db: Db, divisionId: string, today: string): Promise<number> {
+  const rows = await db.contractOutsideItem.findMany({
+    where: { kind: "MADE", divisionId, status: "DONE", doneAt: { gte: new Date(Date.now() - 36 * 3600_000) } },
+  });
+  return round(rows.filter((r) => r.doneAt && cairoToday(r.doneAt) === today).reduce((s, r) => s + outsideSets(r), 0));
+}
+
+/** Upholstery «تصنيع» lines ordered from a supplier and not sent yet (they count in his week). */
+export async function outsideAtSuppliers(db: Db) {
+  const rows = await db.contractOutsideItem.findMany({
+    where: { ...countingOutsideWhere, supplier: { not: null }, supplierOrderedAt: { not: null } },
+    orderBy: { supplierOrderedAt: "asc" },
+  });
+  return rows.map((r) => ({ id: r.id, supplier: r.supplier!.trim(), sets: outsideSets(r), orderedAt: r.supplierOrderedAt! }));
+}
+
+/** For the factory page: the «تصنيع» lines of the divisions the actor sees (no customer data). */
+export async function factoryOutsideItems(actor: Actor, divisionId: string | null) {
+  const own = actor.role === "FACTORY_MANAGER" && actor.factoryDivisionId ? actor.factoryDivisionId : null;
+  const div = own ?? divisionId;
+  const rows = await prisma.contractOutsideItem.findMany({
+    where: { ...countingOutsideWhere, ...(div ? { divisionId: div } : {}) },
+    include: { ...queueInclude, division: { select: { id: true, code: true, nameAr: true } } },
+  });
+  return rows
+    .map((r) => ({
+      id: r.id,
+      divisionId: r.divisionId!,
+      divisionCode: r.division!.code,
+      supplierFlow: (supplierDivisions as readonly string[]).includes(r.division!.code),
+      contractNumber: r.contract.contractNumber,
+      branch: r.contract.branch.nameAr,
+      category: r.category.nameAr,
+      isPiece: r.isPiece,
+      qty: r.qty,
+      sets: outsideSets(r),
+      note: r.note,
+      supplier: r.supplier,
+      orderedDay: r.supplierOrderedAt ? cairoToday(r.supplierOrderedAt) : null,
+      promised: r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null,
+      since: outsideSince(r).toISOString(),
+    }))
+    .sort((a, b) => (a.promised ?? "9999").localeCompare(b.promised ?? "9999") || a.since.localeCompare(b.since));
+}
+
+export type FactoryOutsideRow = Awaited<ReturnType<typeof factoryOutsideItems>>[number];
+
+async function lockItem(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT id FROM contract_outside_items WHERE id = ${id}::uuid FOR UPDATE`;
+  const item = await tx.contractOutsideItem.findUnique({ where: { id }, include: { contract: true, category: true, division: true } });
+  if (!item) throw new NotFoundError("السطر ده مش موجود");
+  return item;
+}
+
+export const outsideOrderSchema = z.object({ requestId: requestIdSchema, itemId: uuidSchema, supplier: z.string().trim().min(1, { message: "اختار المورد" }).max(40) });
+
+/** Upholstery «تصنيع»: «اتطلب من المورد» — from now on it counts in that supplier's week. */
+export async function orderOutsideFromSupplier(actor: Actor, raw: z.input<typeof outsideOrderSchema>) {
+  assertCan(actor, "production.advance", "الطلب من المورد لمدير المصنع بس");
+  const input = outsideOrderSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "outside.supplier_order", async (tx) => {
+    const item = await lockItem(tx, input.itemId);
+    if (item.kind !== "MADE" || !item.divisionId || !item.division) throw new DomainError("السطر ده مش تصنيع");
+    assertDivisionAccess(actor, item.divisionId);
+    if (!(supplierDivisions as readonly string[]).includes(item.division.code)) throw new DomainError("الطلب من المورد للانتريهات والركنات بس", "SUPPLIER_DIVISION");
+    if (item.status !== "OPEN") throw new DomainError("السطر ده خلص أو اتلغى");
+    if (item.supplierOrderedAt) throw new DomainError("ده اتطلب من المورد خلاص", "ALREADY_ORDERED");
+    if (!(await getSettings(tx)).suppliers.includes(input.supplier)) throw new DomainError("المورد ده مش في القايمة — الأدمن يزوده من الإعدادات", "UNKNOWN_SUPPLIER");
+    const now = new Date();
+    await tx.contractOutsideItem.update({ where: { id: item.id }, data: { supplier: input.supplier, supplierOrderedAt: now } });
+    await audit(tx, actor, "outside.supplier_order", "contract_outside_item", item.id, { supplier: item.supplier }, { supplier: input.supplier, supplierOrderedAt: now.toISOString() });
+    await emit(tx, { type: "production" });
+    return { supplier: input.supplier };
+  });
+}
+
+export const outsideDoneSchema = z.object({ requestId: requestIdSchema, itemId: uuidSchema });
+
+/** «خلصت» (wood) / «المورد بعته» (upholstery): the line stops taking factory room. */
+export async function finishOutside(actor: Actor, raw: z.input<typeof outsideDoneSchema>) {
+  assertCan(actor, "production.advance", "ده لمدير المصنع بس");
+  const input = outsideDoneSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "outside.done", async (tx) => {
+    const item = await lockItem(tx, input.itemId);
+    if (item.kind !== "MADE" || !item.divisionId || !item.division) throw new DomainError("السطر ده مش تصنيع");
+    assertDivisionAccess(actor, item.divisionId);
+    if (item.status !== "OPEN") throw new DomainError("السطر ده خلص أو اتلغى");
+    if ((supplierDivisions as readonly string[]).includes(item.division.code) && !item.supplierOrderedAt) {
+      throw new DomainError("اطلبه من المورد الأول", "NOT_ORDERED");
+    }
+    const now = new Date();
+    await tx.contractOutsideItem.update({ where: { id: item.id }, data: { status: "DONE", doneAt: now, doneBy: actor.id } });
+    await audit(tx, actor, "outside.done", "contract_outside_item", item.id, { status: "OPEN" }, { status: "DONE" });
+    await notifyUsers(tx, [item.contract.salesUserId, ...(await branchManagers(tx, item.contract.branchId))], {
+      type: "contract.outside_done",
+      titleAr: `${item.category.nameAr} تصنيع لعقد ${item.contract.contractNumber} خلص`,
+      bodyAr: `${item.note} — بيتسلّم من السيستم القديم`,
+      link: `/contracts/${item.contractId}`,
+    });
+    await emit(tx, { type: "production" });
+    await emit(tx, { type: "contract", ids: [item.contractId], branchId: item.contract.branchId });
+    return { status: "DONE" as const };
+  });
+}
+
+/** A contract was cancelled: its open outside lines stop (and stop taking factory room). */
+export async function cancelOutsideItems(tx: Tx, actor: Actor, contractId: string) {
+  const open = await tx.contractOutsideItem.findMany({ where: { contractId, status: "OPEN" }, include: { category: true } });
+  if (!open.length) return 0;
+  await tx.contractOutsideItem.updateMany({ where: { id: { in: open.map((o) => o.id) } }, data: { status: "CANCELLED" } });
+  await audit(tx, actor, "contract.outside_cancel", "contract", contractId, null, { items: open.map((o) => o.id) });
+  const made = [...new Set(open.filter((o) => o.kind === "MADE" && o.divisionId).map((o) => o.divisionId!))];
+  if (made.length) {
+    const c = await tx.contract.findUniqueOrThrow({ where: { id: contractId }, select: { contractNumber: true } });
+    await notifyUsers(tx, await factoryManagers(tx, made), {
+      type: "contract.outside_cancelled",
+      titleAr: `التصنيع الخاص لعقد ${c.contractNumber} اتلغى`,
+      bodyAr: open.filter((o) => o.kind === "MADE").map((o) => `${o.category.nameAr}: ${o.note}`).join("، "),
+      link: "/factory",
+    });
+  }
+  return open.length;
+}
+
+/** A contract was delivered: its «من المعرض» lines are handed over with it. */
+export async function closeDisplayItems(tx: Tx, contractId: string) {
+  await tx.contractOutsideItem.updateMany({ where: { contractId, kind: "DISPLAY", status: "OPEN" }, data: { status: "DONE", doneAt: new Date() } });
+}
+
+/**
+ * Housekeeping: a contract with outside lines only (nothing for the warehouse to deliver) closes
+ * on its delivery day once the factory finished its «تصنيع» lines.
+ */
+export async function outsideOnlyCloseSweep(now = new Date()) {
+  const today = cairoToday(now);
+  const due = await prisma.contract.findMany({
+    where: {
+      status: "OPEN",
+      promisedDeliveryDate: { lte: new Date(`${today}T00:00:00Z`) },
+      outsideItems: { some: {} },
+      requirements: { none: { qtyRequired: { gt: 0 } } },
+    },
+    select: { id: true },
+    take: 200,
+  });
+  let closed = 0;
+  for (const d of due) {
+    closed += await withTx(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${d.id}::uuid FOR UPDATE`;
+      const c = await tx.contract.findUnique({ where: { id: d.id }, include: { outsideItems: true, requirements: true } });
+      if (!c || c.status !== "OPEN" || c.requirements.some((r) => r.qtyRequired > 0)) return 0;
+      if (c.outsideItems.some((i) => i.kind === "MADE" && i.status === "OPEN")) return 0;
+      contractMachine.assert("OPEN", "DELIVERED");
+      await tx.contract.update({ where: { id: c.id }, data: { status: "DELIVERED", deliveredAt: now } });
+      await closeDisplayItems(tx, c.id);
+      await audit(tx, SYSTEM_ACTOR, "contract.outside_closed", "contract", c.id, { status: "OPEN" }, { status: "DELIVERED" });
+      await notifyUsers(tx, [c.salesUserId, ...(await branchManagers(tx, c.branchId))], {
+        type: "contract.delivered",
+        titleAr: `عقد ${c.contractNumber} اتقفل`,
+        bodyAr: "كل اللي فيه خارج السيستم، وجه ميعاد تسليمه والمصنع خلّصه",
+        link: `/contracts/${c.id}`,
+      });
+      await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
+      return 1;
+    });
+  }
+  return closed;
+}
+
+/** The contract page: every outside line with where it stands. */
+export async function contractOutsideItems(contractId: string) {
+  const rows = await prisma.contractOutsideItem.findMany({
+    where: { contractId },
+    include: { category: { select: { nameAr: true } }, displayLocation: { select: { nameAr: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    label: outsideLabel(r, r.category.nameAr, r.displayLocation?.nameAr),
+    note: r.note,
+    status: r.status,
+    supplier: r.supplier,
+    ordered: !!r.supplierOrderedAt,
+    doneAt: r.doneAt,
+  }));
+}

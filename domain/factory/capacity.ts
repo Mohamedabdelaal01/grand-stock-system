@@ -2,6 +2,7 @@ import type { Db } from "@/lib/db";
 import { capacityExcludedPieces } from "@/config/company";
 import { getSettings, type EffectiveSettings } from "@/domain/core/settings";
 import { addDays, cairoToday, dayDate } from "@/domain/contracts/dates";
+import { outsideDoneToday, outsideQueueItems } from "@/domain/contracts/outside";
 
 /**
  * Owner 2026-12-18: a factory division finishes at most N sets a working day (wood = 10).
@@ -198,7 +199,8 @@ async function finishedToday(db: Db, divisionId: string, today: string): Promise
     where: { divisionId, readyAt: { gte: new Date(Date.now() - 36 * 3600_000) }, status: { in: ["READY", "RECEIVED"] } },
     include: requestInclude,
   });
-  return round(rows.filter((r) => r.readyAt && cairoToday(r.readyAt) === today).reduce((s, r) => s + requestSets(r, false), 0));
+  const requests = rows.filter((r) => r.readyAt && cairoToday(r.readyAt) === today).reduce((s, r) => s + requestSets(r, false), 0);
+  return round(requests + (await outsideDoneToday(db, divisionId, today)));
 }
 
 export interface DivisionSchedule {
@@ -223,6 +225,8 @@ export interface DivisionSchedule {
     endDay: string;
     expectedReadyDate: Date | null;
     neededBy: Date | null;
+    /** DECISIONS 119: a «تصنيع» line of a contract (made by the old system; no request page). */
+    outside: boolean;
   }[];
   days: PlannedDay[];
 }
@@ -237,18 +241,49 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
   const capacity = capacityOf(settings, division.code);
   if (!capacity) return null;
   const offDays = cleanOffDays(settings.factoryOffDays ?? []);
-  const [open, doneToday] = await Promise.all([loadOpen(db, divisionId), finishedToday(db, divisionId, today)]);
-  const ordered = queueOrder(open);
-  const sets = new Map(ordered.map((r) => [r.id, requestSets(r)]));
-  const plan = planQueue({ capacity, offDays, today, usedToday: doneToday, items: ordered.map((r) => ({ id: r.id, sets: sets.get(r.id)! })) });
+  const [open, doneToday, outside] = await Promise.all([loadOpen(db, divisionId), finishedToday(db, divisionId, today), outsideQueueItems(db, divisionId)]);
+  // DECISIONS 119: «تصنيع» lines wait in the same queue as normal requests, from the day they count.
+  type Row = { status: string; priority: string; queuePos: number | null; createdAt: Date; startedAt: Date | null; code: string } & (
+    | { kind: "request"; r: (typeof open)[number] }
+    | { kind: "outside"; o: (typeof outside)[number] }
+  );
+  const rows: Row[] = [
+    ...open.map((r) => ({ kind: "request" as const, r, status: r.status, priority: r.priority, queuePos: r.queuePos, createdAt: r.createdAt, startedAt: r.startedAt, code: r.code })),
+    ...outside.map((o) => ({ kind: "outside" as const, o, status: "NEW", priority: "NORMAL", queuePos: null, createdAt: o.since, startedAt: null, code: `~${o.contractNumber}` })),
+  ];
+  const ordered = queueOrder(rows);
+  const idOf = (x: Row) => (x.kind === "request" ? x.r.id : x.o.id);
+  const sets = new Map(ordered.map((x) => [idOf(x), x.kind === "request" ? requestSets(x.r) : x.o.sets]));
+  const plan = planQueue({ capacity, offDays, today, usedToday: doneToday, items: ordered.map((x) => ({ id: idOf(x), sets: sets.get(idOf(x))! })) });
   return {
     division: { id: division.id, code: division.code, nameAr: division.nameAr },
     capacity,
     offDays,
     today,
     doneToday,
-    queue: ordered.map((r) => {
-      const p = plan.items.get(r.id)!;
+    queue: ordered.map((x) => {
+      const p = plan.items.get(idOf(x))!;
+      if (x.kind === "outside") {
+        const o = x.o;
+        return {
+          id: o.id,
+          code: "تصنيع خاص",
+          status: "NEW" as const,
+          urgent: false,
+          purpose: "OUTSIDE",
+          contractNumber: o.contractNumber,
+          branch: o.branch,
+          model: `${o.category} تصنيع (${o.isPiece ? "قطعة" : "طقم"} × ${o.qty})`,
+          finish: `— ${o.note}`,
+          sets: p.sets,
+          startDay: p.startDay,
+          endDay: p.endDay,
+          expectedReadyDate: null,
+          neededBy: o.promised ? dayDate(o.promised) : null,
+          outside: true,
+        };
+      }
+      const r = x.r;
       return {
         id: r.id,
         code: r.code,
@@ -264,6 +299,7 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
         endDay: p.endDay,
         expectedReadyDate: r.expectedReadyDate,
         neededBy: r.neededBy,
+        outside: false,
       };
     }),
     days: plan.days,

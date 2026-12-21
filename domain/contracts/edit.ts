@@ -267,6 +267,7 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
         notes: null,
         promisedDeliveryDate: null,
         lines: input.lines,
+        outside: [],
         snapshot: undefined,
       });
       added = res.pieces.reduce((s, p) => s + p.qty, 0);

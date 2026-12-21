@@ -24,6 +24,7 @@ export const SETTING_KEYS = [
   "leadDaysWoodStandard",
   "leadDaysWoodCustom",
   "leadDaysUph",
+  "outsideMadeDays",
   "paymentReminderDays",
   "supplierFollowUpDays",
   "suppliers",

@@ -18,7 +18,7 @@ export default async function setup() {
   // Factory days (owner 2026-12-19) are off too: most tests promise a few days out with short
   // pieces; the wood queue is off so dates don't depend on test order. earliest-delivery.test.ts and
   // capacity.test.ts turn them on.
-  await c2.query(`INSERT INTO app_settings (key, value) VALUES ('leadDaysWoodStandard', '0'::jsonb), ('leadDaysWoodCustom', '0'::jsonb), ('leadDaysUph', '0'::jsonb), ('factoryDailySets', '{"UPH": 0, "WOOD": 0}'::jsonb), ('supplierWeeklySets', '{}'::jsonb)`);
+  await c2.query(`INSERT INTO app_settings (key, value) VALUES ('leadDaysWoodStandard', '0'::jsonb), ('leadDaysWoodCustom', '0'::jsonb), ('leadDaysUph', '0'::jsonb), ('outsideMadeDays', '0'::jsonb), ('factoryDailySets', '{"UPH": 0, "WOOD": 0}'::jsonb), ('supplierWeeklySets', '{}'::jsonb)`);
   await c2.end();
   execSync("npx tsx prisma/seed.ts", { env, stdio: "pipe" });
 }

@@ -3,6 +3,7 @@
 import { act } from "@/lib/action";
 import { createRestockRequest, setStockTarget } from "@/domain/production/restock";
 import { moveInQueue } from "@/domain/production/queue";
+import { finishOutside, orderOutsideFromSupplier } from "@/domain/contracts/outside";
 import type { z } from "zod";
 import {
   advanceProduction,
@@ -49,4 +50,11 @@ export async function changeDateFromSupplierAction(input: { requestId: string; p
 }
 export async function orderFromSupplierAction(input: { requestId: string; productionRequestId: string; supplier?: string | null }) {
   return act((a) => orderFromSupplier(a, input));
+}
+/** DECISIONS 119: «تصنيع» lines of contracts (made by the old system; they only take factory room). */
+export async function orderOutsideAction(input: { requestId: string; itemId: string; supplier: string }) {
+  return act((a) => orderOutsideFromSupplier(a, input));
+}
+export async function finishOutsideAction(input: { requestId: string; itemId: string }) {
+  return act((a) => finishOutside(a, input));
 }

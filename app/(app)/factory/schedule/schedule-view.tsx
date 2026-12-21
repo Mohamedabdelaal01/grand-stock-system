@@ -44,7 +44,7 @@ export function ScheduleView({ s, canReorder, days = 10 }: { s: DivisionSchedule
   const groupPlace = new Map<string, number>();
   const seen = { URGENT: 0, NORMAL: 0 };
   for (const q of s.queue) {
-    if (q.status !== "NEW") continue;
+    if (q.status !== "NEW" || q.outside) continue;
     const g = q.urgent ? "URGENT" : "NORMAL";
     groupPlace.set(q.id, seen[g]++);
   }
@@ -103,15 +103,20 @@ export function ScheduleView({ s, canReorder, days = 10 }: { s: DivisionSchedule
                   <div className="min-w-0">
                     <p className="font-medium">
                       <span className="num text-ink-2">{i + 1}.</span>{" "}
-                      <Link href={`/production/${q.id}`} className="underline-offset-4 hover:underline">
-                        <Code>{q.code}</Code>
-                      </Link>{" "}
+                      {q.outside ? null : (
+                        <>
+                          <Link href={`/production/${q.id}`} className="underline-offset-4 hover:underline">
+                            <Code>{q.code}</Code>
+                          </Link>{" "}
+                        </>
+                      )}
                       {q.model} {q.finish}
                     </p>
                     <p className="text-[15px] text-ink-2">
                       {q.contractNumber ? <>عقد <Code>{q.contractNumber}</Code></> : (PURPOSE_AR[q.purpose] ?? "")} — {q.branch} — <span className="num">{formatSets(q.sets)}</span> طقم
                     </p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
+                      {q.outside ? <ToneBadge tone="transit">تصنيع خاص — بيتسلّم من السيستم القديم</ToneBadge> : null}
                       {q.status === "IN_PROGRESS" ? <ToneBadge tone="prod">بدأ</ToneBadge> : <ToneBadge tone="neutral">مستني دوره</ToneBadge>}
                       {q.urgent ? <ToneBadge tone="damaged">عاجل</ToneBadge> : null}
                       <ToneBadge tone="neutral">

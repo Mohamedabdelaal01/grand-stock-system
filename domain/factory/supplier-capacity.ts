@@ -3,6 +3,7 @@ import { supplierDivisions } from "@/config/company";
 import { getSettings, type EffectiveSettings } from "@/domain/core/settings";
 import { addDays, cairoToday, isoOf } from "@/domain/contracts/dates";
 import { cleanOffDays, planQueue, requestSets, round, type QueueItem } from "./capacity";
+import { outsideAtSuppliers } from "@/domain/contracts/outside";
 
 /**
  * Owner 2026-12-21 (DECISIONS 117): "متوسط طاقة انتاج المورد عهد الاسبوعية ٥٠ موديل". An upholstery
@@ -83,13 +84,18 @@ export async function supplierLoads(db: Db, today = cairoToday()): Promise<{ loa
     include: setsInclude,
     orderBy: [{ supplierOrderedAt: "asc" }, { code: "asc" }],
   });
+  // DECISIONS 119: «تصنيع» lines ordered from a supplier count in his week too, by order day.
+  const outside = await outsideAtSuppliers(db);
+  const ordered = [
+    ...open.map((r) => ({ id: r.id, supplier: r.supplier!.trim(), sets: requestSets(r), at: r.supplierOrderedAt!.getTime() })),
+    ...outside.map((o) => ({ id: o.id, supplier: o.supplier, sets: o.sets, at: o.orderedAt.getTime() })),
+  ].sort((a, b) => a.at - b.at);
   const bySupplier = new Map<string, QueueItem[]>();
   for (const s of settings.suppliers ?? []) bySupplier.set(s, []);
-  for (const r of open) {
-    const name = r.supplier!.trim();
-    const list = bySupplier.get(name) ?? [];
-    list.push({ id: r.id, sets: requestSets(r) });
-    bySupplier.set(name, list);
+  for (const r of ordered) {
+    const list = bySupplier.get(r.supplier) ?? [];
+    list.push({ id: r.id, sets: r.sets });
+    bySupplier.set(r.supplier, list);
   }
   const loads = [...bySupplier].map(([supplier, items]) => loadOf({ supplier, weekly: weeklyOf(settings, supplier), offDays, today, items }));
   return { loads, offDays, leadDays: settings.leadDaysUph, today };

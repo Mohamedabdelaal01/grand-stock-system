@@ -67,6 +67,11 @@ export const settings = {
   leadDaysWoodCustom: 15,
   /** …an upholstery piece (انتريهات / ركنات), standard or custom colour. */
   leadDaysUph: 10,
+  /**
+   * Owner 2026-12-21 (DECISIONS 119): a contract with a «تصنيع» line (made and handed over by the
+   * old system) is delivered whole, never before this many days from the contract day.
+   */
+  outsideMadeDays: 30,
   /** Days before the customer's delivery the salesperson is reminded to collect 100% (0 = off). */
   paymentReminderDays: 5,
   /**
@@ -137,6 +142,8 @@ export const adjustableSetCategories = ["غرف نوم"] as const;
 /** The standard finish every website model is imported with. */
 export const standardFinish = { code: "STD", name: "استاندر" } as const;
 
+/** Owner 2026-12-21 (DECISIONS 119): a single «تصنيع» piece takes this share of a set's factory room. */
+export const outsidePieceShare = 0.2;
 /** Owner 2026-12-18: piece types bought from suppliers; they never use factory capacity. */
 export const capacityExcludedPieces = ["بوف"] as const;
 
