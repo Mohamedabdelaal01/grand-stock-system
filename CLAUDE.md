@@ -79,7 +79,10 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   The review step re-checks live (SSE → read-only preview); keep `useLive().subscribe` stable.
 - B Receipt lines carry good + rejected (reason enum, note, ≤ 3 photos). Rejected pieces
   create no units. READY → IN_PROGRESS (rework) happens ONLY in `receiveProduction`, via
-  `assertReworkFromReceipt`; it bumps `rework_count` and is audited.
+  `assertReworkFromReceipt`; it bumps `rework_count` and is audited. (Also a partial receipt of
+  an upholstery shipment: the rest is back at the supplier, no rework count; DECISIONS 110.)
+- Upholstery (DECISIONS 103/104/110): «اتطلب من المورد» (`orderFromSupplier`) → «المورد بعته»
+  (`advanceProduction` READY) → warehouse receipt. The warehouse receives READY only.
 - C A DELIVERED unit leaves that status ONLY through `recordReturn` (`planCustomerReturn` +
   `applyCustomerReturn`, CUSTOMER_RETURN movement); it comes back FREE, good units run R8.
   Requirements change only in `decideReturn` (REPLACEMENT: delivered − 1, contract reopens via

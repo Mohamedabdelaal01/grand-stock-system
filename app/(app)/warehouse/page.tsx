@@ -72,7 +72,7 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
 
       {f.fromSuppliers.length ? (
         <Section title={`جايلي من موردين الانتريهات (${formatNumber(f.fromSuppliers.length)})`}>
-          <p className="mb-2 text-[15px] text-ink-2">المورد بيبعتها على المخزن على طول. لما العربية توصل افتح الطلب وسجّل الاستلام.</p>
+          <p className="mb-2 text-[15px] text-ink-2">المورد بيبعتها على المخزن على طول. اللي مدير الانتريهات قال إن المورد بعته فوق: لما العربية توصل افتحه وسجّل الاستلام. اللي لسه عند المورد مستني منه «المورد بعته».</p>
           <nav id="suppliers" aria-label="المورد" className="mb-3 flex flex-wrap gap-2">
             {[{ name: null as string | null, count: f.fromSuppliers.length }, ...[...supplierCounts].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }))].map((x) => (
               <Link
@@ -97,6 +97,7 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold">{r.variant.model.nameAr} — {r.variant.finish.nameAr}</span>
                       <span className="flex gap-1">
+                        {r.status === "READY" ? <ToneBadge tone="free">المورد بعته — سجّل الاستلام</ToneBadge> : <ToneBadge tone="prod">لسه عند المورد</ToneBadge>}
                         {r.priority === "URGENT" ? <UrgentBadge /> : null}
                         <PurposeBadge purpose={r.purpose} contractNumber={r.contract?.contractNumber} />
                       </span>
@@ -105,7 +106,8 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
                     <p className="flex flex-wrap items-center gap-x-2 text-[15px] text-ink-2">
                       <span>بيتصنع عند <b className="text-ink">{r.supplier ?? "المورد"}</b></span>
                       <span>— اتطلب {r.supplierOrderedAt ? formatDate(r.supplierOrderedAt) : ""}</span>
-                      {expected ? (
+                      {r.status === "READY" && r.readyAt ? <span>— بعته {timeAgo(r.readyAt)}</span> : null}
+                      {r.status !== "READY" && expected ? (
                         expected < today ? <ToneBadge tone="damaged">كان متوقع {formatDay(expected)}</ToneBadge> : <span>— متوقع يوصل {formatDay(expected)}</span>
                       ) : null}
                     </p>

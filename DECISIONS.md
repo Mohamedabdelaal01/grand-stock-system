@@ -556,3 +556,20 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     back ON_DISPLAY. The opening form's «طقم كامل» adds one set by the catalog's count per piece
     (− takes one back, the line shows how many whole sets), and a model with one colour picks
     it. Transfers, returns and receipts are unchanged.
+110. **Upholstery: the warehouse receives only after «المورد بعته»** (owner 2026-12-21, on a card,
+    after trying it on the demo: the warehouse could record an upholstery request minutes after
+    «اتطلب من المورد», with the supplier's day still weeks away). Partly reverses 103/104: after
+    the order, the upholstery manager has one more step, «المورد بعته» (request page button, or
+    the sheet's status list «عند المورد / المورد بعته»), which is `advanceProduction` to READY
+    (only once ordered; starting by hand is still refused). `isReceivable` is READY only, for
+    both divisions; the receipt refuses an ordered request still IN_PROGRESS with "لسه عند
+    المورد". The warehouse managers get "المورد (…) بعت طلب … — سجّل الاستلام لما يوصل", the
+    branch "المورد بعت طلب … للمخزن". A partial receipt of an upholstery shipment sends the
+    request back to IN_PROGRESS (the rest is still at the supplier; no rework count unless pieces
+    were rejected) until «المورد بعته» again; the warehouse receipt still closes it RECEIVED by
+    itself (owner: "يتعمل اوتوماتيك … فيتشال من عنده"), so it leaves the manager's open list.
+    Labels for an ordered request: IN_PROGRESS "عند المورد", READY "المورد بعته — في الطريق
+    للمخزن". The warehouse home's supplier section lists what was sent first (oldest send first),
+    marked «المورد بعته — سجّل الاستلام», then what is still «لسه عند المورد»; "جاهز في المصنع"
+    keeps requests not ordered from a supplier. Requests already ordered before this change wait
+    for «المورد بعته» like new ones.

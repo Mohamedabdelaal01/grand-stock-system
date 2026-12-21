@@ -41,6 +41,8 @@ const ACTION_AR: Record<string, string> = {
   "offer.accept": "قطعة اتسكّنت من المخزون بدل التصنيع",
   "production.rework": "اترفض قطع في الاستلام — رجع للتصنيع",
   "production.reorder": "اتغيّر دوره في طابور المصنع",
+  "production.supplier": "اتختار المورد",
+  "production.supplier_order": "اتطلب من المورد",
 };
 
 export default async function ProductionPage({ params }: { params: Promise<{ id: string }> }) {
@@ -59,7 +61,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
   const cancelAs = roleFor(actor, "production.cancel");
   const isOwnBM = cancelAs === "BRANCH_MANAGER" && actor.locationId === r.branchId;
   const isWH = can(actor, "production.receive");
-  const receivable = isReceivable(r.status, r.supplierOrderedAt);
+  const receivable = isReceivable(r.status);
   // DECISIONS 103: upholstery is ordered from a supplier with one button; no manual status after that.
   const supplierFlow = (supplierDivisions as readonly string[]).includes(r.division.code);
   const warehouses = isWH && receivable ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
@@ -82,7 +84,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <Code>{r.code}</Code>
-            <ProductionBadge status={r.status} />
+            <ProductionBadge status={r.status} viaSupplier={!!r.supplierOrderedAt} />
             <PurposeBadge purpose={r.purpose} contractNumber={r.contract?.contractNumber} />
             {r.priority === "URGENT" ? <UrgentBadge /> : null}
             {r.reworkCount > 0 ? <ReworkBadge count={r.reworkCount} /> : null}
@@ -91,6 +93,8 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         action={
           isFactory && supplierFlow && r.status === "NEW" ? (
             <OrderFromSupplier id={r.id} supplier={r.supplier} suppliers={(await getSettings(prisma)).suppliers} />
+          ) : isFactory && r.supplierOrderedAt && r.status === "IN_PROGRESS" ? (
+            <ConfirmAction label="المورد بعته" variant="primary" title={`${r.supplier ?? "المورد"} بعت الطلب للمخزن؟`} confirmLabel="أيوه بعته" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "READY" }} success="المخزن جاله إشعار يستلمه" />
           ) : isFactory && (supplierFlow || r.supplierOrderedAt) ? undefined : isFactory && r.status === "NEW" ? (
             <StartProduction id={r.id} expected={isoDay(r.expectedReadyDate) || plan?.endDay || ""} planned={plan?.endDay ?? null} today={cairoToday()} />
           ) : isFactory && r.status === "IN_PROGRESS" ? (
@@ -172,6 +176,14 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         </Section>
       ) : null}
 
+      {isWH && !receivable && r.supplierOrderedAt && r.status === "IN_PROGRESS" ? (
+        <Section title="استلام في المخزن">
+          <p className="text-[15px] text-ink-2" data-testid="waiting-supplier">
+            لسه عند {r.supplier ?? "المورد"}. تقدر تسجّل الاستلام بعد ما مدير الانتريهات يدوس «المورد بعته».
+          </p>
+        </Section>
+      ) : null}
+
       {isWH && receivable ? (
         <Section title="استلام في المخزن">
           <ReceiveForm
@@ -217,7 +229,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         <ol className="space-y-2 border-s-2 border-sand ps-4">
           {r.timeline.map((t) => (
             <li key={t.id}>
-              <p className="font-medium">{ACTION_AR[t.action] ?? t.action}</p>
+              <p className="font-medium">{t.action === "production.ready" && r.supplierOrderedAt ? "المورد بعته" : ACTION_AR[t.action] ?? t.action}</p>
               <p className="text-[14px] text-ink-2">{t.userName} — {formatDateTime(t.createdAt)}</p>
             </li>
           ))}

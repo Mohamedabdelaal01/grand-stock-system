@@ -303,7 +303,7 @@ function HeaderFilter({
 
 function StatusText({ r }: { r: SheetRow }) {
   if (r.status === "RECEIVED") return <ToneBadge tone={r.statusText.startsWith("في الطريق") ? "transit" : "done"}>{r.statusText}</ToneBadge>;
-  return <ProductionBadge status={r.status} />;
+  return <ProductionBadge status={r.status} viaSupplier={!!r.orderedDay} />;
 }
 
 const cellSelect =
@@ -318,7 +318,7 @@ function SheetLine({ r, suppliers, showSupplier, canEdit, canCancel, today }: { 
   const [expected, setExpected] = useState(r.expected ?? "");
   const [note, setNote] = useState(r.note ?? "");
   const adv = useAction(advanceProductionAction, {
-    success: (o) => (o.status === "READY" ? "جاهز — المخزن جاله إشعار" : "اتحوّل تحت التصنيع — الفرع جاله إشعار"),
+    success: (o) => (o.status === "READY" ? (r.orderedDay ? "اتسجل إن المورد بعته — المخزن جاله إشعار" : "جاهز — المخزن جاله إشعار") : "اتحوّل تحت التصنيع — الفرع جاله إشعار"),
     onSuccess: () => { setDialog(null); refresh(); },
   });
   const cancel = useAction(cancelProductionAction, { success: "الطلب اتلغى", onSuccess: () => { setDialog(null); refresh(); } });
@@ -358,8 +358,14 @@ function SheetLine({ r, suppliers, showSupplier, canEdit, canCancel, today }: { 
         {r.urgent ? <UrgentBadge /> : null}
       </td>
       <td className={td}>
-        {r.supplierOn && (r.status !== "NEW" || !canEdit) ? (
-          // DECISIONS 103: upholstery status moves by itself (ordered → warehouse/showroom receipt).
+        {r.supplierOn && r.orderedDay && r.status === "IN_PROGRESS" && canEdit ? (
+          // DECISIONS 110: the one step after "اتطلب من المورد": the supplier sent it to the warehouse.
+          <select aria-label={`حالة ${r.code}`} className={cellSelect} value={r.status} disabled={busy} onChange={(e) => onStatus(e.target.value as Status)}>
+            <option value="IN_PROGRESS">عند المورد</option>
+            <option value="READY">المورد بعته</option>
+          </select>
+        ) : r.supplierOn && (r.status !== "NEW" || !canEdit) ? (
+          // DECISIONS 103: the rest of the upholstery status moves by itself (warehouse/showroom receipt).
           <StatusText r={r} />
         ) : r.supplierOn ? (
           canCancel ? (

@@ -444,7 +444,7 @@ export async function seedDemo() {
     });
   await prodSimple("MAD", "DISPLAY", "ROMA-WALD", 1);
   const d2 = await prodSimple("ALX", "DISPLAY", "BERLIN-GRY", 1);
-  // DECISIONS 103: upholstery is ordered from a supplier; the warehouse receives it from IN_PROGRESS.
+  // DECISIONS 103/110: upholstery is ordered from a supplier; this one is still at the supplier.
   await startRequest(fm, d2.id, addDays(cairoToday(), 10), "عهد");
   const d3 = await prodSimple("NSR", "DISPLAY", "SPACE-GRY", 1);
   await startRequest(fm, d3.id, addDays(cairoToday(), 10), nextSupplier());

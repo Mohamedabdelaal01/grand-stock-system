@@ -171,17 +171,19 @@ export async function getCount(actor: Actor, id: string) {
 export async function warehouseFeed() {
   const [ready, fromSuppliers, dispatched, drafts, toApprove, labels, toDeliver, damaged] = await Promise.all([
     prisma.productionRequest.findMany({
-      where: { status: "READY" },
+      // Upholstery the supplier sent is listed with its supplier below (DECISIONS 110).
+      where: { status: "READY", supplierOrderedAt: null },
       include: { branch: true, variant: { include: { model: true, finish: true } }, contract: { select: { contractNumber: true } } },
       orderBy: [{ priority: "desc" }, { readyAt: "asc" }],
       take: 50,
     }),
-    // DECISIONS 103/104: upholstery ordered from a supplier comes straight to the warehouse and is
-    // received from IN_PROGRESS when the truck arrives.
+    // DECISIONS 103/104/110: upholstery ordered from a supplier comes straight to the warehouse.
+    // What the supplier sent (READY, its manager pressed "المورد بعته") comes first, in the order
+    // it was sent, and is the only part the warehouse can receive; then what is still at the supplier.
     prisma.productionRequest.findMany({
-      where: { status: "IN_PROGRESS", supplierOrderedAt: { not: null } },
+      where: { status: { in: ["READY", "IN_PROGRESS"] }, supplierOrderedAt: { not: null } },
       include: { branch: true, destination: true, variant: { include: { model: true, finish: true } }, contract: { select: { contractNumber: true } }, lines: { include: { pieceSku: { include: { pieceType: true } } } } },
-      orderBy: [{ priority: "desc" }, { expectedReadyDate: "asc" }, { supplierOrderedAt: "asc" }],
+      orderBy: [{ status: "desc" }, { readyAt: "asc" }, { priority: "desc" }, { expectedReadyDate: "asc" }, { supplierOrderedAt: "asc" }],
       take: 300,
     }),
     prisma.transfer.findMany({
