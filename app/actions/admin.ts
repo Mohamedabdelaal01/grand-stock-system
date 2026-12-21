@@ -4,6 +4,7 @@ import { act } from "@/lib/action";
 import { saveLocation, saveSettings, saveUser } from "@/domain/admin/service";
 import { decideSignup } from "@/domain/admin/signup";
 import { runDailyJobs, setToday } from "@/domain/admin/time-machine";
+import { loadDemoContracts } from "@/domain/admin/demo-load";
 import { saveUserPermissions, type permissionsSchema } from "@/domain/admin/permissions";
 import { createVariant, saveCategory, saveFinish, saveModel, savePieceType, setVariantPieces } from "@/domain/catalog/service";
 import type { z } from "zod";
@@ -98,4 +99,7 @@ export async function setTodayAction(input: { requestId: string; day: string | n
 }
 export async function runDailyJobsAction(_input: { requestId: string }) {
   return act((a) => runDailyJobs(a));
+}
+export async function loadDemoContractsAction(input: { requestId: string; count: number; spreadDays: number }) {
+  return act((a) => loadDemoContracts(a, input));
 }

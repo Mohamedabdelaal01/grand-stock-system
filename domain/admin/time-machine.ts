@@ -5,7 +5,7 @@ import { audit } from "@/domain/core/audit";
 import { DomainError, ForbiddenError } from "@/domain/core/errors";
 import { requestIdSchema } from "@/domain/core/validation";
 import { assertCan } from "@/lib/permissions";
-import { CLOCK_OFFSET_KEY, applyClockOffset, clockOffsetDays, realNow, timeMachineAllowed } from "@/domain/core/clock";
+import { CLOCK_OFFSET_KEY, applyClockOffsetMs, clockOffsetDays, offsetForDay, realNow, timeMachineAllowed } from "@/domain/core/clock";
 import { addDays, cairoToday, daysBetween } from "@/domain/contracts/dates";
 import { housekeeping } from "@/domain/jobs/housekeeping";
 
@@ -47,15 +47,17 @@ export async function setToday(actor: Actor, raw: z.input<typeof setTodaySchema>
   if (days < 0) throw new DomainError("مينفعش ترجع قبل النهارده الحقيقي", "PAST_DAY");
   if (days > 365) throw new DomainError("أقصى حاجة سنة لقدّام", "TOO_FAR");
   const before = clockOffsetDays();
+  // A coming day starts at noon (Cairo), so that day's morning reminders run; the real day = no shift.
+  const ms = days ? offsetForDay(addDays(real, days)) : 0;
   await withTx(async (tx) => {
     await tx.appSetting.upsert({
       where: { key: CLOCK_OFFSET_KEY },
-      create: { key: CLOCK_OFFSET_KEY, value: days, updatedBy: actor.id },
-      update: { value: days, updatedBy: actor.id },
+      create: { key: CLOCK_OFFSET_KEY, value: ms, updatedBy: actor.id },
+      update: { value: ms, updatedBy: actor.id },
     });
     await audit(tx, actor, "admin.time_machine", "app_setting", CLOCK_OFFSET_KEY, { offsetDays: before }, { offsetDays: days, today: addDays(real, days) });
   });
-  applyClockOffset(days);
+  applyClockOffsetMs(ms);
   return { today: addDays(real, days), offset: days, jobs: await dailyJobs() };
 }
 

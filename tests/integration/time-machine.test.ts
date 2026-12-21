@@ -17,7 +17,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   applyClockOffset(0);
-  await prisma.appSetting.updateMany({ where: { key: "clockOffsetDays" }, data: { value: 0 } });
+  await prisma.appSetting.updateMany({ where: { key: "clockOffsetMs" }, data: { value: 0 } });
   process.env.TIME_MACHINE = saved.TIME_MACHINE;
   process.env.APP_URL = saved.APP_URL;
 });
@@ -44,7 +44,10 @@ describe("time machine", () => {
     expect(r.jobs.ok).toBe(true);
     expect(cairoToday()).toBe(addDays(real, 8));
     expect(timeMachineState()).toMatchObject({ allowed: true, realToday: real, today: addDays(real, 8), offset: 8 });
-    expect((await prisma.appSetting.findUniqueOrThrow({ where: { key: "clockOffsetDays" } })).value).toBe(8);
+    expect(Number((await prisma.appSetting.findUniqueOrThrow({ where: { key: "clockOffsetMs" } })).value)).toBeGreaterThan(7 * 86_400_000);
+    // The coming day starts at noon in Cairo, so its morning reminders run.
+    const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", hour: "2-digit", hour12: false }).format(new Date()));
+    expect(hour).toBe(12);
     // Rows written now carry the new day.
     const row = await prisma.loginAttempt.create({ data: { ip: "time-machine-test" } });
     expect(cairoToday(row.createdAt)).toBe(addDays(real, 8));

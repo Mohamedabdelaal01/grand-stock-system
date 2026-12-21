@@ -6,6 +6,7 @@ import { Card, CardBody } from "@/components/ui/card";
 import { timeMachineState } from "@/domain/admin/time-machine";
 import { addDays, weekdayLabel } from "@/domain/contracts/dates";
 import { TimeMachineForm } from "./form";
+import { DemoLoad } from "./load";
 
 export const metadata = { title: "آلة الزمن" };
 
@@ -33,6 +34,7 @@ export default async function TimeMachinePage() {
         لما تغيّر اليوم، السيستم بيشغّل مهام اليوم على طول: التنبيهات، والحجز قبل ميعاد العميل، والمتابعة مع المورد، وقفل العقود اللي جه ميعادها. وأي حاجة تعملها بعد كده بتتسجّل بالتاريخ ده.
         مينفعش ترجع قبل النهارده الحقيقي.
       </p>
+      <DemoLoad />
     </>
   );
 }
