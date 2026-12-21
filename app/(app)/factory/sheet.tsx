@@ -414,15 +414,20 @@ function SheetLine({ r, suppliers, supplierHints, showSupplier, canEdit, canCanc
           ) : r.orderedDay ? (
             <span className="num">{formatDay(r.orderedDay)}</span>
           ) : canEdit && r.status === "NEW" ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy || !r.supplier}
-              title={r.supplier ? undefined : "اختار المورد الأول"}
-              onClick={() => void order.run({ productionRequestId: r.id })}
-            >
-              {r.supplier ? "اتطلب من المورد" : "اختار المورد الأول"}
-            </Button>
+            <div className="flex flex-col items-start gap-1">
+              {r.startOn ? <span className="text-[14px] text-ink-2" data-testid="order-on">اطلبه من المورد يوم <span className="num">{formatDay(r.startOn)}</span></span> : null}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy || !r.supplier}
+                title={r.supplier ? undefined : "اختار المورد الأول"}
+                onClick={() => void order.run({ productionRequestId: r.id })}
+              >
+                {r.supplier ? "اتطلب من المورد" : "اختار المورد الأول"}
+              </Button>
+            </div>
+          ) : r.startOn ? (
+            <span className="text-[14px] text-ink-2">يتطلب يوم <span className="num">{formatDay(r.startOn)}</span></span>
           ) : (
             "—"
           )}

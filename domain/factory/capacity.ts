@@ -1,7 +1,8 @@
 import type { Db } from "@/lib/db";
 import { capacityExcludedPieces } from "@/config/company";
 import { getSettings, type EffectiveSettings } from "@/domain/core/settings";
-import { addDays, cairoToday, dayDate } from "@/domain/contracts/dates";
+import { addDays, cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
+import { pendingStart, workStartDay } from "./start-day";
 import { outsideDoneToday, outsideQueueItems } from "@/domain/contracts/outside";
 
 /**
@@ -78,6 +79,8 @@ export function workingDayFrom(iso: string, offDays: readonly number[]): string 
 export interface QueueItem {
   id: string;
   sets: number;
+  /** Owner 2026-12-21: far work waits for its start day (`workStartDay`) and takes no room before it. */
+  notBefore?: string | null;
 }
 export interface PlannedItem {
   id: string;
@@ -96,7 +99,9 @@ export interface PlannedDay {
 /**
  * Fill working days in queue order, `capacity` sets each, starting today (whatever was already
  * finished today, `usedToday`, is taken off today's room). A request bigger than what is left of
- * a day continues the next working day. Pure; unit-tested.
+ * a day continues the next working day. An item with `notBefore` starts on that day at the
+ * earliest, so far work no longer takes today's room and near work fills the days before it.
+ * Pure; unit-tested.
  */
 export function planQueue(input: {
   capacity: number;
@@ -111,37 +116,38 @@ export function planQueue(input: {
   const off = cleanOffDays(input.offDays);
   const cap = input.capacity;
   const next = (d: string) => workingDayFrom(addDays(d, 1), off);
-  let day = workingDayFrom(input.today, off);
-  let room = cap - (day === input.today ? Math.max(0, input.usedToday ?? 0) : 0);
+  const first = workingDayFrom(input.today, off);
+  const used = new Map<string, number>();
+  const roomOf = (d: string) => cap - (d === input.today ? Math.max(0, input.usedToday ?? 0) : 0) - (used.get(d) ?? 0);
   const load = (d: string, sets: number, id: string) => {
+    used.set(d, (used.get(d) ?? 0) + sets);
     const x = days.get(d) ?? { day: d, sets: 0, ids: [] };
     x.sets = round(x.sets + sets);
     if (!x.ids.includes(id)) x.ids.push(id);
     days.set(d, x);
   };
   for (const it of input.items) {
+    let day = it.notBefore && it.notBefore > first ? workingDayFrom(it.notBefore, off) : first;
+    while (roomOf(day) <= EPS) day = next(day);
     let left = Math.max(0, it.sets);
     if (left <= EPS) {
       // Only bought-in pieces: nothing to make, ready with the current day.
       items.set(it.id, { id: it.id, sets: 0, startDay: day, endDay: day });
       continue;
     }
-    while (room <= EPS) {
-      day = next(day);
-      room = cap;
-    }
     const startDay = day;
-    while (left > room + EPS) {
-      load(day, room, it.id);
-      left -= room;
+    while (left > roomOf(day) + EPS) {
+      const r = roomOf(day);
+      if (r > EPS) {
+        load(day, r, it.id);
+        left -= r;
+      }
       day = next(day);
-      room = cap;
     }
     load(day, left, it.id);
-    room -= left;
     items.set(it.id, { id: it.id, sets: round(it.sets), startDay, endDay: day });
   }
-  return { items, days: [...days.values()] };
+  return { items, days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)) };
 }
 
 /** The division's limit from the settings (0 = no limit). */
@@ -168,7 +174,7 @@ export function queueOrder<T extends { status: string; priority: string; queuePo
 const requestInclude = {
   lines: { include: { pieceSku: { include: { pieceType: true } } } },
   variant: { include: { model: true, finish: true, pieces: { where: { isActive: true }, include: { pieceType: true } } } },
-  contract: { select: { contractNumber: true } },
+  contract: { select: { contractNumber: true, reserveFrom: true, promisedDeliveryDate: true } },
   branch: { select: { nameAr: true } },
 } as const;
 
@@ -227,6 +233,8 @@ export interface DivisionSchedule {
     neededBy: Date | null;
     /** DECISIONS 119: a «تصنيع» line of a contract (made by the old system; no request page). */
     outside: boolean;
+    /** Far work: the day it may start (`workStartDay`), when that is still ahead. */
+    notBefore: string | null;
   }[];
   days: PlannedDay[];
 }
@@ -254,15 +262,39 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
   const ordered = queueOrder(rows);
   const idOf = (x: Row) => (x.kind === "request" ? x.r.id : x.o.id);
   const sets = new Map(ordered.map((x) => [idOf(x), x.kind === "request" ? requestSets(x.r) : x.o.sets]));
-  const plan = planQueue({ capacity, offDays, today, usedToday: doneToday, items: ordered.map((x) => ({ id: idOf(x), sets: sets.get(idOf(x))! })) });
+  // Owner 2026-12-21: far work starts so it reaches the warehouse 3 days before the customer's day.
+  const startOf = (x: Row): string | null => {
+    if (x.kind === "outside") return pendingStart(workStartDay({ promised: x.o.promised, divisionCode: division.code, custom: true }, settings), today);
+    const c = x.r.contract;
+    if (x.r.status !== "NEW" || x.r.purpose !== "CONTRACT" || !c?.reserveFrom || !c.promisedDeliveryDate) return null;
+    return pendingStart(workStartDay({ promised: isoOf(c.promisedDeliveryDate), divisionCode: division.code, custom: false }, settings), today);
+  };
+  const notBefore = new Map(ordered.map((x) => [idOf(x), startOf(x)]));
+  const plan = planQueue({
+    capacity,
+    offDays,
+    today,
+    usedToday: doneToday,
+    items: ordered.map((x) => ({ id: idOf(x), sets: sets.get(idOf(x))!, notBefore: notBefore.get(idOf(x)) })),
+  });
+  // Shown in the order the factory works on them (started work first, then by start day).
+  const shown = ordered
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => {
+      const sa = a.x.status === "IN_PROGRESS" ? 0 : 1;
+      const sb = b.x.status === "IN_PROGRESS" ? 0 : 1;
+      return sa - sb || plan.items.get(idOf(a.x))!.startDay.localeCompare(plan.items.get(idOf(b.x))!.startDay) || a.i - b.i;
+    })
+    .map(({ x }) => x);
   return {
     division: { id: division.id, code: division.code, nameAr: division.nameAr },
     capacity,
     offDays,
     today,
     doneToday,
-    queue: ordered.map((x) => {
+    queue: shown.map((x) => {
       const p = plan.items.get(idOf(x))!;
+      const nb = notBefore.get(idOf(x)) ?? null;
       if (x.kind === "outside") {
         const o = x.o;
         return {
@@ -281,6 +313,7 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
           expectedReadyDate: null,
           neededBy: o.promised ? dayDate(o.promised) : null,
           outside: true,
+          notBefore: nb,
         };
       }
       const r = x.r;
@@ -300,6 +333,7 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
         expectedReadyDate: r.expectedReadyDate,
         neededBy: r.neededBy,
         outside: false,
+        notBefore: nb,
       };
     }),
     days: plan.days,
@@ -313,7 +347,7 @@ export function finishIfAdded(s: DivisionSchedule, sets: number): string {
     offDays: s.offDays,
     today: s.today,
     usedToday: s.doneToday,
-    items: [...s.queue.map((q) => ({ id: q.id, sets: q.sets })), { id: "__new__", sets }],
+    items: [...s.queue.map((q) => ({ id: q.id, sets: q.sets, notBefore: q.notBefore })), { id: "__new__", sets }],
   });
   return plan.items.get("__new__")!.endDay;
 }

@@ -103,7 +103,7 @@ export function DeliverScanner({
       </ul>
       {outside.length ? (
         <div>
-          <p className="mb-1 font-medium">خارج السيستم — بيتسلّم من الشيت القديم مع العقد</p>
+          <p className="mb-1 font-medium">خارج السيستم — بيتسلّم مع العقد</p>
           <ul className="space-y-1" data-testid="deliver-outside">
             {outside.map((o) => {
               const ok = outsideTicked.includes(o.id);
@@ -112,9 +112,9 @@ export function DeliverScanner({
                   {ok ? <Check className="size-5" aria-label="اتعلّمت" /> : <span className="inline-block size-5" aria-hidden />}
                   <span className="min-w-0">
                     {o.label}
-                    <span className="block text-[14px] text-ink-2">{o.note}{o.making ? " — المصنع لسه ما علّمش إنه خلص" : ""}</span>
+                    <span className="block text-[14px] text-ink-2">{o.note}{o.making ? " — لسه ما وصلش المخزن" : ""}</span>
                   </span>
-                  {ok ? null : (
+                  {ok || o.making ? null : (
                     <Button variant="secondary" size="sm" className="ms-auto" onClick={() => setOutsideTicked((x) => [...x, o.id])} data-testid="tick-outside">
                       اتسلّم
                     </Button>

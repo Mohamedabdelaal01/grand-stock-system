@@ -63,12 +63,15 @@ export function OutsideAdder({
   showrooms,
   ownBranchId,
   remakeDays,
+  contractMakes,
   onAdd,
 }: {
   tree: CatalogTree;
   showrooms: Showroom[];
   ownBranchId: string | null;
   remakeDays: number;
+  /** The contract already has a «تصنيع» line: a displayed set is always made again. */
+  contractMakes: boolean;
   onAdd: (o: OutsideLine) => void;
 }) {
   const [kind, setKind] = useState<"MADE" | "DISPLAY" | null>(null);
@@ -88,7 +91,7 @@ export function OutsideAdder({
     { name: otherName.trim(), qty: num(pieceQty[OTHER] ?? "") },
   ].filter((p) => p.qty !== 0);
   const badPieceQty = picked.some((p) => !Number.isInteger(p.qty) || p.qty < 0 || p.qty > 500) || picked.some((p) => !p.name);
-  const qtyOk = isPiece ? picked.length > 0 && !badPieceQty : Number.isInteger(n) && n >= 1 && n <= 500;
+  const qtyOk = isPiece && kind === "MADE" ? picked.length > 0 && !badPieceQty : Number.isInteger(n) && n >= 1 && n <= 500;
   const valid = !!kind && !!categoryId && qtyOk && note.trim().length >= 2 && (kind === "MADE" || !!place);
 
   function reset() {
@@ -125,7 +128,9 @@ export function OutsideAdder({
             <p className="mb-3 text-[15px] text-ink-2">
               {kind === "MADE"
                 ? "بياخد مكانه في طاقة المصنع (الطقم بطقم، وكل قطعة بخُمس طقم). العقد كله بيتسلّم مرة واحدة بعد مدة التصنيع الخاص."
-                : "قطعة معروضة موديلها مش على السيستم. لو العميل هياخدها دلوقتي، بياخد المعروض. لو هيستلم بعدين، المعروض يفضل مكانه ويتعمله واحد جديد زيه. ولو العقد فيه «تصنيع»، بيتعمله جديد على طول."}
+                : contractMakes
+                  ? `طقم معروض موديله مش على السيستم. العقد فيه «تصنيع»، فالمعروض بيفضل مكانه وبيتعمله طقم جديد زيه (${remakeDays} يوم).`
+                  : "طقم معروض موديله مش على السيستم، بيتباع طقم كامل. لو العميل هياخده دلوقتي، بياخد المعروض. لو هيستلم بعدين، المعروض يفضل مكانه ويتعمله واحد جديد زيه."}
             </p>
             <div className="grid gap-x-3 sm:grid-cols-2">
               <Field label="القسم" htmlFor="out-cat">
@@ -152,7 +157,7 @@ export function OutsideAdder({
                 </Field>
               ) : null}
             </div>
-            {kind === "DISPLAY" ? (
+            {kind === "DISPLAY" && !contractMakes ? (
               <fieldset className="mb-3">
                 <legend className="mb-1 text-[15px] font-medium">العميل هياخد إيه؟</legend>
                 <div className="flex gap-2">
@@ -165,6 +170,7 @@ export function OutsideAdder({
                 </div>
               </fieldset>
             ) : null}
+            {kind === "MADE" ? (
             <fieldset className="mb-3">
               <legend className="mb-1 text-[15px] font-medium">طقم ولا قطع؟</legend>
               <div className="flex gap-2">
@@ -176,7 +182,8 @@ export function OutsideAdder({
                 ))}
               </div>
             </fieldset>
-            {isPiece ? (
+            ) : null}
+            {isPiece && kind === "MADE" ? (
               <fieldset className="mb-3 rounded-[10px] border border-sand bg-surface p-3" data-testid="outside-pieces">
                 <legend className="px-1 text-[15px] font-medium">اختار القطع وعدد كل واحدة</legend>
                 {!categoryId ? <p className="text-[15px] text-ink-2">اختار القسم الأول</p> : null}
@@ -225,7 +232,7 @@ export function OutsideAdder({
                 {categoryId && !badPieceQty && !picked.length ? <p className="mt-2 text-[15px] text-ink-2">علّم القطع اللي العميل عايزها</p> : null}
               </fieldset>
             ) : (
-              <Field label="عدد الأطقم" htmlFor="out-qty" error={qtyOk ? undefined : "العدد من 1 لـ 500"}>
+              <Field label={kind === "DISPLAY" ? "عدد الأطقم المعروضة" : "عدد الأطقم"} htmlFor="out-qty" error={qtyOk ? undefined : "العدد من 1 لـ 500"}>
                 <Input id="out-qty" value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" dir="ltr" className="num w-24" />
               </Field>
             )}
@@ -236,8 +243,9 @@ export function OutsideAdder({
               <Button
                 disabled={!valid}
                 onClick={() => {
-                  const pieces = isPiece ? picked : [];
-                  onAdd({ kind: kind!, categoryId, isPiece, qty: isPiece ? pieces.reduce((t, p) => t + p.qty, 0) : n, pieces, note: note.trim(), displayLocationId: kind === "DISPLAY" ? place : null, remake: kind === "DISPLAY" && remake });
+                  const asPieces = isPiece && kind === "MADE";
+                  const pieces = asPieces ? picked : [];
+                  onAdd({ kind: kind!, categoryId, isPiece: asPieces, qty: asPieces ? pieces.reduce((t, p) => t + p.qty, 0) : n, pieces, note: note.trim(), displayLocationId: kind === "DISPLAY" ? place : null, remake: kind === "DISPLAY" && (remake || contractMakes) });
                   reset();
                 }}
               >

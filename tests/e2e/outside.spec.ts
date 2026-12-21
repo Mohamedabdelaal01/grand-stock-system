@@ -52,15 +52,16 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   await sales.getByRole("radio", { name: "من المعرض – خارج السيستم" }).click();
   await sales.locator("#out-cat").selectOption(living!.id);
   await sales.locator("#out-place").selectOption(hlw!.id);
-  await sales.getByTestId("outside-form").getByText("قطع", { exact: true }).click();
-  await sales.getByTestId("outside-pieces").getByLabel("عدد فوتيه", { exact: true }).fill("1");
-  await sales.locator("#out-note").fill("فوتيه هزاز معروض");
-  await expect(sales.getByTestId("outside-form").getByText("يتعمله جديد زيه (15 يوم)")).toBeVisible();
+  // A displayed set goes whole; the contract has «تصنيع», so it is made again (no choice offered).
+  await expect(sales.getByTestId("outside-form").getByText("طقم ولا قطع؟")).toHaveCount(0);
+  await expect(sales.getByTestId("outside-form").getByText("ياخد المعروض")).toHaveCount(0);
+  await expect(sales.getByTestId("outside-form")).toContainText("بيتعمله طقم جديد زيه (15 يوم)");
+  await sales.locator("#out-note").fill("انتريه هزاز معروض");
   await shot(sales, "08-add-display");
   await sales.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
   await expect(sales.getByTestId("outside-line")).toHaveCount(2);
   await expect(sales.getByTestId("outside-line").first()).toContainText("سرير × 1، كومود × 2");
-  await expect(sales.getByTestId("outside-line").last()).toContainText("فوتيه × 1");
+  await expect(sales.getByTestId("outside-line").last()).toContainText("طقم × 1");
   await shot(sales, "02-lines");
 
   await sales.getByRole("button", { name: "التالي: مراجعة" }).click();
@@ -89,6 +90,20 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   await row.getByRole("combobox", { name: `حالة ${number}` }).selectOption("DONE");
   await expect(wood.getByText("اتسجّل إنه خلص")).toBeVisible();
   await expect(sheet.getByTestId(`outside-row-${number}`)).toContainText("المصنع خلّصه");
+
+  // The warehouse records it arrived («وصل المخزن»): only then is the contract ready.
+  const wm = await login(browser, "warehouse");
+  await go(wm, "/warehouse", "main");
+  const coming = wm.getByTestId(`outside-coming-${number}`).filter({ visible: true });
+  await expect(coming).toContainText("سرير × 1، كومود × 2");
+  await shot(wm, "09-warehouse-arrived");
+  await confirm(wm, "وصل المخزن", "وصل", coming);
+  await expect(wm.getByText("اتسجّل إنه وصل المخزن")).toBeVisible();
+  const [arr] = await sql<{ n: number }>(
+    "SELECT count(*)::int n FROM contract_outside_items o JOIN contracts c ON c.id = o.contract_id WHERE c.contract_number = $1 AND o.arrived_at IS NOT NULL",
+    [number],
+  );
+  expect(arr!.n).toBe(1);
 
   // «طلبات التصنيع» has a «طلبات المخصوص» tab with the contract number.
   await go(sales, "/production?kind=outside", "main");

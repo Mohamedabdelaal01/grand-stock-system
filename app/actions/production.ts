@@ -3,7 +3,7 @@
 import { act } from "@/lib/action";
 import { createRestockRequest, setStockTarget } from "@/domain/production/restock";
 import { moveInQueue } from "@/domain/production/queue";
-import { finishOutside, orderOutsideFromSupplier } from "@/domain/contracts/outside";
+import { finishOutside, markOutsideArrived, orderOutsideFromSupplier } from "@/domain/contracts/outside";
 import type { z } from "zod";
 import {
   advanceProduction,
@@ -57,4 +57,7 @@ export async function orderOutsideAction(input: { requestId: string; itemId: str
 }
 export async function finishOutsideAction(input: { requestId: string; itemId: string }) {
   return act((a) => finishOutside(a, input));
+}
+export async function outsideArrivedAction(input: { requestId: string; itemId: string }) {
+  return act((a) => markOutsideArrived(a, input));
 }

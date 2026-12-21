@@ -210,7 +210,7 @@ export function ContractWizard({
       {step === 1 ? (
         <>
           <AddItem tree={tree} displayAllowed={displayAllowed} onAdd={(added) => setLines((x) => [...x, ...added])} />
-          <OutsideAdder tree={tree} showrooms={showrooms} ownBranchId={ownBranchId} remakeDays={remakeDays} onAdd={(o) => setOutside((x) => [...x, o])} />
+          <OutsideAdder tree={tree} showrooms={showrooms} ownBranchId={ownBranchId} remakeDays={remakeDays} contractMakes={outside.some((x) => x.kind === "MADE")} onAdd={(o) => setOutside((x) => [...x, o])} />
           <h2 className="mb-2 mt-5 text-lg">القطع اللي في العقد</h2>
           {lines.length === 0 && outside.length === 0 ? (
             <p className="rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-6 text-center text-ink-2">لسه ما ضفتش قطع — دوّر على الموديل وضيفه</p>

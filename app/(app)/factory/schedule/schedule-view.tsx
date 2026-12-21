@@ -44,11 +44,11 @@ export function ScheduleView({ s, canReorder, days = 10 }: { s: DivisionSchedule
   const groupPlace = new Map<string, number>();
   const seen = { URGENT: 0, NORMAL: 0 };
   for (const q of s.queue) {
-    if (q.status !== "NEW" || q.outside) continue;
+    if (q.status !== "NEW" || q.outside || q.notBefore) continue;
     const g = q.urgent ? "URGENT" : "NORMAL";
     groupPlace.set(q.id, seen[g]++);
   }
-  const lastEnd = s.queue.at(-1)?.endDay ?? null;
+  const lastEnd = s.queue.reduce<string | null>((m, q) => (!m || q.endDay > m ? q.endDay : m), null);
 
   return (
     <section className="mb-8" data-testid={`schedule-${s.division.code}`}>
@@ -116,7 +116,8 @@ export function ScheduleView({ s, canReorder, days = 10 }: { s: DivisionSchedule
                       {q.contractNumber ? <>عقد <Code>{q.contractNumber}</Code></> : (PURPOSE_AR[q.purpose] ?? "")} — {q.branch} — <span className="num">{formatSets(q.sets)}</span> طقم
                     </p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
-                      {q.outside ? <ToneBadge tone="transit">تصنيع خاص — بيتسلّم من السيستم القديم</ToneBadge> : null}
+                      {q.outside ? <ToneBadge tone="transit">تصنيع خاص</ToneBadge> : null}
+                      {q.notBefore ? <ToneBadge tone="neutral">مش قبل {weekdayLabel(q.notBefore)} — عشان ما يستناش في المخزن</ToneBadge> : null}
                       {q.status === "IN_PROGRESS" ? <ToneBadge tone="prod">بدأ</ToneBadge> : <ToneBadge tone="neutral">مستني دوره</ToneBadge>}
                       {q.urgent ? <ToneBadge tone="damaged">عاجل</ToneBadge> : null}
                       <ToneBadge tone="neutral">
@@ -139,7 +140,7 @@ export function ScheduleView({ s, canReorder, days = 10 }: { s: DivisionSchedule
 /** Short card for the factory home: today's load and a link to the plan. */
 export function ScheduleSummary({ s, href }: { s: DivisionSchedule; href: string }) {
   const todayPlanned = s.days.find((d) => d.day === s.today)?.sets ?? 0;
-  const lastEnd = s.queue.at(-1)?.endDay ?? null;
+  const lastEnd = s.queue.reduce<string | null>((m, q) => (!m || q.endDay > m ? q.endDay : m), null);
   return (
     <Link href={href} className="mb-3 block rounded-[10px] border border-sand bg-surface px-4 py-3 hover:border-ink-2" data-testid={`schedule-summary-${s.division.code}`}>
       {isWorkingDay(s.today, s.offDays) ? (

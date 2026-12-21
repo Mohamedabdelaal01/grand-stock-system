@@ -21,12 +21,14 @@ import { audit } from "@/domain/core/audit";
 import { DomainError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, factoryManagers, notifyUsers } from "@/domain/core/notify";
+import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
 import { getSettings } from "@/domain/core/settings";
 import { qtySchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { outsidePieceShare, supplierDivisions } from "@/config/company";
 import { assertCan, assertOwnBranch, roleFor, scopeContracts } from "@/lib/permissions";
 import { assertDivisionAccess, divisionCodeForCategory } from "@/domain/factory/divisions";
+import { pendingStart, workStartDay } from "@/domain/factory/start-day";
+import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { contractMachine } from "./state";
 import { cairoToday, dayLabel, isoOf } from "./dates";
 import type { Prisma } from "@/lib/generated/prisma/client";
@@ -56,7 +58,9 @@ export const outsideItemSchema = z
     remake: z.boolean().default(false),
   })
   .refine((i) => i.kind !== "DISPLAY" || !!i.displayLocationId, { message: "اختار المعرض اللي فيه القطعة", path: ["displayLocationId"] })
-  .refine((i) => !i.isPiece || i.pieces.length > 0, { message: "علّم القطع اللي العميل عايزها", path: ["pieces"] });
+  .refine((i) => !i.isPiece || i.pieces.length > 0, { message: "علّم القطع اللي العميل عايزها", path: ["pieces"] })
+  // Owner 2026-12-21 ("مينفعش يستلم المعروض قطع بيستلمه طقم كامل"): a displayed set goes whole.
+  .refine((i) => i.kind !== "DISPLAY" || !i.isPiece, { message: "المعروض بيتباع طقم كامل بس", path: ["isPiece"] });
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -318,10 +322,13 @@ async function outsideRows(where: Prisma.ContractOutsideItemWhereInput, opts: { 
       division: { select: { id: true, code: true, nameAr: true } },
     },
   });
+  const settings = await getSettings(prisma);
+  const today = cairoToday();
   return rows
     .map((r) => {
       const supplierFlow = (supplierDivisions as readonly string[]).includes(r.division!.code);
       const open = r.status === "OPEN";
+      const promised = r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null;
       return {
         id: r.id,
         contractId: r.contract.id,
@@ -338,14 +345,19 @@ async function outsideRows(where: Prisma.ContractOutsideItemWhereInput, opts: { 
         supplier: r.supplier,
         orderedDay: r.supplierOrderedAt ? cairoToday(r.supplierOrderedAt) : null,
         open,
+        /** Owner 2026-12-21: the day to start (order from the supplier) so it isn't in the warehouse early. */
+        startOn: open && !r.supplierOrderedAt ? pendingStart(workStartDay({ promised, divisionCode: r.division!.code, custom: true }, settings), today) : null,
+        arrived: !!r.arrivedAt,
         statusText: r.handedOverAt
           ? "اتسلّم للعميل"
+          : r.arrivedAt
+            ? "وصل المخزن"
           : !open
             ? supplierFlow ? `${r.supplier ?? "المورد"} بعته` : "المصنع خلّصه"
             : !countsNow(r.contract)
               ? "مستني موافقة مدير الفرع"
               : supplierFlow && r.supplier && r.supplierOrderedAt ? `عند ${r.supplier}` : supplierFlow ? "لسه ما اتطلبش من المورد" : "في المصنع",
-        promised: r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null,
+        promised,
         createdDay: cairoToday(r.contract.createdAt),
         since: outsideSince(r).toISOString(),
       };
@@ -427,13 +439,94 @@ export async function finishOutside(actor: Actor, raw: z.input<typeof outsideDon
     await notifyUsers(tx, [item.contract.salesUserId, ...(await branchManagers(tx, item.contract.branchId))], {
       type: "contract.outside_done",
       titleAr: `${item.category.nameAr} تصنيع لعقد ${item.contract.contractNumber} خلص`,
-      bodyAr: `${item.note} — بيتسلّم من السيستم القديم${early}`,
+      bodyAr: `${item.note} — جاي للمخزن${early}`,
       link: `/contracts/${item.contractId}`,
+    });
+    await notifyUsers(tx, await warehouseManagers(tx), {
+      type: "contract.outside_done",
+      titleAr: `تصنيع خاص لعقد ${item.contract.contractNumber} جاي للمخزن`,
+      bodyAr: `${item.category.nameAr}: ${outsideWhat(item)} — لما يوصل دوس «وصل المخزن»`,
+      link: "/warehouse#outside-coming",
     });
     await emit(tx, { type: "production" });
     await emit(tx, { type: "contract", ids: [item.contractId], branchId: item.contract.branchId });
     return { status: "DONE" as const };
   });
+}
+
+export const outsideArrivedSchema = z.object({ requestId: requestIdSchema, itemId: uuidSchema });
+
+/**
+ * Owner 2026-12-21: «وصل المخزن» — the warehouse records a «تصنيع» line arrived (no counts, no
+ * serials). Until then the contract is not ready and can't be delivered. A line the factory didn't
+ * mark finished is finished with it. Warehouse manager (or whoever receives production).
+ */
+export async function markOutsideArrived(actor: Actor, raw: z.input<typeof outsideArrivedSchema>) {
+  assertCan(actor, "production.receive", "تسجيل الوصول للمخزن بس");
+  const input = outsideArrivedSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "outside.arrived", async (tx) => {
+    const item = await lockItem(tx, input.itemId);
+    if (item.kind !== "MADE") throw new DomainError("السطر ده مش تصنيع");
+    if (item.status === "CANCELLED" || item.contract.status !== "OPEN") throw new DomainError("السطر ده اتلغى أو العقد اتقفل");
+    if (item.arrivedAt) throw new DomainError("اتسجّل إنه وصل قبل كده");
+    const now = new Date();
+    const finishing = item.status === "OPEN";
+    await tx.contractOutsideItem.update({
+      where: { id: item.id },
+      data: { status: "DONE", arrivedAt: now, arrivedBy: actor.id, ...(finishing ? { doneAt: now, doneBy: actor.id } : {}) },
+    });
+    await audit(tx, actor, "outside.arrived", "contract_outside_item", item.id, { status: item.status, arrived: false }, { status: "DONE", arrived: true });
+    const left = await tx.contractOutsideItem.count({
+      where: { contractId: item.contractId, kind: "MADE", status: { not: "CANCELLED" }, arrivedAt: null, handedOverAt: null },
+    });
+    await notifyUsers(tx, [item.contract.salesUserId, ...(await branchManagers(tx, item.contract.branchId))], {
+      type: "contract.outside_arrived",
+      titleAr: `${item.category.nameAr} تصنيع لعقد ${item.contract.contractNumber} وصل المخزن`,
+      bodyAr: left ? `${item.note} — لسه ${left} تصنيع خاص ما وصلش` : `${item.note} — كل التصنيع الخاص في العقد وصل`,
+      link: `/contracts/${item.contractId}`,
+    });
+    await notifyIfReadyForDelivery(tx, item.contractId);
+    await emit(tx, { type: "production" });
+    await emit(tx, { type: "contract", ids: [item.contractId], branchId: item.contract.branchId });
+    return { arrived: true as const, left };
+  });
+}
+
+/** The warehouse home: «تصنيع» lines finished (or sent by the supplier) and not in yet. */
+export async function outsideOnTheWay(actor: Actor) {
+  const rows = await prisma.contractOutsideItem.findMany({
+    where: {
+      kind: "MADE",
+      arrivedAt: null,
+      handedOverAt: null,
+      status: { not: "CANCELLED" },
+      contract: { AND: [scopeContracts(actor), { status: "OPEN" }] },
+    },
+    include: {
+      category: { select: { nameAr: true } },
+      division: { select: { code: true } },
+      contract: { select: { id: true, contractNumber: true, promisedDeliveryDate: true, branch: { select: { nameAr: true } } } },
+    },
+    orderBy: [{ doneAt: "asc" }, { createdAt: "asc" }],
+    take: 300,
+  });
+  return rows
+    .map((r) => {
+      const supplierFlow = !!r.division && (supplierDivisions as readonly string[]).includes(r.division.code);
+      return {
+        id: r.id,
+        contractId: r.contract.id,
+        contractNumber: r.contract.contractNumber,
+        branch: r.contract.branch.nameAr,
+        label: `${r.category.nameAr} تصنيع — ${outsideWhat(r)}`,
+        note: r.note,
+        finished: r.status === "DONE",
+        from: supplierFlow ? (r.supplier ?? "المورد") : "المصنع",
+        doneAt: r.doneAt,
+        promised: r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null,
+      };
+    })
+    .sort((a, b) => Number(b.finished) - Number(a.finished) || (a.promised ?? "9999").localeCompare(b.promised ?? "9999"));
 }
 
 /** A contract was cancelled: its open outside lines stop (and stop taking factory room). */
@@ -472,19 +565,23 @@ export async function outsideToHandOver(db: Db, contractId: string) {
     kind: r.kind,
     label: outsideLabel(r, r.category.nameAr, r.displayLocation?.nameAr),
     note: r.note,
-    /** A «تصنيع» line the factory has not marked finished yet. */
-    making: r.kind === "MADE" && r.status === "OPEN",
+    /** A «تصنيع» line that has not arrived in the warehouse yet (can't be handed over). */
+    making: r.kind === "MADE" && !r.arrivedAt,
   }));
 }
 
 export type OutsideHandOver = Awaited<ReturnType<typeof outsideToHandOver>>[number];
 
 /**
- * The contract's last delivery: every outside line must be ticked «اتسلّم» (the old system hands
- * it over with the rest). Ticked lines close; a «تصنيع» line the factory forgot to finish closes too.
+ * The contract's last delivery: every outside line must be ticked «اتسلّم» (handed over with the
+ * rest). A «تصنيع» line is handed over only after the warehouse recorded it arrived.
  */
 export async function handOverOutsideItems(tx: Tx, actor: Actor, contractId: string, ticked: string[]) {
   const left = await outsideToHandOver(tx, contractId);
+  const notIn = left.filter((o) => o.making);
+  if (notIn.length) {
+    throw new DomainError(`لسه ما وصلش المخزن: ${notIn.map((o) => o.label).join("، ")}`, "OUTSIDE_NOT_ARRIVED");
+  }
   const missing = left.filter((o) => !ticked.includes(o.id));
   if (missing.length) {
     throw new DomainError(`علّم «اتسلّم» على اللي خارج السيستم كمان: ${missing.map((o) => o.label).join("، ")}`, "OUTSIDE_NOT_TICKED");
@@ -493,7 +590,7 @@ export async function handOverOutsideItems(tx: Tx, actor: Actor, contractId: str
   for (const o of left) {
     await tx.contractOutsideItem.update({
       where: { id: o.id },
-      data: { status: "DONE", handedOverAt: now, handedOverBy: actor.id, ...(o.kind === "DISPLAY" || o.making ? { doneAt: now, doneBy: o.making ? actor.id : undefined } : {}) },
+      data: { status: "DONE", handedOverAt: now, handedOverBy: actor.id, ...(o.kind === "DISPLAY" ? { doneAt: now } : {}) },
     });
   }
   return left;
@@ -513,7 +610,7 @@ async function closeOutsideOnly(tx: Tx, actor: Actor, contractId: string, now: D
   };
   if (c.status !== "OPEN") return fail("العقد ده مقفول");
   if (!c.outsideItems.length || c.requirements.some((r) => r.qtyRequired > 0)) return fail("العقد ده فيه قطع استاندر، بيتسلّم من «سلّم للعميل»");
-  if (c.outsideItems.some((i) => i.kind === "MADE" && i.status === "OPEN")) return fail("المصنع لسه مخلّصش التصنيع اللي في العقد");
+  if (c.outsideItems.some((i) => i.kind === "MADE" && i.status !== "CANCELLED" && !i.arrivedAt)) return fail("التصنيع اللي في العقد لسه ما وصلش المخزن");
   if (byHand && roleFor(actor, "delivery.deliver") === "BRANCH_MANAGER") assertOwnBranch(actor, c.branchId, "العقد ده مش في فرعك");
   contractMachine.assert("OPEN", "DELIVERED");
   await tx.contract.update({ where: { id: c.id }, data: { status: "DELIVERED", deliveredAt: now } });
@@ -524,7 +621,7 @@ async function closeOutsideOnly(tx: Tx, actor: Actor, contractId: string, now: D
   await notifyUsers(tx, [...new Set(to)], {
     type: "contract.delivered",
     titleAr: `عقد ${c.contractNumber} ${byHand ? "اتسلّم للعميل" : "اتقفل"}`,
-    bodyAr: byHand ? `كل اللي فيه خارج السيستم، و${actor.nameAr} سجّل إنه اتسلّم` : "كل اللي فيه خارج السيستم، وجه ميعاد تسليمه والمصنع خلّصه",
+    bodyAr: byHand ? `كل اللي فيه خارج السيستم، و${actor.nameAr} سجّل إنه اتسلّم` : "كل اللي فيه خارج السيستم، وجه ميعاد تسليمه ووصل المخزن",
     link: `/contracts/${c.id}`,
   });
   await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
@@ -584,5 +681,6 @@ export async function contractOutsideItems(contractId: string) {
     ordered: !!r.supplierOrderedAt,
     doneAt: r.doneAt,
     handedOver: !!r.handedOverAt,
+    arrived: !!r.arrivedAt,
   }));
 }

@@ -3,7 +3,9 @@ import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { cancelContract, createContractRequest, previewContract } from "@/domain/contracts/service";
 import { decideFarContract } from "@/domain/contracts/far";
-import { finishOutside, handOverOutside, orderOutsideFromSupplier, outsideOnlyCloseSweep } from "@/domain/contracts/outside";
+import { finishOutside, handOverOutside, markOutsideArrived, orderOutsideFromSupplier, outsideOnTheWay, outsideOnlyCloseSweep } from "@/domain/contracts/outside";
+import { contractState } from "@/domain/contracts/readiness";
+import { factorySheet } from "@/domain/queries/production";
 import { contractMilestones } from "@/domain/contracts/milestones";
 import { divisionSchedule } from "@/domain/factory/capacity";
 import { supplierLoads } from "@/domain/factory/supplier-capacity";
@@ -68,8 +70,8 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
       await expect(previewContract(prisma, sales, { lines: [], outside: [] })).rejects.toThrow(/ضيف قطعة/);
       await expect(previewContract(prisma, sales, { lines: [], outside: [{ ...display, displayLocationId: null }] })).rejects.toThrow(/اختار المعرض/);
       await expect(previewContract(prisma, sales, { lines: [], outside: [made({ isPiece: true })] })).rejects.toThrow(/علّم القطع/);
-      const pv3 = await previewContract(prisma, sales, { lines: [], outside: [{ ...display, isPiece: true, pieces: [{ name: "فوتيه", qty: 2 }] }] });
-      expect(pv3.outside[0]!.label).toMatch(/فوتيه × 2$/);
+      // A displayed set is sold whole, never as pieces.
+      await expect(previewContract(prisma, sales, { lines: [], outside: [{ ...display, isPiece: true, pieces: [{ name: "فوتيه", qty: 2 }] }] })).rejects.toThrow(/طقم كامل/);
     }));
 
   it("a displayed piece is made again (not held) in a contract with «تصنيع» or when asked; taken as it is only soon", () =>
@@ -121,6 +123,10 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
           await decideFarContract(bm, { requestId: rid(), contractId: c.contractId, approve: true });
           const s = (await divisionSchedule(prisma, divisionId, today))!;
           expect(s.queue.map((q) => q.sets).sort()).toEqual([0.6, 2]);
+          // Owner 2026-12-21: it waits for its start day (customer's day − 3 warehouse days − lead days,
+          // 0 in tests) instead of taking today's room, so it isn't in the warehouse weeks early.
+          expect(s.queue.every((q) => q.notBefore === addDays(today, 27) && q.startDay >= addDays(today, 27))).toBe(true);
+          expect(s.days.some((d) => d.day === today)).toBe(false);
           expect(s.queue.map((q) => q.model)).toContainEqual(expect.stringContaining("كومود × 2، تسريحة × 1"));
           expect(s.queue.every((q) => q.outside && q.contractNumber === c.contractNumber)).toBe(true);
           const notes = await prisma.notification.findMany({ where: { userId: factory.id, type: "contract.outside_made" } });
@@ -139,6 +145,10 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
           // Outside lines only: closes on its day once the factory is done (date moved back for the test).
           await finishOutside(factory, { requestId: rid(), itemId: items[1]!.id });
           await prisma.contract.update({ where: { id: c.contractId }, data: { promisedDeliveryDate: dayDate(today) } });
+          // Not before the warehouse recorded both lines arrived.
+          await outsideOnlyCloseSweep();
+          expect((await prisma.contract.findUniqueOrThrow({ where: { id: c.contractId } })).status).toBe("OPEN");
+          for (const it of items) await markOutsideArrived(wh, { requestId: rid(), itemId: it.id });
           expect(await outsideOnlyCloseSweep()).toBeGreaterThanOrEqual(1);
           expect((await prisma.contract.findUniqueOrThrow({ where: { id: c.contractId } })).status).toBe("DELIVERED");
         }),
@@ -174,9 +184,16 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
       });
       const m = (await contractMilestones(prisma, [c.contractId])).get(c.contractId)!;
       expect(m.factory).toMatchObject({ none: true, outside: true });
-      await expect(handOverOutside(wh, { requestId: rid(), contractId: c.contractId })).rejects.toThrow(/لسه مخلّصش/);
+      await expect(handOverOutside(wh, { requestId: rid(), contractId: c.contractId })).rejects.toThrow(/ما وصلش المخزن/);
       const item = await prisma.contractOutsideItem.findFirstOrThrow({ where: { contractId: c.contractId } });
       await finishOutside(factory, { requestId: rid(), itemId: item.id });
+      // Finished, on its way: the warehouse lists it and records it arrived.
+      await expect(handOverOutside(wh, { requestId: rid(), contractId: c.contractId })).rejects.toThrow(/ما وصلش المخزن/);
+      expect((await outsideOnTheWay(wh)).find((o) => o.id === item.id)).toMatchObject({ finished: true, from: "المصنع" });
+      await expect(markOutsideArrived(sales, { requestId: rid(), itemId: item.id })).rejects.toThrow();
+      await markOutsideArrived(wh, { requestId: rid(), itemId: item.id });
+      await expect(markOutsideArrived(wh, { requestId: rid(), itemId: item.id })).rejects.toThrow(/قبل كده/);
+      expect((await outsideOnTheWay(wh)).some((o) => o.id === item.id)).toBe(false);
       await expect(handOverOutside(sales, { requestId: rid(), contractId: c.contractId })).rejects.toThrow();
       const otherBm = await makeUser("BRANCH_MANAGER", "HLW");
       await expect(handOverOutside(otherBm, { requestId: rid(), contractId: c.contractId })).rejects.toThrow(/مش في فرعك/);
@@ -240,4 +257,57 @@ describe("«من المعرض – خارج السيستم» lines (DECISIONS 119
     expect((await prisma.contractOutsideItem.findUniqueOrThrow({ where: { id: item.id } })).handedOverAt).not.toBeNull();
     expect((await prisma.contractOutsideItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe("DONE");
   });
+});
+
+describe("a contract with «تصنيع» is ready only once it arrived (owner 2026-12-21)", () => {
+  it("standard reserved + «تصنيع» not in the warehouse → not ready, no delivery; «وصل المخزن» makes it ready", () =>
+    withQueue(async () => {
+      const v = await makeVariant([["سرير", 1]]);
+      await addUnits(v.skus["سرير"]!.id, "WH1", 1);
+      const c = await createContractRequest(bm, {
+        requestId: rid(), contractNumber: number("RDY"), customerName: "نادية", customerPhone: phone, promisedDeliveryDate: inDays(5),
+        lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }], outside: [made()],
+      });
+      const { decideReservation } = await import("@/domain/contracts/service");
+      for (const r of await prisma.reservation.findMany({ where: { contractId: c.contractId, status: "PENDING" } })) {
+        await decideReservation(bm, { requestId: rid(), reservationId: r.id, approve: true });
+      }
+      let st = (await contractState(prisma, c.contractId))!;
+      expect(st.owed).toBe(1);
+      expect(st.reserved).toBe(1);
+      expect(st.outsideWaiting).toBe(1);
+      expect(st.ready).toBe(false);
+      expect(st.waits.join(" ")).toContain("التصنيع الخاص يخلص");
+      const { deliveryPlan } = await import("@/domain/contracts/delivery");
+      await expect(deliveryPlan(prisma, wh, c.contractId)).rejects.toThrow();
+
+      const item = await prisma.contractOutsideItem.findFirstOrThrow({ where: { contractId: c.contractId } });
+      await finishOutside(factory, { requestId: rid(), itemId: item.id });
+      st = (await contractState(prisma, c.contractId))!;
+      expect(st.ready).toBe(false);
+      expect(st.waits.join(" ")).toContain("مستني يوصل المخزن");
+
+      await markOutsideArrived(wh, { requestId: rid(), itemId: item.id });
+      st = (await contractState(prisma, c.contractId))!;
+      expect(st.ready).toBe(true);
+      expect(await prisma.notification.count({ where: { type: "contract.ready", titleAr: { contains: c.contractNumber } } })).toBeGreaterThan(0);
+      const r = await deliverAll(wh, c.contractId);
+      expect(r.contractDelivered).toBe(true);
+      expect((await prisma.contractOutsideItem.findUniqueOrThrow({ where: { id: item.id } })).handedOverAt).not.toBeNull();
+    }));
+
+  it("far upholstery requests show the day to order from the supplier", () =>
+    withSetting("farContractDays", 10, () =>
+      withSetting("leadDaysUph", 10, async () => {
+        const uph = await prisma.factoryDivision.findUniqueOrThrow({ where: { code: "UPH" } });
+        const v = await makeVariant([["كنبة 3", 1]], "انتريهات");
+        const c = await createContractRequest(sales, {
+          requestId: rid(), contractNumber: number("FAR"), customerName: "رامي", customerPhone: phone, promisedDeliveryDate: inDays(40),
+          lines: [{ variantId: v.variant.id, kind: "SET", qty: 1 }],
+        });
+        await decideFarContract(bm, { requestId: rid(), contractId: c.contractId, approve: true });
+        const row = (await factorySheet(uphFactory, uph.id)).find((r) => r.contractNumber === c.contractNumber);
+        expect(row?.startOn).toBe(addDays(cairoToday(), 40 - 3 - 10));
+      }),
+    ));
 });

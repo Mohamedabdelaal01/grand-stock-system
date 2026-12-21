@@ -12,6 +12,7 @@ import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, Rewo
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
+import { outsideArrivedAction } from "@/app/actions/production";
 import { borrowShortageAction, cancelContractAction, cancelReservationAction, decideFarContractAction, decideReservationAction, handOverOutsideAction, sendShortagesAction } from "@/app/actions/contracts";
 import { displayPiecesElsewhere, type PieceBorrowOption } from "@/domain/reservations/borrow";
 import { isDeferred } from "@/domain/contracts/far";
@@ -82,7 +83,9 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const milestones = dates.get(c.id);
   // DECISIONS 119: only «تصنيع» / «من المعرض» lines — nothing to hold, reserve or hand over here.
   const outsideOnly = c.pieces.length === 0 && outside.length > 0;
-  const outsideMaking = outside.some((o) => o.kind === "MADE" && o.status === "OPEN");
+  // Owner 2026-12-21: a «تصنيع» line is handed over only after it arrived in the warehouse.
+  const outsideMaking = outside.some((o) => o.kind === "MADE" && o.status !== "CANCELLED" && !o.arrived && !o.handedOver);
+  const canMarkArrived = open && can(actor, "production.receive");
   // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
   const partlyDelivered = trail.some((u) => u.state === "DELIVERED" || u.state === "RETURNED");
   const cancelledAfterDelivery = c.status === "CANCELLED" && returns.length > 0;
@@ -296,7 +299,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
 
       {outside.length ? (
         <Section title={`خارج السيستم (${outside.length})`}>
-          <p className="mb-2 text-[15px] text-ink-2">بيتعمل ويتسلّم من السيستم القديم مع باقي العقد. «تصنيع» بياخد مكانه في طاقة المصنع لحد ما المصنع يخلّصه.</p>
+          <p className="mb-2 text-[15px] text-ink-2">«تصنيع» بياخد مكانه في طاقة المصنع لحد ما يخلص، وبعدها المخزن يسجّل إنه وصل. العقد كله بيتسلّم مرة واحدة بعد ما كل حاجة توصل.</p>
           <ul className="space-y-2" data-testid="contract-outside">
             {outside.map((o) => (
               <li key={o.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
@@ -305,8 +308,10 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   <ToneBadge tone={o.status === "DONE" ? "done" : o.status === "CANCELLED" ? "cancelled" : o.kind === "MADE" ? "prod" : "display"}>
                     {o.handedOver
                       ? "اتسلّم"
+                      : o.arrived
+                      ? "وصل المخزن"
                       : o.status === "DONE"
-                      ? o.kind === "MADE" ? "المصنع خلّصه" : "اتسلّم"
+                      ? o.kind === "MADE" ? (o.ordered ? `${o.supplier ?? "المورد"} بعته` : "المصنع خلّصه") : "اتسلّم"
                       : o.status === "CANCELLED"
                         ? "اتلغى"
                         : o.kind === "MADE"
@@ -315,12 +320,26 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   </ToneBadge>
                 </div>
                 <p className="text-[15px]">{o.note}</p>
+                {canMarkArrived && o.kind === "MADE" && o.status !== "CANCELLED" && !o.arrived && !o.handedOver ? (
+                  <div className="mt-2" data-testid="outside-arrived">
+                    <ConfirmAction
+                      label="وصل المخزن"
+                      size="sm"
+                      title="وصل المخزن؟"
+                      description={o.status === "OPEN" ? `${o.label} — المصنع لسه ما سجّلش إنه خلص، وهيتسجّل خلص كمان.` : o.label}
+                      confirmLabel="وصل"
+                      action={outsideArrivedAction}
+                      payload={{ itemId: o.id }}
+                      success="اتسجّل إنه وصل المخزن"
+                    />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
           {canHandOverOutside ? (
             outsideMaking ? (
-              <p className="mt-3 text-[15px] text-ink-2">لما المصنع يخلّص التصنيع وتسلّمه للعميل من الشيت، سجّل هنا إنه اتسلّم والعقد يتقفل.</p>
+              <p className="mt-3 text-[15px] text-ink-2">لما التصنيع يوصل المخزن ويتسلّم للعميل، سجّل هنا إنه اتسلّم والعقد يتقفل.</p>
             ) : (
               <div className="mt-3" data-testid="outside-hand-over">
                 <ConfirmAction

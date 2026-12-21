@@ -1459,6 +1459,9 @@ model ContractOutsideItem {
   /// Ticked «اتسلّم» at delivery (handed over by the old system), and by whom.
   handedOverAt      DateTime?     @map("handed_over_at") @db.Timestamptz(3)
   handedOverBy      String?       @map("handed_over_by") @db.Uuid
+  /// MADE: the warehouse recorded it arrived («وصل المخزن»); the contract is ready only after it.
+  arrivedAt         DateTime?     @map("arrived_at") @db.Timestamptz(3)
+  arrivedBy         String?       @map("arrived_by") @db.Uuid
   createdBy         String        @map("created_by") @db.Uuid
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)

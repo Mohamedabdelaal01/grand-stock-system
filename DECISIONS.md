@@ -716,8 +716,8 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
       approval) until «خلصت» / «المورد بعته» (`finishOutside`). Owner: "لو في العقد حتة تصنيع خاص
       هيبقي تسليم العقد كله بعد ٣٠ يوم": the earliest delivery of the whole contract is
       `outsideMadeDays` (30, admin settings) from the contract day.
-    - «من المعرض – خارج السيستم» (DISPLAY): a displayed piece of a model not on the system, sold as
-      it is, whole sets or picked pieces like «تصنيع», from the own or any other showroom (owner: "تبقي موجودة في كل الفروع و مش موجود عدد
+    - «من المعرض – خارج السيستم» (DISPLAY): a displayed set of a model not on the system, sold as
+      it is, whole sets only (owner: "مينفعش يستلم المعروض قطع بيستلمه طقم كامل"), from the own or any other showroom (owner: "تبقي موجودة في كل الفروع و مش موجود عدد
       ليها … ويقدر معرض ياخدها من معرض تاني"). No count, no factory room, no date rule; another
       showroom's manager is told. Closed with the contract's delivery. Owner ("مهو كدا هيفضل ممسوك ٣٠
       يوم مش هينفع … بيتطلبلها امر تصنيع … بتخلص في ١٥ يوم"): a displayed piece is never held while
@@ -734,4 +734,19 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     انتريهات وركنات, status «خلصت» / «المورد بعته» (`factoryOutsideItems`); «طلبات التصنيع» has two
     tabs, «طلبات الاستاندر» and «طلبات المخصوص» (`outsideRequests`, scoped like contracts). No
     customer data. Cancelling the contract cancels them. A contract with outside lines only owes the warehouse nothing (neither "ناقصة" nor
-    "جاهزة"); housekeeping closes it DELIVERED on its promised day once every «تصنيع» line is done.
+    "جاهزة"); housekeeping closes it DELIVERED on its promised day once every «تصنيع» line arrived.
+    Owner 2026-12-21 (gap review, "اعمل اللي انت اقترحته"): everything in a contract is in the
+    warehouse `farReserveDays` (3) before the customer's day, and not weeks earlier.
+    - Start day (`domain/factory/start-day.ts`, `workStartDay`): customer's day − `farReserveDays` −
+      the lead days of the work (wood standard / wood custom / upholstery). It applies to NEW
+      requests of far contracts and to every «تصنيع» line. The wood queue (`planQueue` `notBefore`)
+      plans them from that day, so they take no room before it and near work fills the days
+      before; the schedule lists the queue by start day. The sheets show «اطلبه من المورد يوم …»
+      (`SheetRow.startOn`, outside rows `startOn`); ordering earlier is still allowed.
+    - «وصل المخزن» (`markOutsideArrived`, `production.receive`, columns `arrived_at/by`): the
+      warehouse records a «تصنيع» line arrived, from the warehouse home («تصنيع خاص جاي للمخزن»,
+      `outsideOnTheWay`) or the contract page. No counts, no serials. A line the factory didn't
+      finish is finished with it.
+    - `contractState` counts «تصنيع» lines not arrived (`outsideWaiting`): the contract isn't ready,
+      can't be delivered, and the ready notice fires when the last one arrives. Hand-over
+      (`handOverOutsideItems`, `closeOutsideOnly`) refuses a line that hasn't arrived.

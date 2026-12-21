@@ -200,6 +200,7 @@ function Line({ r, suppliers, supplierHints, showSupplier, canEdit }: { r: Facto
         ) : (
           <ToneBadge tone={r.open ? "prod" : "done"}>{r.statusText}</ToneBadge>
         )}
+        {r.startOn && !r.supplierFlow ? <p className="mt-1 text-[14px] text-ink-2">يبدأ يوم <span className="num">{formatDay(r.startOn)}</span></p> : null}
       </td>
       <td className={cn(td, "num whitespace-nowrap")}>{formatDay(r.promised)}</td>
       {showSupplier ? (
@@ -227,9 +228,14 @@ function Line({ r, suppliers, supplierHints, showSupplier, canEdit }: { r: Facto
           ) : r.orderedDay ? (
             <span className="num">{formatDay(r.orderedDay)}</span>
           ) : canEdit && r.open ? (
-            <Button size="sm" variant="secondary" disabled={busy || !supplier} onClick={() => void order.run({ itemId: r.id, supplier })}>
-              {supplier ? "اتطلب من المورد" : "اختار المورد الأول"}
-            </Button>
+            <div className="flex flex-col items-start gap-1">
+              {r.startOn ? <span className="text-[14px] text-ink-2" data-testid="order-on">اطلبه من المورد يوم <span className="num">{formatDay(r.startOn)}</span></span> : null}
+              <Button size="sm" variant="secondary" disabled={busy || !supplier} onClick={() => void order.run({ itemId: r.id, supplier })}>
+                {supplier ? "اتطلب من المورد" : "اختار المورد الأول"}
+              </Button>
+            </div>
+          ) : r.startOn ? (
+            <span className="text-[14px] text-ink-2">يتطلب يوم <span className="num">{formatDay(r.startOn)}</span></span>
           ) : (
             "—"
           )}
