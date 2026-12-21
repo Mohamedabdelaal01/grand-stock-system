@@ -19,6 +19,7 @@ export const ACTIONS = [
   "reservation.cancelApproved",
   "contract.cancel",
   "contract.promisedDate",
+  "contract.edit",
   "production.view",
   "production.create",
   "production.advance",
@@ -33,6 +34,9 @@ export const ACTIONS = [
   "return.record",
   "return.decide",
   "return.view",
+  "maintenance.record",
+  "maintenance.manage",
+  "maintenance.view",
   "shortage.fillFromStock",
   "labels.print",
   "delivery.deliver",
@@ -94,12 +98,16 @@ export const ACTION_AR: Record<Action, { label: string; group: string }> = {
   "reservation.cancelApproved": { label: "يلغي حجز متوافق عليه", group: "العقود" },
   "contract.cancel": { label: "يلغي عقد", group: "العقود" },
   "contract.promisedDate": { label: "يغيّر ميعاد التسليم للعميل", group: "العقود" },
+  "contract.edit": { label: "يعدّل العقد (بيانات العميل، يشيل أو يزوّد قطع، يغيّر لون)", group: "العقود" },
   "shortage.fillFromStock": { label: "يكمّل نواقص العقود من المخزون", group: "العقود" },
   "delivery.deliver": { label: "يسلّم العقود للعملاء", group: "العقود" },
   "delivery.partialApprove": { label: "يوافق على تسليم جزئي", group: "العقود" },
   "return.record": { label: "يسجّل مرتجع من عميل", group: "المرتجعات" },
   "return.decide": { label: "يقرر في المرتجع (بديل ولا لأ)", group: "المرتجعات" },
   "return.view": { label: "يشوف المرتجعات", group: "المرتجعات" },
+  "maintenance.record": { label: "يسجّل طلب صيانة عند عميل", group: "الصيانة" },
+  "maintenance.manage": { label: "يحدد مين يروح الصيانة وميعادها ويقفلها", group: "الصيانة" },
+  "maintenance.view": { label: "يشوف طلبات الصيانة", group: "الصيانة" },
   "production.view": { label: "يشوف طلبات التصنيع", group: "المصنع" },
   "production.create": { label: "يعمل طلب تصنيع", group: "المصنع" },
   "attachment.upload": { label: "يرفع PDF العقد مع طلب التصنيع", group: "المصنع" },
@@ -144,6 +152,8 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "reservation.cancelApproved": R("BRANCH_MANAGER"),
   "contract.cancel": R("BRANCH_MANAGER"),
   "contract.promisedDate": R("BRANCH_MANAGER"),
+  /** Owner 2026-12-21 (DECISIONS 113): only the contract branch's manager edits a contract. */
+  "contract.edit": R("BRANCH_MANAGER"),
   "production.view": R("BRANCH_MANAGER", "WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN", "SALES"),
   "production.create": R("BRANCH_MANAGER"),
   "production.advance": R("FACTORY_MANAGER"),
@@ -159,6 +169,10 @@ export const MATRIX: Record<Action, readonly Role[]> = {
   "return.record": R("BRANCH_MANAGER", "WAREHOUSE_MANAGER"),
   "return.decide": R("BRANCH_MANAGER"),
   "return.view": R("SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "FACTORY_MANAGER", "CEO", "ADMIN"),
+  /** Owner 2026-12-21 (DECISIONS 114): maintenance at the customer's home after delivery. */
+  "maintenance.record": R("SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER"),
+  "maintenance.manage": R("BRANCH_MANAGER", "WAREHOUSE_MANAGER"),
+  "maintenance.view": R("SALES", "BRANCH_MANAGER", "WAREHOUSE_MANAGER", "CEO", "ADMIN"),
   "shortage.fillFromStock": R("BRANCH_MANAGER"),
   "labels.print": R("WAREHOUSE_MANAGER", "ADMIN"),
   "delivery.deliver": R("WAREHOUSE_MANAGER", "BRANCH_MANAGER"),
@@ -296,6 +310,24 @@ export function scopeContracts(actor: Actor): Prisma.ContractWhereInput {
               ],
             }
           : null;
+      case "WAREHOUSE_MANAGER":
+      case "CEO":
+      case "ADMIN":
+        return {};
+      default:
+        return null;
+    }
+  });
+}
+
+/** Maintenance requests visible to the actor (DECISIONS 114): like the contracts they belong to. */
+export function scopeMaintenance(actor: Actor): Prisma.MaintenanceRequestWhereInput {
+  return unionScope<Prisma.MaintenanceRequestWhereInput>(actor, (role) => {
+    switch (role) {
+      case "SALES":
+        return { contract: { salesUserId: actor.id } };
+      case "BRANCH_MANAGER":
+        return actor.locationId ? { branchId: actor.locationId } : null;
       case "WAREHOUSE_MANAGER":
       case "CEO":
       case "ADMIN":

@@ -237,19 +237,20 @@ model Location {
 
   users            User[]
   units            StockUnit[]
-  contracts        Contract[]          @relation("ContractBranch")
-  reservations     Reservation[]       @relation("ReservationBranch")
-  borrowApprovals  Reservation[]       @relation("ReservationApprover")
-  prodRequests     ProductionRequest[] @relation("PrqBranch")
-  prodDestinations ProductionRequest[] @relation("PrqDestination")
-  transfersFrom    Transfer[]          @relation("TransferFrom")
-  transfersTo      Transfer[]          @relation("TransferTo")
+  contracts        Contract[]           @relation("ContractBranch")
+  reservations     Reservation[]        @relation("ReservationBranch")
+  borrowApprovals  Reservation[]        @relation("ReservationApprover")
+  prodRequests     ProductionRequest[]  @relation("PrqBranch")
+  prodDestinations ProductionRequest[]  @relation("PrqDestination")
+  transfersFrom    Transfer[]           @relation("TransferFrom")
+  transfersTo      Transfer[]           @relation("TransferTo")
   countSessions    CountSession[]
   receipts         ProductionReceipt[]
-  movementsFrom    StockMovement[]     @relation("MoveFrom")
-  movementsTo      StockMovement[]     @relation("MoveTo")
-  returns          CustomerReturn[]    @relation("ReturnBranch")
-  returnsReceived  CustomerReturn[]    @relation("ReturnReceivedAt")
+  movementsFrom    StockMovement[]      @relation("MoveFrom")
+  movementsTo      StockMovement[]      @relation("MoveTo")
+  returns          CustomerReturn[]     @relation("ReturnBranch")
+  returnsReceived  CustomerReturn[]     @relation("ReturnReceivedAt")
+  maintenance      MaintenanceRequest[] @relation("MaintenanceBranch")
 
   @@map("locations")
 }
@@ -567,6 +568,8 @@ model Contract {
   partialApprovals PartialDeliveryApproval[]
   returns          CustomerReturn[]
   deliveries       ContractDelivery[]
+  changes          ContractChange[]
+  maintenance      MaintenanceRequest[]
 
   @@unique([branchId, contractNumber])
   @@index([contractNumber])
@@ -600,12 +603,13 @@ model ContractRequirement {
   qtyRequired    Int    @map("qty_required")
   qtyDelivered   Int    @default(0) @map("qty_delivered")
 
-  contract     Contract                @relation(fields: [contractId], references: [id])
-  contractLine ContractLine            @relation(fields: [contractLineId], references: [id])
-  pieceSku     PieceSku                @relation(fields: [pieceSkuId], references: [id])
-  allocations  Allocation[]
-  prodLines    ProductionRequestLine[]
-  returnItems  CustomerReturnItem[]
+  contract         Contract                 @relation(fields: [contractId], references: [id])
+  contractLine     ContractLine             @relation(fields: [contractLineId], references: [id])
+  pieceSku         PieceSku                 @relation(fields: [pieceSkuId], references: [id])
+  allocations      Allocation[]
+  prodLines        ProductionRequestLine[]
+  returnItems      CustomerReturnItem[]
+  maintenanceItems MaintenanceRequestItem[]
 
   @@index([contractId])
   @@index([pieceSkuId])
@@ -1324,4 +1328,84 @@ model ContractDelivery {
 
   @@index([contractId])
   @@map("contract_deliveries")
+}
+
+/// Owner 2026-12-21 (DECISIONS 113): one edit of an open contract by its branch manager (customer
+/// details, pieces taken off, pieces added; a colour change is both). Append-only.
+model ContractChange {
+  id         String   @id @default(uuid()) @db.Uuid
+  contractId String   @map("contract_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  /// Arabic lines shown on the contract page ("شال: كومودينو × 1 — ...").
+  summary    String
+  reason     String?
+  /// { customer?: {before, after}, removed: [...], added: [...], production: [...] }
+  details    Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  contract Contract @relation(fields: [contractId], references: [id])
+
+  @@index([contractId])
+  @@map("contract_changes")
+}
+
+enum MaintenanceReason {
+  MANUFACTURING_DEFECT
+  DAMAGE
+  INSTALLATION
+  OTHER
+}
+
+enum MaintenanceStatus {
+  OPEN
+  SCHEDULED
+  DONE
+  CANCELLED
+}
+
+/// Owner 2026-12-21 (DECISIONS 114): after-sales maintenance at the customer's home (the piece
+/// stays with the customer; a piece that comes back is a return). Never deleted.
+model MaintenanceRequest {
+  id              String            @id @default(uuid()) @db.Uuid
+  code            String            @unique
+  contractId      String            @map("contract_id") @db.Uuid
+  branchId        String            @map("branch_id") @db.Uuid
+  createdBy       String            @map("created_by") @db.Uuid
+  reason          MaintenanceReason
+  problem         String
+  status          MaintenanceStatus @default(OPEN)
+  technician      String?
+  visitDate       DateTime?         @map("visit_date") @db.Date
+  scheduledBy     String?           @map("scheduled_by") @db.Uuid
+  scheduledAt     DateTime?         @map("scheduled_at") @db.Timestamptz(3)
+  doneBy          String?           @map("done_by") @db.Uuid
+  doneAt          DateTime?         @map("done_at") @db.Timestamptz(3)
+  doneNote        String?           @map("done_note")
+  cancelledBy     String?           @map("cancelled_by") @db.Uuid
+  cancelledAt     DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason    String?           @map("cancel_reason")
+  clientRequestId String            @unique @map("client_request_id") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  contract Contract                 @relation(fields: [contractId], references: [id])
+  branch   Location                 @relation("MaintenanceBranch", fields: [branchId], references: [id])
+  items    MaintenanceRequestItem[]
+
+  @@index([contractId])
+  @@index([branchId, status])
+  @@map("maintenance_requests")
+}
+
+model MaintenanceRequestItem {
+  id            String @id @default(uuid()) @db.Uuid
+  maintenanceId String @map("maintenance_id") @db.Uuid
+  requirementId String @map("requirement_id") @db.Uuid
+  qty           Int
+
+  maintenance MaintenanceRequest  @relation(fields: [maintenanceId], references: [id])
+  requirement ContractRequirement @relation(fields: [requirementId], references: [id])
+
+  @@index([maintenanceId])
+  @@map("maintenance_request_items")
 }

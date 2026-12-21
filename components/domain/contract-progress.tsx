@@ -34,7 +34,8 @@ export function SegmentBadge({ s }: { s: Segment }) {
 export function ContractProgress({ pieces, compact = false }: { pieces: PieceProgress[]; compact?: boolean }) {
   return (
     <ul className="space-y-2">
-      {pieces.map((p) => (
+      {/* A piece taken off the contract (DECISIONS 113) with nothing left on it is not listed. */}
+      {pieces.filter((p) => p.qtyRequired > 0 || p.segments.length > 0).map((p) => (
         <li key={p.requirementId} className={compact ? "" : "flex gap-3 rounded-[10px] border border-sand bg-surface px-3 py-2"}>
           {!compact ? <ModelImage url={p.modelImage} name={p.modelName} /> : null}
           <div className="min-w-0 flex-1">
