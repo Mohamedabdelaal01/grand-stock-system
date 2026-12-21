@@ -52,6 +52,8 @@ export const outsideItemSchema = z
     note: z.string().trim().min(2, { message: "اكتب ملاحظة (الموديل واللون)" }).max(300, { message: "الملاحظة طويلة أوي" }),
     /** DISPLAY: the showroom the piece stands in (own or another). */
     displayLocationId: uuidSchema.nullish(),
+    /** DISPLAY: the customer won't take the displayed piece now — a new one is made like it. */
+    remake: z.boolean().default(false),
   })
   .refine((i) => i.kind !== "DISPLAY" || !!i.displayLocationId, { message: "اختار المعرض اللي فيه القطعة", path: ["displayLocationId"] })
   .refine((i) => !i.isPiece || i.pieces.length > 0, { message: "علّم القطع اللي العميل عايزها", path: ["pieces"] });
@@ -110,6 +112,10 @@ export async function resolveOutside(db: Db, items: OutsideItemInput[]) {
     db.category.findMany({ where: { id: { in: items.map((i) => i.categoryId) } }, include: { division: true } }),
     db.location.findMany({ where: { id: { in: items.flatMap((i) => (i.displayLocationId ? [i.displayLocationId] : [])) } } }),
   ]);
+  // Owner 2026-12-21 ("بيتطلبلها امر تصنيع … بتخلص في ١٥ يوم"): a displayed piece is not held while
+  // the contract waits — the display stays and a new one is made like it (`displayRemakeDays`):
+  // always in a contract with «تصنيع», or when the salesperson picks «يتعمله جديد».
+  const waits = items.some((i) => i.kind === "MADE");
   const out = [];
   for (const raw of items) {
     const pieces = raw.isPiece ? mergePieces(raw.pieces) : [];
@@ -120,11 +126,28 @@ export async function resolveOutside(db: Db, items: OutsideItemInput[]) {
     if (i.kind === "MADE") {
       const divisionId = await divisionOfCategory(db, cat);
       const division = cat.division ?? (await db.factoryDivision.findUniqueOrThrow({ where: { id: divisionId } }));
-      out.push({ ...i, displayLocationId: null, categoryName: cat.nameAr, divisionId, divisionCode: division.code, placeName: null as string | null });
+      out.push({ ...i, displayLocationId: null, categoryName: cat.nameAr, divisionId, divisionCode: division.code, placeName: null as string | null, fromDisplay: null as string | null, remade: false });
     } else {
       const place = places.find((p) => p.id === i.displayLocationId);
       if (!place || place.type !== "BRANCH" || !place.isActive) throw new DomainError("اختار معرض صحيح", "BAD_PLACE");
-      out.push({ ...i, categoryName: cat.nameAr, divisionId: null as string | null, divisionCode: null as string | null, placeName: place.nameAr });
+      if (waits || i.remake) {
+        const divisionId = await divisionOfCategory(db, cat);
+        const division = cat.division ?? (await db.factoryDivision.findUniqueOrThrow({ where: { id: divisionId } }));
+        out.push({
+          ...i,
+          kind: "MADE" as const,
+          note: `${i.note} — زي المعروض في ${place.nameAr}`,
+          displayLocationId: null,
+          categoryName: cat.nameAr,
+          divisionId,
+          divisionCode: division.code,
+          placeName: null as string | null,
+          fromDisplay: place.nameAr as string | null,
+          remade: true,
+        });
+        continue;
+      }
+      out.push({ ...i, categoryName: cat.nameAr, divisionId: null as string | null, divisionCode: null as string | null, placeName: place.nameAr, fromDisplay: null as string | null, remade: false });
     }
   }
   return out;

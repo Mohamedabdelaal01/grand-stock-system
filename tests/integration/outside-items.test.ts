@@ -72,6 +72,39 @@ describe("«تصنيع» lines (DECISIONS 119)", () => {
       expect(pv3.outside[0]!.label).toMatch(/فوتيه × 2$/);
     }));
 
+  it("a displayed piece is made again (not held) in a contract with «تصنيع» or when asked; taken as it is only soon", () =>
+    withSetting("outsideMadeDays", 30, () =>
+      withSetting("displayRemakeDays", 15, async () => {
+        const today = cairoToday();
+        const nsr = (await loc("NSR")).id;
+        const display = { kind: "DISPLAY" as const, categoryId, qty: 1, note: "ترابيزة معروضة", displayLocationId: nsr };
+        // With «تصنيع»: the displayed piece becomes «تصنيع» too, the whole contract waits 30 days.
+        const pv = await previewContract(prisma, sales, { lines: [], outside: [made(), display] });
+        expect(pv.outside.map((o) => o.kind)).toEqual(["MADE", "MADE"]);
+        expect(pv.outside[1]!.note).toContain("زي المعروض في");
+        expect(pv.earliest.day).toBe(addDays(today, 30));
+        // Asked to make it again: 15 days.
+        const pv2 = await previewContract(prisma, sales, { lines: [], outside: [{ ...display, remake: true }] });
+        expect(pv2.outside[0]!.kind).toBe("MADE");
+        expect(pv2.earliest).toMatchObject({ day: addDays(today, 15), longest: { label: "المعروض اللي بيتعمل جديد", days: 15 } });
+        const c = await createContractRequest(bm, {
+          requestId: rid(), contractNumber: number("RMK"), customerName: "رنا", customerPhone: phone, promisedDeliveryDate: addDays(today, 15),
+          lines: [], outside: [{ ...display, remake: true }],
+        });
+        expect(await prisma.contractOutsideItem.findFirstOrThrow({ where: { contractId: c.contractId } })).toMatchObject({ kind: "MADE", divisionId, displayLocationId: null });
+        await cancelContract(bm, { requestId: rid(), contractId: c.contractId, reason: "تجربة بس" });
+        // Taken as it is, it is not held in the showroom for weeks.
+        await withSetting("farContractDays", 10, () =>
+          expect(
+            createContractRequest(bm, {
+              requestId: rid(), contractNumber: number("RMK"), customerName: "رنا", customerPhone: phone, promisedDeliveryDate: addDays(today, 20),
+              lines: [], outside: [display],
+            }),
+          ).rejects.toThrow(/يتعمله جديد/),
+        );
+      }),
+    ));
+
   it("take room in the wood queue (set = 1, piece = a fifth) only after the branch manager approves, until «خلصت»", () =>
     withQueue(() =>
       withSetting("farContractDays", 10, () =>

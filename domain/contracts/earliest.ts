@@ -42,6 +42,8 @@ export interface EarliestDelivery {
 
 /** The wait's label when a «تصنيع» line decides the day. */
 export const OUTSIDE_MADE_LABEL = "التصنيع الخاص";
+/** A displayed piece made again for the customer (owner 2026-12-21). */
+export const DISPLAY_REMAKE_LABEL = "المعروض اللي بيتعمل جديد";
 
 export function earliestDelivery(input: {
   today: string;
@@ -51,12 +53,14 @@ export function earliestDelivery(input: {
   queueReadyDays?: string[];
   /** DECISIONS 119: the contract has a «تصنيع» line; days it takes (null = none). */
   outsideMadeDays?: number | null;
+  /** The label of that wait (a displayed piece made again waits less). */
+  outsideLabel?: string;
 }): EarliestDelivery {
   let day = addDays(input.today, 1);
   let longest: EarliestWait | null = null;
   if (input.outsideMadeDays !== null && input.outsideMadeDays !== undefined) {
     const days = Math.max(0, input.outsideMadeDays);
-    longest = { label: OUTSIDE_MADE_LABEL, divisionCode: "", custom: true, days };
+    longest = { label: input.outsideLabel ?? OUTSIDE_MADE_LABEL, divisionCode: "", custom: true, days };
     const d = addDays(input.today, Math.max(1, days));
     if (d > day) day = d;
   }

@@ -26,6 +26,7 @@ export default async function NewContractPage() {
       <ContractWizard tree={tree} displayAllowed={settings.displayUnitsReservable} isManager={isManager} holdHours={settings.approvalHoldHours} promisedRequired={settings.promisedDateRequired}
         showrooms={showrooms.map((s) => ({ id: s.id, name: s.nameAr }))}
         ownBranchId={actor.locationId ?? null}
+        remakeDays={Number(settings.displayRemakeDays) || 0}
       />
     </>
   );

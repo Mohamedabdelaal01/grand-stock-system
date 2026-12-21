@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
 import type { ContractRequestResult, PreviewBorrow, PreviewFactory, PreviewOutside, PreviewPiece } from "@/domain/contracts/service";
-import { OUTSIDE_MADE_LABEL, type EarliestDelivery } from "@/domain/contracts/earliest";
+import { DISPLAY_REMAKE_LABEL, OUTSIDE_MADE_LABEL, type EarliestDelivery } from "@/domain/contracts/earliest";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Card, CardBody } from "@/components/ui/card";
@@ -41,6 +41,7 @@ export function ContractWizard({
   promisedRequired,
   showrooms,
   ownBranchId,
+  remakeDays,
 }: {
   tree: CatalogTree;
   displayAllowed: boolean;
@@ -51,6 +52,8 @@ export function ContractWizard({
   /** DECISIONS 119: the showrooms a «من المعرض – خارج السيستم» piece may stand in. */
   showrooms: Showroom[];
   ownBranchId: string | null;
+  /** Days a displayed piece takes to be made again for the customer (owner 2026-12-21). */
+  remakeDays: number;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -207,7 +210,7 @@ export function ContractWizard({
       {step === 1 ? (
         <>
           <AddItem tree={tree} displayAllowed={displayAllowed} onAdd={(added) => setLines((x) => [...x, ...added])} />
-          <OutsideAdder tree={tree} showrooms={showrooms} ownBranchId={ownBranchId} onAdd={(o) => setOutside((x) => [...x, o])} />
+          <OutsideAdder tree={tree} showrooms={showrooms} ownBranchId={ownBranchId} remakeDays={remakeDays} onAdd={(o) => setOutside((x) => [...x, o])} />
           <h2 className="mb-2 mt-5 text-lg">القطع اللي في العقد</h2>
           {lines.length === 0 && outside.length === 0 ? (
             <p className="rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-6 text-center text-ink-2">لسه ما ضفتش قطع — دوّر على الموديل وضيفه</p>
@@ -224,8 +227,10 @@ export function ContractWizard({
               {outside.map((o, i) => (
                 <li key={`o${i}`} className="flex items-center justify-between gap-2 rounded-[10px] border border-transit bg-surface px-3 py-2" data-testid="outside-line">
                   <span>
-                    {describeOutside(tree, showrooms, o)}
-                    <span className="block text-[14px] text-ink-2">{o.note} — {o.kind === "MADE" ? "بيتعمل ويتسلّم من السيستم القديم" : "بيتسلّم من السيستم القديم"}</span>
+                    {describeOutside(tree, showrooms, o, outside.some((x) => x.kind === "MADE"))}
+                    <span className="block text-[14px] text-ink-2">
+                      {o.note} — {o.kind === "MADE" || o.remake || outside.some((x) => x.kind === "MADE") ? "بيتعمل ويتسلّم من السيستم القديم" : "العميل بياخد المعروض، وبيتسلّم من السيستم القديم"}
+                    </span>
                   </span>
                   <Button size="icon" variant="ghost" aria-label="شيل" onClick={() => setOutside((x) => x.filter((_, j) => j !== i))}>
                     <Trash2 />
@@ -261,6 +266,8 @@ export function ContractWizard({
                 <p className="text-[15px] text-ink-2">
                   {earliest.longest?.label === OUTSIDE_MADE_LABEL
                     ? `علشان فيه تصنيع خاص (${earliest.longest.days} يوم)، والعقد كله بيتسلّم مرة واحدة.`
+                    : earliest.longest?.label === DISPLAY_REMAKE_LABEL
+                    ? `علشان المعروض هيتعمل جديد (${earliest.longest.days} يوم)، والعقد كله بيتسلّم مرة واحدة.`
                     : earliest.longest
                     ? `علشان ${earliest.longest.label} هيتعمل في المصنع (${earliest.longest.days} يوم)${earliest.queueDay ? "، والمصنع عنده شغل قبله" : ""}.`
                     : "كل القطع موجودة."}

@@ -22,6 +22,8 @@ export interface OutsideLine {
   pieces: { name: string; qty: number }[];
   note: string;
   displayLocationId?: string | null;
+  /** DISPLAY: the customer won't take the displayed piece now — a new one is made like it. */
+  remake: boolean;
 }
 
 export interface Showroom {
@@ -29,12 +31,14 @@ export interface Showroom {
   name: string;
 }
 
-export function describeOutside(tree: CatalogTree, showrooms: Showroom[], o: OutsideLine) {
+/** `contractMakes`: the contract has a «تصنيع» line, so a displayed piece is made again too. */
+export function describeOutside(tree: CatalogTree, showrooms: Showroom[], o: OutsideLine, contractMakes = false) {
   const cat = tree.categories.find((c) => c.id === o.categoryId)?.name ?? "";
   const what = o.isPiece ? o.pieces.map((p) => `${p.name} × ${p.qty}`).join("، ") : `طقم × ${o.qty}`;
   if (o.kind === "MADE") return `${cat} تصنيع — ${what}`;
-  const place = showrooms.find((s) => s.id === o.displayLocationId)?.name ?? "";
-  return `${cat} من معرض ${place.replace(/^فرع\s+/, "")} (خارج السيستم) — ${what}`;
+  const place = (showrooms.find((s) => s.id === o.displayLocationId)?.name ?? "").replace(/^فرع\s+/, "");
+  if (o.remake || contractMakes) return `${cat} تصنيع زي المعروض في ${place} — ${what}`;
+  return `${cat} من معرض ${place} (خارج السيستم) — ${what}`;
 }
 
 /** The piece names used by the category's models, most used first (e.g. سرير، كومود، دولاب). */
@@ -54,7 +58,19 @@ export function ownBranchName(showrooms: Showroom[], id: string | null) {
   return showrooms.find((s) => s.id === id)?.name ?? null;
 }
 
-export function OutsideAdder({ tree, showrooms, ownBranchId, onAdd }: { tree: CatalogTree; showrooms: Showroom[]; ownBranchId: string | null; onAdd: (o: OutsideLine) => void }) {
+export function OutsideAdder({
+  tree,
+  showrooms,
+  ownBranchId,
+  remakeDays,
+  onAdd,
+}: {
+  tree: CatalogTree;
+  showrooms: Showroom[];
+  ownBranchId: string | null;
+  remakeDays: number;
+  onAdd: (o: OutsideLine) => void;
+}) {
   const [kind, setKind] = useState<"MADE" | "DISPLAY" | null>(null);
   const [categoryId, setCategoryId] = useState("");
   const [isPiece, setIsPiece] = useState(false);
@@ -63,6 +79,7 @@ export function OutsideAdder({ tree, showrooms, ownBranchId, onAdd }: { tree: Ca
   const [otherName, setOtherName] = useState("");
   const [note, setNote] = useState("");
   const [place, setPlace] = useState(ownBranchId ?? "");
+  const [remake, setRemake] = useState(false);
   const num = (v: string) => Number(normalizeDigits(v).trim() || "0");
   const n = num(qty);
   const names = categoryId ? categoryPieceNames(tree, categoryId) : [];
@@ -83,6 +100,7 @@ export function OutsideAdder({ tree, showrooms, ownBranchId, onAdd }: { tree: Ca
     setOtherName("");
     setNote("");
     setPlace(ownBranchId ?? "");
+    setRemake(false);
   }
 
   return (
@@ -107,7 +125,7 @@ export function OutsideAdder({ tree, showrooms, ownBranchId, onAdd }: { tree: Ca
             <p className="mb-3 text-[15px] text-ink-2">
               {kind === "MADE"
                 ? "بياخد مكانه في طاقة المصنع (الطقم بطقم، وكل قطعة بخُمس طقم). العقد كله بيتسلّم مرة واحدة بعد مدة التصنيع الخاص."
-                : "قطعة معروضة موديلها مش على السيستم، العميل شاريها زي ما هي. مش بتاخد من طاقة المصنع، ولو في معرض تاني مديره بيوصله إشعار."}
+                : "قطعة معروضة موديلها مش على السيستم. لو العميل هياخدها دلوقتي، بياخد المعروض. لو هيستلم بعدين، المعروض يفضل مكانه ويتعمله واحد جديد زيه. ولو العقد فيه «تصنيع»، بيتعمله جديد على طول."}
             </p>
             <div className="grid gap-x-3 sm:grid-cols-2">
               <Field label="القسم" htmlFor="out-cat">
@@ -134,6 +152,19 @@ export function OutsideAdder({ tree, showrooms, ownBranchId, onAdd }: { tree: Ca
                 </Field>
               ) : null}
             </div>
+            {kind === "DISPLAY" ? (
+              <fieldset className="mb-3">
+                <legend className="mb-1 text-[15px] font-medium">العميل هياخد إيه؟</legend>
+                <div className="flex gap-2">
+                  {[false, true].map((x) => (
+                    <label key={String(x)} className={cn("flex min-h-12 flex-1 cursor-pointer items-center justify-center rounded-full border px-3 text-center text-[15px] font-medium", remake === x ? "border-ink bg-ink text-cream" : "border-sand bg-surface")}>
+                      <input type="radio" name="out-remake" checked={remake === x} onChange={() => setRemake(x)} className="sr-only" />
+                      {x ? `يتعمله جديد زيه (${remakeDays} يوم)` : "ياخد المعروض"}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
             <fieldset className="mb-3">
               <legend className="mb-1 text-[15px] font-medium">طقم ولا قطع؟</legend>
               <div className="flex gap-2">
@@ -206,7 +237,7 @@ export function OutsideAdder({ tree, showrooms, ownBranchId, onAdd }: { tree: Ca
                 disabled={!valid}
                 onClick={() => {
                   const pieces = isPiece ? picked : [];
-                  onAdd({ kind: kind!, categoryId, isPiece, qty: isPiece ? pieces.reduce((t, p) => t + p.qty, 0) : n, pieces, note: note.trim(), displayLocationId: kind === "DISPLAY" ? place : null });
+                  onAdd({ kind: kind!, categoryId, isPiece, qty: isPiece ? pieces.reduce((t, p) => t + p.qty, 0) : n, pieces, note: note.trim(), displayLocationId: kind === "DISPLAY" ? place : null, remake: kind === "DISPLAY" && remake });
                   reset();
                 }}
               >

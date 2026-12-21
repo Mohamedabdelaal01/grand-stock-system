@@ -719,7 +719,12 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     - «من المعرض – خارج السيستم» (DISPLAY): a displayed piece of a model not on the system, sold as
       it is, whole sets or picked pieces like «تصنيع», from the own or any other showroom (owner: "تبقي موجودة في كل الفروع و مش موجود عدد
       ليها … ويقدر معرض ياخدها من معرض تاني"). No count, no factory room, no date rule; another
-      showroom's manager is told. Closed with the contract's delivery.
+      showroom's manager is told. Closed with the contract's delivery. Owner ("مهو كدا هيفضل ممسوك ٣٠
+      يوم مش هينفع … بيتطلبلها امر تصنيع … بتخلص في ١٥ يوم"): a displayed piece is never held while
+      the contract waits. In a contract with «تصنيع», or when sales picks «يتعمله جديد زيه», it is
+      stored as «تصنيع» («زي المعروض في …», `resolveOutside`), the display stays and its manager is
+      not told; alone it moves the contract to `displayRemakeDays` (15). Taken as it is, the
+      contract's date can't be past `farContractDays`.
     Owner ("وانا بسلم العقد مظهرليش المنتج التاني اللي برا السيستم"): the delivery that completes
     the contract lists its outside lines and each must be ticked «اتسلّم» (`handOverOutsideItems`,
     `handed_over_at`); a contract that is all outside lines is closed from its page with

@@ -18,9 +18,9 @@ import type { LockedUnit } from "@/domain/stock/movements";
 import { afterRelease } from "@/domain/production/offers";
 import { onContractCancelled } from "@/domain/production/service";
 import { contractRequestSchema, daySchema, type ContractRequestInput } from "./schema";
-import { earliestDelivery, type EarliestDelivery } from "./earliest";
+import { DISPLAY_REMAKE_LABEL, OUTSIDE_MADE_LABEL, earliestDelivery, type EarliestDelivery } from "./earliest";
 import { isCustomFinishCode } from "@/domain/catalog/color-spec";
-import { cairoToday, dayDate, dayLabel, isoOf, weekdayLabel } from "./dates";
+import { addDays, cairoToday, dayDate, dayLabel, isoOf, weekdayLabel } from "./dates";
 import { reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { z } from "zod";
 import { expandLine } from "./requirements";
@@ -217,13 +217,17 @@ async function earliestFor(
     short.push({ label: `${p.pieceName} ${p.modelName}${p.custom ? " لون خاص" : ""}`, divisionCode: divisionOf.get(v.id)!, custom: p.custom });
   }
   const made = outside.some((o) => o.kind === "MADE");
+  // A real «تصنيع» line moves the contract to outsideMadeDays; a displayed piece made again only to
+  // displayRemakeDays (owner 2026-12-21).
+  const realMade = outside.some((o) => o.kind === "MADE" && !o.remade);
   const queue = short.length || made ? await shortageFactoryDays(db, pieces, variants, outside) : [];
   return earliestDelivery({
     today: cairoToday(),
     settings,
     short,
     queueReadyDays: queue.map((q) => q.readyDay),
-    outsideMadeDays: made ? settings.outsideMadeDays : null,
+    outsideMadeDays: realMade ? settings.outsideMadeDays : made ? settings.displayRemakeDays : null,
+    outsideLabel: realMade ? OUTSIDE_MADE_LABEL : DISPLAY_REMAKE_LABEL,
   });
 }
 
@@ -359,9 +363,16 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
       }
       // Owner 2026-12-19 (DECISIONS 101): never before the earliest day we can deliver.
       if (input.promisedDeliveryDate) {
-        const { earliest } = await previewContract(tx, actor, { lines: input.lines, outside: input.outside });
+        const { earliest, outside: outsidePreview } = await previewContract(tx, actor, { lines: input.lines, outside: input.outside });
         if (input.promisedDeliveryDate < earliest.day) {
           throw new DomainError(`أقرب ميعاد تسليم متاح ${weekdayLabel(earliest.day)} — اختار اليوم ده أو بعده`, "PROMISED_TOO_EARLY");
+        }
+        // Owner 2026-12-21: a displayed piece taken as it is isn't held in the showroom for long.
+        if (settings.farContractDays > 0 && outsidePreview.some((o) => o.kind === "DISPLAY") && input.promisedDeliveryDate > addDays(cairoToday(), settings.farContractDays)) {
+          throw new DomainError(
+            `المعروض اللي العميل هياخده بيتسلّم خلال ${settings.farContractDays} أيام. لو هيستلم بعد كده، اختار «يتعمله جديد» في سطر «من المعرض»`,
+            "DISPLAY_HELD_TOO_LONG",
+          );
         }
       }
     }

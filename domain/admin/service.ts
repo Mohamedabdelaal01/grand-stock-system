@@ -173,6 +173,7 @@ export const settingsSchema = z.object({
   leadDaysUph: z.coerce.number().int().min(0).max(120).default(companyDefaults.leadDaysUph),
   /** Owner 2026-12-21 (DECISIONS 119): a contract with a «تصنيع» line, never before this many days. */
   outsideMadeDays: z.coerce.number().int().min(0).max(180).default(companyDefaults.outsideMadeDays),
+  displayRemakeDays: z.coerce.number().int().min(0).max(180).default(companyDefaults.displayRemakeDays),
   paymentReminderDays: z.coerce.number().int().min(0).max(60).default(companyDefaults.paymentReminderDays),
   supplierFollowUpDays: z.coerce.number().int().min(0).max(30).default(companyDefaults.supplierFollowUpDays),
   /** Owner 2026-12-19 (DECISIONS 102): the factory sheet's supplier list. */

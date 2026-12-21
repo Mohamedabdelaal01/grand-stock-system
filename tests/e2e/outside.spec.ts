@@ -55,6 +55,8 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   await sales.getByTestId("outside-form").getByText("قطع", { exact: true }).click();
   await sales.getByTestId("outside-pieces").getByLabel("عدد فوتيه", { exact: true }).fill("1");
   await sales.locator("#out-note").fill("فوتيه هزاز معروض");
+  await expect(sales.getByTestId("outside-form").getByText("يتعمله جديد زيه (15 يوم)")).toBeVisible();
+  await shot(sales, "08-add-display");
   await sales.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
   await expect(sales.getByTestId("outside-line")).toHaveCount(2);
   await expect(sales.getByTestId("outside-line").first()).toContainText("سرير × 1، كومود × 2");
@@ -66,7 +68,8 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   const min = (await sales.locator("#cpromised").getAttribute("min"))!;
   const days = Math.round((Date.parse(min) - Date.parse(new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date()))) / 86400000);
   expect(days).toBe(30);
-  await expect(sales.getByTestId("outside-review")).toContainText("مدير فرع حلوان هيوصله إشعار");
+  // The contract has «تصنيع», so the displayed piece is made again for the customer (not held).
+  await expect(sales.getByTestId("outside-review")).toContainText("زي المعروض في فرع حلوان");
   await shot(sales, "03-review");
   await sales.getByRole("button", { name: "ابعت لمدير الفرع" }).click();
   await expect(sales).toHaveURL(/\/contracts\/[0-9a-f-]+/);
