@@ -566,8 +566,22 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     المفروض تتسلّم = open with the customer's date passed or within `DUE_DAYS` (7), earliest
     first. Search stays inside the chosen tab; an empty result points to «الكل». Old
     `?status=` links still work. A delivered contract's card shows the day it was handed over.
+109. **The factory sees the warehouse stock beside its requests, and what each model lacks**
+    (owner 2026-12-21: "مدير المصنع بتاع الاخشاب يظهرله الاستوك برضو في الجنب و كل موديل ناقصه
+    كام واحدة علشان يكمل الاستوك"). The factory page («المطلوب») has a «المخزون» panel: on a
+    computer it sits beside the requests (sticky), on a phone it is folded on top with the count of
+    short models. One row per standard model of the division (custom colours are made to order):
+    free full sets in the main warehouse «في المخزن X من Y طقم», what is missing as whole sets plus
+    loose pieces («ناقص: 1 طقم كامل + كومودينو × 1»), loose pieces, pieces already ordered for
+    the warehouse, and «صنّع». Y is the model's own target (`variants.stock_target_sets`, set by the
+    CEO / ADMIN from the panel, action `stock.target`, audited) or the shared `lowStockSets`
+    setting (default 2, now labelled «المخزن الرئيسي لازم يبقى فيه من كل موديل»), so one number
+    drives both the low-stock alert and the target. `restockPlan(pieces, target)`: sets = the larger
+    of the target and the most-present piece (a broken set above the target still completes);
+    missing per piece = sets × per-set − free − already ordered. «صنّع» stays manual (DECISIONS 89)
+    and orders exactly that. The UPH division gets the same panel (it had «نواقص مخزون» before).
 
-109. **Upholstery manager follows up with the supplier 3 days before the customer's day** (owner
+110. **Upholstery manager follows up with the supplier 3 days before the customer's day** (owner
     2026-12-21: "قبل استلام العميل قبلها ب ٣ ايام يخش علي التابة دي يظهرله الحاجات اللي فاضلها ٣
     ايام والمفروض تيجي من المورد علشان يتابع مع المورد"). Setting `supplierFollowUpDays` (default
     3, admin settings, 0 = off). The factory page (when upholstery is shown) opens with «تابع مع
@@ -582,7 +596,7 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     approval). Read model and sweep in `domain/production/supplier-follow-up.ts`, scoped by
     `scopeProduction` (a wood manager never sees it).
 
-110. **The upholstery manager moves the customer's date after the supplier, with a reason**
+111. **The upholstery manager moves the customer's date after the supplier, with a reason**
     (owner 2026-12-21: "بعد ما يأكد عايزه لو هينفع يغير معاد التسليم تاني ويذكر السبب علشان يظهر
     لمدير الفرع و السيلز"). Read as the customer's delivery date (the one the follow-up list
     counts down to). Each card of «تابع مع المورد» that is on a contract has «غيّر ميعاد التسليم»

@@ -409,7 +409,7 @@ describe("DECISIONS 104 upholstery never goes ready by hand; the warehouse sees 
   });
 });
 
-describe("DECISIONS 109 upholstery: follow up with the supplier N days before the customer's day", () => {
+describe("DECISIONS 110 upholstery: follow up with the supplier N days before the customer's day", () => {
   const sofa = () => shortContract(sales, [["كنبة 3", 1], ["فوتيه", 2]], { "كنبة 3": 1 }, "انتريهات");
   const setDay = (contractId: string, day: string) => prisma.contract.update({ where: { id: contractId }, data: { promisedDeliveryDate: new Date(`${day}T00:00:00Z`) } });
 
@@ -465,7 +465,7 @@ describe("DECISIONS 109 upholstery: follow up with the supplier N days before th
   });
 });
 
-describe("DECISIONS 110 upholstery manager moves the customer's date after the supplier, with a reason", () => {
+describe("DECISIONS 111 upholstery manager moves the customer's date after the supplier, with a reason", () => {
   it("moves the contract's date, tells the branch manager and sales, and the contract page lists it", async () => {
     const uph = await makeUser("FACTORY_MANAGER", undefined, "UPH");
     const wood = await makeUser("FACTORY_MANAGER", undefined, "WOOD");

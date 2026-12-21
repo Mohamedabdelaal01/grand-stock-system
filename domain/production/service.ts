@@ -400,7 +400,7 @@ export const supplierDateSchema = z.object({
 });
 
 /**
- * Owner 2026-12-21 (DECISIONS 110): after following up with the supplier, the upholstery manager
+ * Owner 2026-12-21 (DECISIONS 111): after following up with the supplier, the upholstery manager
  * moves the customer's delivery date of the request's contract, with a reason. The branch managers
  * and the salesperson are told (they call the customer) and the contract page shows the change with
  * its reason. Upholstery requests on a contract only, still open, in the manager's own division.

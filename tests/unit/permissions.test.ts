@@ -13,6 +13,7 @@ const EXPECT: Partial<Record<(typeof ACTIONS)[number], Role[]>> = {
   "production.create": ["BRANCH_MANAGER"],
   "production.advance": ["FACTORY_MANAGER"],
   "production.restock": ["FACTORY_MANAGER"],
+  "stock.target": ["CEO", "ADMIN"],
   "production.reorder": ["FACTORY_MANAGER", "CEO"],
   "borrow.decide": ["CEO"],
   "production.receive": ["WAREHOUSE_MANAGER"],

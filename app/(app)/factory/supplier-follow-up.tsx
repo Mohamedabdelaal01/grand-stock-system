@@ -25,7 +25,7 @@ export function daysLeftText(n: number): string {
 }
 
 /**
- * Owner 2026-12-21 (DECISIONS 109): what must still come from the upholstery suppliers within
+ * Owner 2026-12-21 (DECISIONS 110): what must still come from the upholstery suppliers within
  * `days` of the customer's day, by supplier, so the manager calls each one about his orders.
  */
 export function SupplierFollowUp({ rows, days, canMove, today }: { rows: SupplierDueRow[]; days: number; canMove: boolean; today: string }) {
@@ -113,7 +113,7 @@ export function SupplierFollowUp({ rows, days, canMove, today }: { rows: Supplie
 }
 
 /**
- * Owner 2026-12-21 (DECISIONS 110): after the call with the supplier, move the customer's date
+ * Owner 2026-12-21 (DECISIONS 111): after the call with the supplier, move the customer's date
  * with a reason; the branch manager and the salesperson are told and the contract page shows it.
  */
 function MoveDate({ r, today }: { r: SupplierDueRow; today: string }) {

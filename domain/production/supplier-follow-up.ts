@@ -8,7 +8,7 @@ import { supplierDivisions } from "@/config/company";
 import { addDays, cairoToday, daysBetween, isoOf } from "@/domain/contracts/dates";
 
 /**
- * Owner 2026-12-21 (DECISIONS 109): the upholstery manager follows up with the supplier
+ * Owner 2026-12-21 (DECISIONS 110): the upholstery manager follows up with the supplier
  * `supplierFollowUpDays` days before the customer's delivery. A row is an upholstery request still
  * not in the warehouse (NEW, IN_PROGRESS or READY) whose customer day (the contract's promised
  * date, else the request's "needed by") is that close or already passed. Pieces are what is still

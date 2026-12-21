@@ -6,7 +6,7 @@ export interface PromisedDateChange {
   before: string | null;
   after: string;
   reason: string;
-  /** Moved by the upholstery manager after following up with the supplier (DECISIONS 110). */
+  /** Moved by the upholstery manager after following up with the supplier (DECISIONS 111). */
   fromSupplier: boolean;
   supplier: string | null;
 }
