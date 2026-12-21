@@ -415,6 +415,9 @@ model ProductModel {
   description String?
   /// Picture shown in the catalog and the contract form (https URL, e.g. the website's product image).
   imageUrl    String?  @map("image_url")
+  /// Owner 2026-12-21 (DECISIONS 118): the upholstery supplier who makes this model; a new
+  /// production request starts with him picked. Null = picked by hand.
+  defaultSupplier String? @map("default_supplier")
   isActive    Boolean  @default(true) @map("is_active")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

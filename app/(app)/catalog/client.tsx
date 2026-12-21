@@ -106,7 +106,18 @@ export function EditFinish({ finish }: { finish?: { id: string; code: string; na
   );
 }
 
-export function EditModel({ categories, model }: { categories: Opt[]; model?: { id: string; code: string; nameAr: string; categoryId: string; description: string | null; imageUrl: string | null; isActive: boolean } }) {
+export function EditModel({
+  categories,
+  model,
+  suppliers = [],
+  supplierCategoryIds = [],
+}: {
+  categories: Opt[];
+  model?: { id: string; code: string; nameAr: string; categoryId: string; description: string | null; imageUrl: string | null; isActive: boolean; defaultSupplier?: string | null };
+  /** DECISIONS 118: the supplier list, for upholstery categories only. */
+  suppliers?: string[];
+  supplierCategoryIds?: string[];
+}) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(model?.nameAr ?? "");
   const [code, setCode] = useState(model?.code ?? "");
@@ -114,6 +125,9 @@ export function EditModel({ categories, model }: { categories: Opt[]; model?: { 
   const [desc, setDesc] = useState(model?.description ?? "");
   const [image, setImage] = useState(model?.imageUrl ?? "");
   const [active, setActive] = useState(model?.isActive ?? true);
+  const [supplier, setSupplier] = useState(model?.defaultSupplier ?? "");
+  const supplierOn = supplierCategoryIds.includes(cat);
+  const supplierOptions = supplier && !suppliers.includes(supplier) ? [...suppliers, supplier] : suppliers;
   const a = useAction(saveModelAction, { success: "اتحفظ", onSuccess: () => setOpen(false) });
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -133,8 +147,16 @@ export function EditModel({ categories, model }: { categories: Opt[]; model?: { 
           <Input id="mi" value={image} onChange={(e) => setImage(e.target.value)} dir="ltr" inputMode="url" className="text-start" placeholder="https://" />
         </Field>
         {image.startsWith("https://") ? <ModelImage url={image} name={name} size="lg" className="mb-4" /> : null}
+        {supplierOn ? (
+          <Field label="المورد اللي بيعمله" htmlFor="msup" error={a.fieldErrors.defaultSupplier} hint="طلب التصنيع الجديد للموديل ده بيتختار له المورد ده لوحده. سيبه «بيتختار في كل طلب» لو أكتر من مورد بيعمله.">
+            <Select id="msup" value={supplier} onChange={(e) => setSupplier(e.target.value)}>
+              <option value="">بيتختار في كل طلب</option>
+              {supplierOptions.map((x) => <option key={x} value={x}>{x}</option>)}
+            </Select>
+          </Field>
+        ) : null}
         {model ? <ActiveToggle value={active} onChange={setActive} /> : null}
-        <Button variant="primary" disabled={a.pending || !cat} onClick={() => a.run({ id: model?.id, code, nameAr: name, categoryId: cat, description: desc.trim() || null, imageUrl: image.trim(), isActive: active })}>احفظ</Button>
+        <Button variant="primary" disabled={a.pending || !cat} onClick={() => a.run({ id: model?.id, code, nameAr: name, categoryId: cat, description: desc.trim() || null, imageUrl: image.trim(), isActive: active, ...(supplierOn ? { defaultSupplier: supplier } : {}) })}>احفظ</Button>
       </DialogContent>
     </Dialog>
   );

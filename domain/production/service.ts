@@ -183,6 +183,10 @@ export async function insertProductionRequest(
 ) {
   const { branchId, contract, variant, lines } = a;
   const division = await divisionForVariant(tx, variant.id);
+  // DECISIONS 118: an upholstery model made by one supplier starts with him picked.
+  const supplier = (supplierDivisions as readonly string[]).includes(division.code)
+    ? ((await tx.variant.findUnique({ where: { id: variant.id }, select: { model: { select: { defaultSupplier: true } } } }))?.model.defaultSupplier ?? null)
+    : null;
   const pr = await tx.productionRequest.create({
     data: {
       code: await codes.production(tx),
@@ -199,6 +203,7 @@ export async function insertProductionRequest(
       priority: a.urgent ? "URGENT" : "NORMAL",
       clientRequestId: a.clientRequestId,
       isAuto: a.isAuto,
+      supplier,
       lines: {
         create: lines.map((l) => ({ pieceSkuId: l.pieceSkuId, qty: l.qty, requirementId: l.requirementId })),
       },

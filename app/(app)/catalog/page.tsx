@@ -7,6 +7,9 @@ import { ToneBadge } from "@/components/domain/status-badge";
 import { cn } from "@/lib/utils";
 import { ModelImage } from "@/components/domain/model-image";
 import { EditCategory, EditFinish, EditModel, EditPieceType, VariantEditor } from "./client";
+import { supplierDivisions } from "@/config/company";
+import { divisionCodeForCategory } from "@/domain/factory/divisions";
+import { getSettings } from "@/domain/core/settings";
 
 export const metadata = { title: "الكتالوج" };
 
@@ -38,6 +41,11 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   ]);
   const divisionOpts = actor.role === "ADMIN" ? divisions : undefined;
   const cats = categories.map((c) => ({ id: c.id, nameAr: c.nameAr }));
+  // DECISIONS 118: upholstery models carry the supplier who makes them.
+  const supplierCats = categories
+    .filter((c) => (supplierDivisions as readonly string[]).includes(c.division?.code ?? divisionCodeForCategory(c.nameAr)))
+    .map((c) => c.id);
+  const suppliers = supplierCats.length ? (await getSettings(prisma)).suppliers : [];
   const fins = finishes.filter((f) => f.isActive).map((f) => ({ id: f.id, nameAr: f.nameAr }));
   const pts = pieceTypes.filter((p) => p.isActive).map((p) => ({ id: p.id, nameAr: p.nameAr }));
   const inactive = <ToneBadge tone="done">موقوف</ToneBadge>;
@@ -55,7 +63,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
       </nav>
 
       {tab === "models" ? (
-        <Section title={`الموديلات (${models.length})`} action={edit ? <EditModel categories={cats} /> : undefined}>
+        <Section title={`الموديلات (${models.length})`} action={edit ? <EditModel categories={cats} suppliers={suppliers} supplierCategoryIds={supplierCats} /> : undefined}>
           {models.length === 0 ? <EmptyState title="لسه مفيش موديلات" hint="ابدأ بإضافة موديل، وبعدين ضيف له التشطيبات وقطع الطقم." /> : null}
           {categories.map((c) => {
             const list = models.filter((m) => m.categoryId === c.id);
@@ -69,11 +77,16 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-3">
                           <ModelImage url={m.imageUrl} name={m.nameAr} size="md" />
-                          <p className="font-bold">{m.nameAr} <Code className="text-ink-2">{m.code}</Code> {!m.isActive ? inactive : null}</p>
+                          <div>
+                            <p className="font-bold">{m.nameAr} <Code className="text-ink-2">{m.code}</Code> {!m.isActive ? inactive : null}</p>
+                            {supplierCats.includes(m.categoryId) ? (
+                              <p className="text-[14px] text-ink-2" data-testid={`model-supplier-${m.code}`}>المورد: {m.defaultSupplier ?? "بيتختار في كل طلب"}</p>
+                            ) : null}
+                          </div>
                         </div>
                         {edit ? (
                           <span className="flex gap-2">
-                            <EditModel categories={cats} model={{ id: m.id, code: m.code, nameAr: m.nameAr, categoryId: m.categoryId, description: m.description, imageUrl: m.imageUrl, isActive: m.isActive }} />
+                            <EditModel categories={cats} suppliers={suppliers} supplierCategoryIds={supplierCats} model={{ id: m.id, code: m.code, nameAr: m.nameAr, categoryId: m.categoryId, description: m.description, imageUrl: m.imageUrl, isActive: m.isActive, defaultSupplier: m.defaultSupplier }} />
                             <VariantEditor modelId={m.id} modelName={m.nameAr} finishes={fins.filter((f) => !m.variants.some((v) => v.finishId === f.id))} pieceTypes={pts} />
                           </span>
                         ) : null}

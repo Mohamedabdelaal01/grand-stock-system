@@ -152,6 +152,8 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Upholstery suppliers (DECISIONS 117): `supplierWeeklySets` per supplier; load and days in
   `domain/factory/supplier-capacity.ts` (`supplierLoads`, `finishAt`, `supplierChoices`,
   `expectedFromSupplier`, used by `orderFromSupplier`). Tests run with it empty (global-setup).
+- `product_models.default_supplier` (DECISIONS 118) pre-picks the supplier of a new upholstery
+  request in `insertProductionRequest`; edited only through `saveModel` (must be on the list).
 - Queue order changes only through `moveInQueue` (`production.reorder`, NEW requests, same
   priority). Limits live in settings `factoryDailySets` / `factoryOffDays` (0 = no queue).
 
