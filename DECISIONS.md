@@ -627,3 +627,46 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     owing pieces; never the person who did it. The contract page lists every date change from the
     audit log («ميعاد التسليم اتغيّر»: from → to, reason, who, when; `promisedDateChanges`). The
     branch manager keeps his own edit on the contract page.
+
+113. **The branch manager edits an open contract** (owner 2026-12-21: "اعمله", after "العميل غيّر
+    رأيه أو غيّر اللون"). «عدّل العقد» on the contract page, for the contract branch's manager while
+    the contract is OPEN (`contract.edit`). One screen: the customer's name and phone, «شيل» on each
+    piece still owed (never more than required − delivered), and new pieces or sets added the same
+    way as the contract form. A colour change is «شيل» the old colour + add the new one in ONE save.
+    A reason is required whenever pieces change. Taking a piece off releases its extra allocations
+    (pending first, newest first; freed units run R8), shrinks NEW factory lines and cancels NEW
+    requests left empty; a started request whose pieces are no longer owed is not stopped: it turns
+    into a STOCK request (the warehouse receives it as free stock) and the factory is told. Taking
+    everything off is refused («الغي العقد» / «الغي الباقي» exist for that). Additions go through
+    the same registration as a new contract (`registerContractRequest`: held / short, the earliest
+    day; if it is after the promised date the review warns and the manager moves the date). R2 now
+    also lets the branch's manager add lines to a salesperson's OPEN contract by its number. Each
+    save writes an append-only `contract_changes` row (summary lines), audit `contract.edit`, and
+    tells the salesperson; the contract page lists «التعديلات».
+
+114. **After-sales maintenance** (owner 2026-12-21: "تمام اعملها"). The piece stays with the
+    customer (a piece that comes back is a return). «طلب صيانة» on a contract with delivered
+    pieces: its salesperson, its branch's manager or the warehouse manager picks the pieces (≤
+    delivered), the kind (عيب تصنيع / خبطة أو كسر / تركيب وتظبيط / حاجة تانية), the problem and up
+    to 3 photos. The branch's manager or the warehouse manager sets who goes (admin list
+    `maintenanceStaff`, or a typed name) and the day (≥ today; again to move it), then «خلصت» with
+    what was done, or cancels with a reason. Codes `MNT-YYYY-000001`. `/maintenance` lists them by
+    tab (مستني ميعاد / اتحدد ميعاد / خلصت / الكل) in each role's scope (`scopeMaintenance`); the CEO
+    sees all. A manufacturing defect tells the factory managers of the piece's division (piece,
+    model and problem only; never the customer or the contract number). Tables
+    `maintenance_requests` + `maintenance_request_items` (no delete).
+
+115. **Upholstery suppliers report** (owner 2026-12-21: "تمام اعمله"). `/reports/suppliers`, for
+    the CEO / ADMIN and the upholstery factory manager (a wood-only manager doesn't get it). A
+    request counts for its supplier from «اتطلب من المورد»; it is "sent" at «المورد بعته» (or the
+    warehouse receipt for older requests). Per supplier: ordered, pieces, still there, still there
+    and past the customer's day, sent, sent after the customer's day, average days from ordered to
+    sent, and «في الميعاد» %. Late suppliers first. The customer's day = the contract's promised
+    date, else the request's needed-by day. List view: one row per request. Period = the day it
+    was ordered.
+
+116. **Branch and salesperson performance report** (owner 2026-12-21: "اعمله"). `/reports/
+    performance`: contracts written in the period (default this month), per branch (CEO / ADMIN)
+    and per salesperson (the branch manager sees his branch only): written, pieces, still open,
+    delivered, delivered after the customer's day, past the day and still not delivered,
+    cancelled, and «اتسلّمت في الميعاد» %. No money (the system holds no prices).

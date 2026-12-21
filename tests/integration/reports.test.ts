@@ -85,7 +85,7 @@ describe("professional reports (DECISIONS 96)", () => {
     expect(doc.tiles[0]!.value).toBe(1);
     expect(doc.filters.some((f) => f.name === "loc")).toBe(false);
     const factory = await makeUser("FACTORY_MANAGER");
-    expect(reportsFor(factory)).toEqual(["production"]);
+    expect(reportsFor(factory)).toEqual(["production", "suppliers"]);
     await expect(reportDoc(factory, "stock")).rejects.toThrow();
   });
 
