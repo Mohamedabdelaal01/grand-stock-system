@@ -356,15 +356,15 @@ describe("DECISIONS 103 upholstery: one button orders from the supplier, the rec
     expect(p.supplierOrderedAt).not.toBeNull();
     expect(res.expectedReadyDate).toBe(inDays(0)); // leadDaysUph is 0 in the test settings
     await expect(orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id })).rejects.toThrow(/خلاص/);
-    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" })).rejects.toThrow(/لوحدها/);
+    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS" })).rejects.toThrow(/خلاص/);
     const row = (await factorySheet(factory)).find((r) => r.id === pr.id)!;
-    expect(row).toMatchObject({ status: "IN_PROGRESS", statusText: "تحت التصنيع", orderedDay: inDays(0) });
+    expect(row).toMatchObject({ status: "IN_PROGRESS", statusText: "عند المورد", orderedDay: inDays(0) });
     const contract = await prisma.contract.findUniqueOrThrow({ where: { id: c.res.contractId } });
     expect(row.createdDay).toBe(new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(contract.createdAt));
     expect(await prisma.auditLog.count({ where: { entityId: pr.id, action: "production.supplier_order" } })).toBe(1);
   });
 
-  it("the warehouse receives it straight from IN_PROGRESS: partial stays IN_PROGRESS, complete → RECEIVED on the contract", async () => {
+  it("DECISIONS 110: the warehouse receives only after «المورد بعته»; the rest of a partial shipment goes back to the supplier", async () => {
     const c = await sofa();
     const pr = await contractRequest(manager, c, "فوتيه");
     const wh1 = await loc("WH1");
@@ -372,8 +372,18 @@ describe("DECISIONS 103 upholstery: one button orders from the supplier, the rec
     await expect(receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] })).rejects.toThrow(/مش جاهز/);
     await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "ايوب" });
     await orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id });
+    // Ordered but still at the supplier: the warehouse can't record it yet.
+    await expect(receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] })).rejects.toThrow(/المورد بعته/);
+    await expect(advanceProduction(manager, { requestId: rid(), productionRequestId: pr.id, to: "READY" })).rejects.toThrow();
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
+    expect((await factorySheet(factory)).find((r) => r.id === pr.id)?.statusText).toBe("المورد بعته — في الطريق للمخزن");
+    expect(await prisma.notification.count({ where: { type: "production.ready", link: `/production/${pr.id}`, user: { role: "WAREHOUSE_MANAGER" } } })).toBeGreaterThan(0);
     await receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] });
-    expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).status).toBe("IN_PROGRESS");
+    // Only one of two arrived: the other is still at the supplier until «المورد بعته» again.
+    const half = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } });
+    expect(half).toMatchObject({ status: "IN_PROGRESS", readyAt: null, reworkCount: 0 });
+    await expect(receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] })).rejects.toThrow(/المورد بعته/);
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
     await receiveProduction(wh, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh1.id, lines: [{ lineId: line.id, qty: 1 }] });
     expect((await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } })).status).toBe("RECEIVED");
     const rs = await reqStatus(c.res.contractId);
@@ -391,16 +401,23 @@ describe("DECISIONS 103 upholstery: one button orders from the supplier, the rec
   });
 });
 
-describe("DECISIONS 104 upholstery never goes ready by hand; the warehouse sees what each supplier is making", () => {
-  it("the upholstery manager can't start or mark ready by hand; the warehouse lists it under its supplier", async () => {
+describe("DECISIONS 104/110 upholstery: ordered, then «المورد بعته»; the warehouse sees what each supplier is making", () => {
+  it("the upholstery manager can't start by hand or send before ordering; the warehouse lists it under its supplier, sent first", async () => {
     const c = await shortContract(sales, [["كنبة 3", 1], ["فوتيه", 2]], { "كنبة 3": 1 }, "انتريهات");
     const pr = await contractRequest(manager, c, "فوتيه");
     await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(3) })).rejects.toThrow(/اتطلب من المورد/);
     await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr.id, supplier: "ايوب" });
+    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" })).rejects.toThrow(/اتطلب من المورد/);
     await orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr.id });
-    await expect(advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" })).rejects.toThrow();
+    const c2 = await shortContract(sales, [["كنبة 3", 1], ["فوتيه", 2]], { "كنبة 3": 1 }, "انتريهات");
+    const pr2 = await contractRequest(manager, c2, "فوتيه");
+    await setProductionSupplier(factory, { requestId: rid(), productionRequestId: pr2.id, supplier: "عهد" });
+    await orderFromSupplier(factory, { requestId: rid(), productionRequestId: pr2.id });
+    await advanceProduction(factory, { requestId: rid(), productionRequestId: pr2.id, to: "READY" });
     const feed = await warehouseFeed();
     expect(feed.fromSuppliers.find((r) => r.id === pr.id)?.supplier).toBe("ايوب");
-    expect(feed.ready.some((r) => r.id === pr.id)).toBe(false);
+    const ids = feed.fromSuppliers.map((r) => r.id);
+    expect(ids.indexOf(pr2.id)).toBeLessThan(ids.indexOf(pr.id)); // what the supplier sent comes first
+    expect(feed.ready.some((r) => r.id === pr.id || r.id === pr2.id)).toBe(false);
   });
 });

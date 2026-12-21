@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { go, login, sql } from "./helpers";
+import { confirm, go, login, sql } from "./helpers";
 
 /** Owner 2026-12-19 (DECISIONS 102): branch requests as one sheet, edited in place, filter on every column. */
 test("factory picks a supplier in the sheet, filters by it and by delivery dates", async ({ browser }) => {
@@ -41,8 +41,11 @@ test("factory picks a supplier in the sheet, filters by it and by delivery dates
   if (wood.length) await expect(sheet.getByTestId(`sheet-row-${wood[0]!.code}`)).toBeVisible();
 });
 
-/** Owner 2026-12-19 (DECISIONS 103): one button orders upholstery from the supplier; the warehouse receives it next. */
-test("upholstery: pick a supplier, press اتطلب من المورد, the warehouse finds it under that supplier", async ({ browser }) => {
+/**
+ * Owner 2026-12-19 (DECISIONS 103): one button orders upholstery from the supplier.
+ * Owner 2026-12-21 (DECISIONS 110): the warehouse receives it only after «المورد بعته».
+ */
+test("upholstery: اتطلب من المورد, then المورد بعته, then the warehouse receives it", async ({ browser }) => {
   // A branch manager asks for one upholstery display set.
   const [v] = await sql<{ variant_id: string; model_id: string; code: string }>(
     `SELECT v.id variant_id, m.id model_id, m.code FROM variants v JOIN product_models m ON m.id = v.model_id
@@ -61,6 +64,7 @@ test("upholstery: pick a supplier, press اتطلب من المورد, the wareh
   await expect(bm).toHaveURL(/\/production\/[0-9a-f-]{36}/);
   const id = bm.url().match(/production\/([0-9a-f-]{36})/)![1]!;
   const code = (await sql<{ code: string }>(`SELECT code FROM production_requests WHERE id = $1`, [id]))[0]!.code;
+  const status = async () => (await sql<{ status: string; ordered: string | null }>(`SELECT status, supplier_ordered_at::text AS ordered FROM production_requests WHERE id = $1`, [id]))[0]!;
 
   const factory = await login(browser, "factory");
   await go(factory, "/factory?div=UPH", "[data-testid=\"factory-sheet\"]");
@@ -71,24 +75,35 @@ test("upholstery: pick a supplier, press اتطلب من المورد, the wareh
   await expect(factory.getByText("المورد اتحفظ")).toBeVisible();
   await row.getByRole("button", { name: "اتطلب من المورد" }).click();
   await expect(factory.getByText("اتسجل — الحالة بقت تحت التصنيع")).toBeVisible();
-  await expect(row.getByText("تحت التصنيع")).toBeVisible();
-  await expect(row.locator(`select[aria-label="حالة ${code}"]`)).toHaveCount(0);
-  const db = await sql<{ status: string; ordered: string | null }>(`SELECT status, supplier_ordered_at::text AS ordered FROM production_requests WHERE id = $1`, [id]);
-  expect(db[0]).toMatchObject({ status: "IN_PROGRESS" });
-  expect(db[0]!.ordered).not.toBeNull();
+  // The only step left in the sheet: «المورد بعته».
+  const statusSelect = row.locator(`select[aria-label="حالة ${code}"]`);
+  await expect(statusSelect.locator("option")).toHaveText(["عند المورد", "المورد بعته"]);
+  expect(await status()).toMatchObject({ status: "IN_PROGRESS", ordered: expect.any(String) });
 
-  // DECISIONS 104: no "جاهز للاستلام" for upholstery; the warehouse sees it under its supplier.
-  await go(factory, `/production/${id}`, "main");
-  await expect(factory.getByRole("button", { name: "جاهز للاستلام" })).toHaveCount(0);
-
+  // DECISIONS 110: ordered but still at the supplier, so the warehouse can't record it yet.
   const wh = await login(browser, "warehouse");
   await go(wh, "/warehouse", "#suppliers");
   await wh.locator("#suppliers a").filter({ hasText: "ايوب" }).click();
   await expect(wh).toHaveURL(/supplier=/);
   const list = wh.getByTestId("supplier-list").filter({ visible: true });
-  await expect(list.locator("a").filter({ hasText: code })).toBeVisible();
-  await expect(list.getByText("بيتصنع عند")).not.toHaveCount(0);
+  const item = list.locator("a").filter({ hasText: code });
+  await expect(item.getByText("لسه عند المورد")).toBeVisible();
+  await item.click();
+  await expect(wh).toHaveURL(new RegExp(`/production/${id}`));
+  await expect(wh.getByTestId("waiting-supplier").filter({ visible: true })).toContainText("المورد بعته");
+  await expect(wh.locator('input[id^="r-"]')).toHaveCount(0);
+
+  // The upholstery manager says the supplier sent it (here on the request page; the sheet does the same).
+  await go(factory, `/production/${id}`, "main");
+  await expect(factory.getByRole("button", { name: "جاهز للاستلام" })).toHaveCount(0);
+  await confirm(factory, "المورد بعته", "أيوه بعته", factory.locator("main").filter({ visible: true }));
+  await expect(factory.getByText("المخزن جاله إشعار يستلمه")).toBeVisible();
+  await expect.poll(async () => (await status()).status).toBe("READY");
+
+  await go(wh, "/warehouse?supplier=" + encodeURIComponent("ايوب"), "#suppliers");
+  await expect(list.locator("a").filter({ hasText: code }).getByText("المورد بعته — سجّل الاستلام")).toBeVisible();
   await list.locator("a").filter({ hasText: code }).click();
   await expect(wh).toHaveURL(new RegExp(`/production/${id}`));
   await expect(wh.getByRole("heading", { name: "استلام في المخزن" })).toBeVisible();
+  await expect(wh.locator('input[id^="r-"]').first()).toBeVisible();
 });

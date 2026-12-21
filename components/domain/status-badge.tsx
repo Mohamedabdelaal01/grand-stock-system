@@ -45,8 +45,10 @@ const PROD: Record<ProductionStatus, { tone: Tone; label: string }> = {
   RECEIVED: { tone: "done", label: "اتستلم" },
   CANCELLED: { tone: "cancelled", label: "ملغي" },
 };
-export function ProductionBadge({ status }: { status: ProductionStatus }) {
-  return <ToneBadge tone={PROD[status].tone}>{PROD[status].label}</ToneBadge>;
+/** DECISIONS 110: an upholstery request ordered from a supplier reads where it is. */
+const VIA_SUPPLIER: Partial<Record<ProductionStatus, string>> = { IN_PROGRESS: "عند المورد", READY: "المورد بعته — في الطريق للمخزن" };
+export function ProductionBadge({ status, viaSupplier = false }: { status: ProductionStatus; viaSupplier?: boolean }) {
+  return <ToneBadge tone={PROD[status].tone}>{(viaSupplier && VIA_SUPPLIER[status]) || PROD[status].label}</ToneBadge>;
 }
 
 const RES: Record<ReservationStatus, { tone: Tone; label: string }> = {

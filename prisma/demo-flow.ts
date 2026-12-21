@@ -1,8 +1,8 @@
 /**
  * How the factory side moves a production request, as the people do it (demo seed + tests).
  * Wood: the manager starts it with an expected day, then marks it ready.
- * Upholstery (DECISIONS 103/104): the manager orders it from a supplier; the supplier sends it
- * straight to the warehouse, so there is no ready step: the warehouse receives from IN_PROGRESS.
+ * Upholstery (DECISIONS 103/104/110): the manager orders it from a supplier, then presses
+ * "المورد بعته" (READY) when the supplier sends it straight to the warehouse.
  */
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
@@ -33,9 +33,7 @@ export async function startRequest(actor: Actor, id: string, expectedDay: string
   return out;
 }
 
-/** Wood is marked ready; an upholstery request is already receivable once ordered. */
+/** Wood is marked ready; upholstery is marked "المورد بعته". Both go READY. */
 export async function markReady(actor: Actor, id: string) {
-  const { supplierFlow } = await viaSupplier(id);
-  if (supplierFlow) return;
   await advanceProduction(actor, { requestId: randomUUID(), productionRequestId: id, to: "READY" });
 }

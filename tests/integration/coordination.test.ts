@@ -3,7 +3,7 @@ import { prisma, withTx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { createContractRequest, updatePromisedDate } from "@/domain/contracts/service";
 import { advanceProduction, createProductionRequest, receiveProduction, setFactoryInfo } from "@/domain/production/service";
-import { startRequest } from "@/prisma/demo-flow";
+import { markReady, startRequest } from "@/prisma/demo-flow";
 import { ceoDigest, coordinationSweep, evaluateCoordination } from "@/domain/factory/coordination";
 import { sharedContracts, waitingRequestIds } from "@/domain/factory/shared";
 import { inDays, loc, makePdf, makeUser, makeVariant, reqStatus, rid, withSetting } from "../helpers/fixtures";
@@ -66,7 +66,8 @@ describe("follow-up 03 C5: coordination notifications", () => {
     const s = await shared();
     await start(uph, s.sofaPr.id, 3);
     await start(wood, s.bedPr.id, 4);
-    // DECISIONS 104: the supplier sends the sofa to the warehouse; its receipt is the moment UPH is done.
+    // DECISIONS 104/110: the supplier sends the sofa to the warehouse («المورد بعته»), then it is received.
+    await markReady(uph, s.sofaPr.id);
     const sofaLine = await prisma.productionRequestLine.findFirstOrThrow({ where: { requestId: s.sofaPr.id } });
     await receiveProduction(wh, { requestId: rid(), productionRequestId: s.sofaPr.id, warehouseId: (await loc("WH1")).id, lines: [{ lineId: sofaLine.id, qty: 1 }] });
     expect(await count(wood, "contract.waiting_on_division", s.number)).toBe(1);

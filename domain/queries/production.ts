@@ -224,7 +224,7 @@ export async function factorySheet(actor: Actor, divisionId?: string | null, clo
     branch: r.branch.nameAr,
     deliveryDate: day(r.contract?.promisedDeliveryDate) ?? day(r.neededBy),
     status: r.status,
-    statusText: sheetStatusText(r.status, r.purpose, r.transfers[0]),
+    statusText: sheetStatusText(r.status, r.purpose, r.transfers[0], !!r.supplierOrderedAt),
     supplier: r.supplier,
     orderedDay: r.supplierOrderedAt ? cairoDayOf(r.supplierOrderedAt) : null,
     supplierOn: (supplierDivisions as readonly string[]).includes(r.division.code),
@@ -244,9 +244,13 @@ export function sheetStatusText(
   status: SheetRow["status"],
   purpose: SheetRow["purpose"],
   transfer?: { status: string; toLocation: { nameAr: string } } | null,
+  viaSupplier = false,
 ): string {
   if (status === "RECEIVED" && purpose === "DISPLAY" && transfer) {
     return transfer.status === "RECEIVED" ? `اتسلّم في ${transfer.toLocation.nameAr}` : `في الطريق لـ ${transfer.toLocation.nameAr}`;
   }
+  // DECISIONS 110: ordered from a supplier → "عند المورد", then "المورد بعته" until the warehouse receives.
+  if (viaSupplier && status === "IN_PROGRESS") return "عند المورد";
+  if (viaSupplier && status === "READY") return "المورد بعته — في الطريق للمخزن";
   return STATUS_TEXT[status];
 }
