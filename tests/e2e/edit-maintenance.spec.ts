@@ -74,6 +74,8 @@ test("maintenance on a delivered contract: recorded by the branch, scheduled and
   await wh.getByRole("button", { name: "خلصت" }).click();
   await wh.getByRole("dialog").locator("#mnote").fill("اتغيّرت المفصلة واتظبطت الضلفة");
   await wh.getByRole("dialog").getByRole("button", { name: "اقفل الطلب" }).click();
+  // The note is typed inside the dialog too: wait for the save to finish before reading the row.
+  await expect(wh.getByRole("dialog")).toBeHidden();
   await expect(wh.getByText("اتغيّرت المفصلة واتظبطت الضلفة").first()).toBeVisible();
   await shot(wh, "07-maintenance-done");
   const rows = await sql<{ status: string }>(`SELECT status FROM maintenance_requests WHERE id = $1`, [id]);

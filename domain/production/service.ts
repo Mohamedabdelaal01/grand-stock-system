@@ -19,6 +19,7 @@ import { applyPromisedDate } from "@/domain/contracts/promised-date";
 import { addDays, cairoToday, dayDate, isoOf } from "@/domain/contracts/dates";
 import { getSettings } from "@/domain/core/settings";
 import { supplierDivisions } from "@/config/company";
+import { expectedFromSupplier, requestSetsById } from "@/domain/factory/supplier-capacity";
 import { createUnit, moveUnit, lockUnits } from "@/domain/stock/movements";
 import { lockRequirements } from "@/domain/contracts/requirements";
 import { afterRelease, closeOffersForRequest } from "./offers";
@@ -451,9 +452,12 @@ export async function orderFromSupplier(actor: Actor, input: { requestId: string
     if (!pr.supplier) throw new DomainError("اختار المورد الأول", "SUPPLIER_REQUIRED");
     const now = new Date();
     const today = cairoToday(now);
-    const expected = pr.expectedReadyDate && isoOf(pr.expectedReadyDate) >= today
+    let expected = pr.expectedReadyDate && isoOf(pr.expectedReadyDate) >= today
       ? pr.expectedReadyDate
       : dayDate(addDays(today, (await getSettings(tx)).leadDaysUph));
+    // DECISIONS 117: a supplier with a weekly limit finishes it after what he already has.
+    const bySupplier = await expectedFromSupplier(tx, pr.supplier, await requestSetsById(tx, pr.id), today);
+    if (bySupplier && bySupplier > isoOf(expected)) expected = dayDate(bySupplier);
     await tx.productionRequest.update({
       where: { id: pr.id },
       data: { status: "IN_PROGRESS", startedAt: now, supplierOrderedAt: now, expectedReadyDate: expected, supplier: pr.supplier },

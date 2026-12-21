@@ -17,10 +17,12 @@ import { stockLevels } from "@/domain/production/restock";
 import { company } from "@/config/company";
 import { StockPanel } from "./restock";
 import { prisma } from "@/lib/db";
-import { divisionSchedule, type DivisionSchedule } from "@/domain/factory/capacity";
+import { divisionSchedule, formatSets, type DivisionSchedule } from "@/domain/factory/capacity";
 import { ScheduleSummary } from "./schedule/schedule-view";
 import { supplierFollowUp } from "@/domain/production/supplier-follow-up";
 import { SupplierFollowUp } from "./supplier-follow-up";
+import { supplierLoads } from "@/domain/factory/supplier-capacity";
+import { SupplierLoads } from "./supplier-loads";
 
 export const metadata = { title: "المطلوب من المصنع" };
 
@@ -36,7 +38,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
   const divisionIds = v.divisionId
     ? [v.divisionId]
     : (await prisma.factoryDivision.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true } })).map((d) => d.id);
-  const [demand, open, restock, schedules, sheet, settings, followUp] = await Promise.all([
+  const [demand, open, restock, schedules, sheet, settings, followUp, loads] = await Promise.all([
     factoryDemand(v.divisionId),
     listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined }),
     stockLevels(v.divisionId),
@@ -45,6 +47,8 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
     getSettings(prisma),
     // Owner 2026-12-21 (DECISIONS 111): upholstery due from its supplier within N days of the customer.
     showSupplier ? supplierFollowUp(actor, v.divisionId) : Promise.resolve({ days: 0, rows: [] }),
+    // Owner 2026-12-21 (DECISIONS 117): what each supplier has against his week.
+    showSupplier ? supplierLoads(prisma).then((x) => x.loads) : Promise.resolve([]),
   ]);
   const waiting = await waitingRequestIds(open);
   // C3: requests whose contract waits only on this division go first (urgent still leads).
@@ -69,6 +73,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
           />
         </aside>
         <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+          <SupplierLoads loads={loads} />
           {schedules.map((s) => (
             <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
           ))}
@@ -103,6 +108,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
               <FactorySheet
                 rows={sheet}
                 suppliers={settings.suppliers}
+                supplierHints={Object.fromEntries(loads.filter((l) => l.weekly > 0).map((l) => [l.supplier, `${formatSets(l.atSupplier)}/${formatSets(l.weekly)}`]))}
                 showSupplier={showSupplier}
                 canEdit={can(actor, "production.advance")}
                 canCancel={can(actor, "production.cancel")}

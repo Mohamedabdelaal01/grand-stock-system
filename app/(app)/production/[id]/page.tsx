@@ -16,6 +16,7 @@ import { Card, CardBody } from "@/components/ui/card";
 import { Table, TD, TH, THead, TR } from "@/components/ui/table";
 import { advanceProductionAction, cancelProductionAction } from "@/app/actions/production";
 import { OrderFromSupplier } from "./order-supplier";
+import { supplierChoices } from "@/domain/factory/supplier-capacity";
 import { getSettings, labelsEnabled } from "@/domain/core/settings";
 import { isReceivable } from "@/domain/production/state";
 import { supplierDivisions } from "@/config/company";
@@ -67,6 +68,8 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
   const warehouses = isWH && receivable ? await prisma.location.findMany({ where: { type: "WAREHOUSE", isActive: true }, orderBy: { sort: "asc" } }) : [];
   const rest = r.contract && r.status !== "CANCELLED" ? await contractState(prisma, r.contract.id) : null;
   const plan = await requestPlan(prisma, r);
+  // DECISIONS 117: each supplier's load and the day this request would be done there.
+  const ordering = isFactory && supplierFlow && r.status === "NEW" ? await supplierChoices(prisma, r) : null;
   const backHref = isFactory ? "/factory/requests" : isWH ? "/warehouse" : "/production";
 
   return (
@@ -92,7 +95,7 @@ export default async function ProductionPage({ params }: { params: Promise<{ id:
         }
         action={
           isFactory && supplierFlow && r.status === "NEW" ? (
-            <OrderFromSupplier id={r.id} supplier={r.supplier} suppliers={(await getSettings(prisma)).suppliers} />
+            <OrderFromSupplier id={r.id} supplier={r.supplier} suppliers={(await getSettings(prisma)).suppliers} choices={ordering?.choices} due={ordering?.due ?? null} />
           ) : isFactory && r.supplierOrderedAt && r.status === "IN_PROGRESS" ? (
             <ConfirmAction label="المورد بعته" variant="primary" title={`${r.supplier ?? "المورد"} بعت الطلب للمخزن؟`} confirmLabel="أيوه بعته" action={advanceProductionAction} payload={{ productionRequestId: r.id, to: "READY" }} success="المخزن جاله إشعار يستلمه" />
           ) : isFactory && (supplierFlow || r.supplierOrderedAt) ? undefined : isFactory && r.status === "NEW" ? (

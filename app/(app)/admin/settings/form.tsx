@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { normalizeDigits } from "@/domain/core/validation";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
@@ -39,6 +40,9 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
     Object.fromEntries(factoryDivisions.map((d) => [d.code, String((initial.factoryDailySets as Record<string, number>)[d.code] ?? 0)])) as Record<DivCode, string>,
   );
   const [suppliers, setSuppliers] = useState((initial.suppliers ?? []).join("\n"));
+  const [weekly, setWeekly] = useState<Record<string, string>>(
+    Object.fromEntries(Object.entries((initial.supplierWeeklySets ?? {}) as Record<string, number>).map(([k, v]) => [k, String(v)])),
+  );
   const [bins, setBins] = useState((initial.warehouseBins ?? []).join("\n"));
   const [staff, setStaff] = useState((initial.deliveryStaff ?? []).join("\n"));
   const [shippers, setShippers] = useState((initial.shippers ?? []).join("\n"));
@@ -57,7 +61,7 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       className="max-w-xl rounded-[10px] border border-sand bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), supplierFollowUpDays: Number(s.supplierFollowUpDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays, suppliers: lines(suppliers), warehouseBins: lines(bins), deliveryStaff: lines(staff), shippers: lines(shippers), maintenanceStaff: lines(techs) });
+        void a.run({ ...s, approvalHoldHours: Number(s.approvalHoldHours), reservationAgingDays: Number(s.reservationAgingDays), countApprovalThreshold: Number(s.countApprovalThreshold), pdfMaxMb: Number(s.pdfMaxMb), productionBufferDays: Number(s.productionBufferDays), coordinationGapDays: Number(s.coordinationGapDays), lowStockSets: Number(s.lowStockSets), farContractDays: Number(s.farContractDays), farReserveDays: Number(s.farReserveDays), leadDaysWoodStandard: Number(s.leadDaysWoodStandard), leadDaysWoodCustom: Number(s.leadDaysWoodCustom), leadDaysUph: Number(s.leadDaysUph), paymentReminderDays: Number(s.paymentReminderDays), supplierFollowUpDays: Number(s.supplierFollowUpDays), factoryDailySets: Object.fromEntries(factoryDivisions.map((d) => [d.code, Number(daily[d.code])])) as Record<DivCode, number>, factoryOffDays: offDays, suppliers: lines(suppliers), supplierWeeklySets: Object.fromEntries(lines(suppliers).map((n) => [n, Number(normalizeDigits(weekly[n] ?? "") || 0)]).filter(([, v]) => v !== 0)), warehouseBins: lines(bins), deliveryStaff: lines(staff), shippers: lines(shippers), maintenanceStaff: lines(techs) });
       }}
     >
       {num("approvalHoldHours", "مهلة مسك القطع لحد موافقة مدير الفرع (بالساعات)", "لو المدير ما وافقش في المهلة دي القطع بترجع متاحة")}
@@ -133,6 +137,32 @@ export function SettingsForm({ initial, readOnly }: { initial: EffectiveSettings
       <Field label="الموردين (اسم في كل سطر)" htmlFor="suppliers" hint="دي القايمة اللي بتظهر في عمود المورد في طلبات الفروع. لو شلت اسم، الطلبات القديمة بتفضل شايلاه." error={a.fieldErrors.suppliers}>
         <Textarea id="suppliers" rows={8} disabled={readOnly} value={suppliers} onChange={(e) => setSuppliers(e.target.value)} />
       </Field>
+      <fieldset className="mb-4" data-testid="supplier-weekly">
+        <legend className="mb-1 font-medium">طاقة كل مورد في الأسبوع (طقم)</legend>
+        <p className="mb-2 text-[14px] text-ink-2">
+          الطقم الكامل بواحد والقطعة لوحدها جزء منه. بيبان لمدير الانتريهات وهو بيختار المورد، والميعاد المتوقع بيتحسب على الشغل اللي عنده. فاضي = من غير حد.
+        </p>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+          {lines(suppliers).map((n) => (
+            <label key={n} className="flex items-center justify-between gap-2">
+              <span className="truncate">{n}</span>
+              <Input
+                aria-label={`طاقة ${n} في الأسبوع`}
+                value={weekly[n] ?? ""}
+                disabled={readOnly}
+                onChange={(e) => setWeekly((x) => ({ ...x, [n]: e.target.value }))}
+                dir="ltr"
+                inputMode="decimal"
+                placeholder="—"
+                className="h-10 w-20 text-center num"
+              />
+            </label>
+          ))}
+        </div>
+        {Object.entries(a.fieldErrors).find(([k]) => k.startsWith("supplierWeeklySets"))?.[1] ? (
+          <p className="mt-1 text-danger">{Object.entries(a.fieldErrors).find(([k]) => k.startsWith("supplierWeeklySets"))![1]}</p>
+        ) : null}
+      </fieldset>
       <h2 className="mb-1 mt-2 text-[17px] font-bold">المخزن والتسليم</h2>
       <p className="mb-3 text-[15px] text-ink-2">زي قوايم الشيت القديم. لو شلت اسم، القطع والتسليمات القديمة بتفضل شايلاه.</p>
       <Field label="أماكن التسكين في المخزن (مكان في كل سطر)" htmlFor="bins" hint="الباكيات اللي المخزنجي بيختار منها مكان القطعة." error={a.fieldErrors.warehouseBins}>
