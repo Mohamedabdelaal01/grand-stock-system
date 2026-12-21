@@ -71,7 +71,7 @@ test("a contract delivered in 20 days holds nothing; the manager sends it to the
     await expect(sales.locator("li[data-piece]").first()).toContainText("هيتعمل في المصنع");
     await sales.getByRole("button", { name: "ابعت لمدير الفرع" }).click();
     await expect(sales).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
-    await expect(sales.getByTestId("far-banner")).toContainText("مستني موافقة مدير الفرع");
+    await expect(sales.getByTestId("far-banner").filter({ visible: true })).toContainText("مستني موافقة مدير الفرع");
 
     const bm = await login(browser, "bm.nsr");
     await bm.goto("/inbox");
@@ -80,7 +80,7 @@ test("a contract delivered in 20 days holds nothing; the manager sends it to the
     await bm.getByRole("dialog").getByRole("button", { name: "ابعت للمصنع", exact: true }).click();
     await expect(bm.getByTestId("far-contracts").locator("li", { hasText: no })).toHaveCount(0);
     await sales.reload();
-    await expect(sales.getByTestId("far-banner")).toContainText("اتبعت للمصنع");
+    await expect(sales.getByTestId("far-banner").filter({ visible: true })).toContainText("اتبعت للمصنع");
     const [pr] = await sql<{ is_auto: boolean }>("SELECT pr.is_auto FROM production_requests pr JOIN contracts c ON c.id = pr.contract_id WHERE c.contract_number = $1", [no]);
     expect(pr?.is_auto).toBe(true);
   } finally {
