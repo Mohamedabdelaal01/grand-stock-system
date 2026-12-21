@@ -6,7 +6,7 @@
  * open STOCK request to the warehouse (made by the factory or asked for by hand) are not counted
  * again. Standard finishes only: custom colours are made to order.
  *
- * Owner 2026-12-21 (DECISIONS 108): the factory sees the warehouse stock beside its requests, and
+ * Owner 2026-12-21 (DECISIONS 109): the factory sees the warehouse stock beside its requests, and
  * each model is also short of what brings it up to its stock target: the model's own number
  * (variants.stock_target_sets, set by the CEO / ADMIN) or the shared `lowStockSets` setting.
  */
