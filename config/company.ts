@@ -93,6 +93,8 @@ export const settings = {
   /** …who hands a delivery over to the customer (the sheet's "مسئولي التسليم"). */
   deliveryStaff: ["يوسف", "حسام", "احمد اسماعيل", "محمد صلاح", "ياسين"] as string[],
   /** …who carries it (the sheet's "مسئولي الشحن": drivers, the company car, an outside car). */
+  /** Owner 2026-12-21 (DECISIONS 114): who goes to the customer for maintenance (ADMIN edits the list). */
+  maintenanceStaff: [] as string[],
   shippers: ["شريف", "هاني", "سعيد", "عمرو فايز", "الشركه", "عربيه غريبه"] as string[],
   suppliers: ["المصنع", "ايوب", "عهد", "النمراوي", "حسام", "علي", "نوح", "الفايد", "كريم", "محمد علي", "حمزه", "زغلول", "عيش", "الجحر", "ابو النور"] as string[],
 } as const;

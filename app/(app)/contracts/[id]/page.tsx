@@ -33,6 +33,8 @@ import { cairoToday, dayLabel } from "@/domain/contracts/dates";
 import { countdown, formatDateTime, formatDay, formatNumber } from "@/lib/format";
 import { TRAIL_LABEL, contractUnits } from "@/domain/queries/unit-trail";
 import { contractChanges } from "@/domain/queries/contract-changes";
+import { canRecordMaintenanceOn, listMaintenance } from "@/domain/maintenance/queries";
+import { MaintenanceCard } from "@/components/domain/maintenance-card";
 
 export const metadata = { title: "العقد" };
 
@@ -60,7 +62,8 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const fillable = shortPieces.filter((p) => !p.custom);
   // DECISIONS 93: other showrooms that display the short pieces (the CEO approves taking them).
   const canBorrow = open && bm("shortage.fillFromStock") && !isDeferred(c);
-  const [returns, canReturn, free, settings, state, trail, elsewhere, dates, handovers, dateChanges, edits] = await Promise.all([
+  const deliveredPieces = c.pieces.reduce((a, p) => a + p.qtyDelivered, 0);
+  const [returns, canReturn, free, settings, state, trail, elsewhere, dates, handovers, dateChanges, edits, maintenance] = await Promise.all([
     can(actor, "return.view") ? listReturns(actor, { contractId: c.id }) : Promise.resolve([]),
     canRecordReturnOn(actor, c),
     open && bm("shortage.fillFromStock") ? freeCounts(prisma, fillable.map((p) => p.pieceSkuId), c.branchId) : Promise.resolve(new Map<string, { inStock: number; onDisplay: number }>()),
@@ -72,6 +75,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
     contractDeliveries(c.id),
     promisedDateChanges(c.id),
     contractChanges(c.id),
+    can(actor, "maintenance.view") ? listMaintenance(actor, "all", { contractId: c.id }).then((r) => r.rows) : Promise.resolve([]),
   ]);
   const milestones = dates.get(c.id);
   // Owner 2026-12-15: part delivered → "الغي الباقي" closes the contract on what the customer has.
@@ -95,6 +99,8 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const canDeliver = open && holdsPlace && (!!state?.ready || !!activeApproval);
   // Owner 2026-12-21 (DECISIONS 113): the contract branch's manager edits it while it is open.
   const canEdit = open && bm("contract.edit");
+  // DECISIONS 114: after-sales maintenance on delivered pieces.
+  const canMaintain = canRecordMaintenanceOn(actor, c, deliveredPieces);
   const canApprovePartial =
     settings.partialDeliveryException && open && bm("delivery.partialApprove") && !!state && !state.ready && !activeApproval && state.units.some((u) => u.status !== "IN_TRANSIT");
 
@@ -113,11 +119,12 @@ export default async function ContractPage({ params, searchParams }: { params: P
           </span>
         }
         action={
-          canDeliver || canReturn || canEdit ? (
+          canDeliver || canReturn || canEdit || canMaintain ? (
             <span className="flex flex-wrap gap-2">
               {canDeliver ? <Button asChild variant="primary"><Link href={`/deliver/${c.id}`}>سلّم للعميل</Link></Button> : null}
               {canEdit ? <Button asChild><Link href={`/contracts/${c.id}/edit`}>عدّل العقد</Link></Button> : null}
               {canReturn ? <Button asChild><Link href={`/returns/new?contract=${c.id}`}>مرتجع</Link></Button> : null}
+              {canMaintain ? <Button asChild><Link href={`/maintenance/new?contract=${c.id}`}>طلب صيانة</Link></Button> : null}
             </span>
           ) : undefined
         }
@@ -367,6 +374,18 @@ export default async function ContractPage({ params, searchParams }: { params: P
                       );
                     })}
                 </ul>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {maintenance.length ? (
+        <Section title={`الصيانة (${maintenance.length})`}>
+          <ul className="space-y-2" data-testid="contract-maintenance">
+            {maintenance.map((m) => (
+              <li key={m.id}>
+                <MaintenanceCard m={m} />
               </li>
             ))}
           </ul>

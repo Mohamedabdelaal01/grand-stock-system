@@ -126,6 +126,7 @@ enum AttachmentKind {
   REJECTION_PHOTO
   RETURN_PHOTO
   UNIT_PHOTO
+  MAINTENANCE_PHOTO
 }
 
 enum RejectionReason {
