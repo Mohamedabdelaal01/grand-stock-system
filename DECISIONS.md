@@ -674,7 +674,8 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
 117. **Weekly capacity per upholstery supplier** (owner 2026-12-21: "متوسط طاقة انتاج المورد عهد
     الاسبوعية ٥٠ موديل"). Read as 50 sets a week, counted like the factory's daily limit (97): a full
     انتريه / ركنة = 1, a single piece = its share, بوف = 0. Setting `supplierWeeklySets` (supplier →
-    sets a week; missing or 0 = no limit; default `{ "عهد": 50 }`), edited in الإدارة ← الإعدادات
+    sets a week; missing or 0 = no limit; default `{ "عهد": 50, "ايوب": 25, "حمزه": 6 }`, owner
+    gave ايوب and حمزة the same day), edited in الإدارة ← الإعدادات
     beside the supplier list. What a supplier has = his upholstery requests ordered and not sent
     yet (IN_PROGRESS with `supplier_ordered_at`), oldest order first; `planQueue` spreads his week
     over the working days of `factoryOffDays` (`domain/factory/supplier-capacity.ts`, computed on

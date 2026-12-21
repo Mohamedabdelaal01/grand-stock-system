@@ -101,7 +101,7 @@ export const settings = {
    * `factoryDailySets` (a full set = 1, a single piece = its share). A supplier missing here, or 0,
    * has no limit. ADMIN edits it beside the supplier list.
    */
-  supplierWeeklySets: { "عهد": 50 } as Record<string, number>,
+  supplierWeeklySets: { "عهد": 50, "ايوب": 25, "حمزه": 6 } as Record<string, number>,
   suppliers: ["المصنع", "ايوب", "عهد", "النمراوي", "حسام", "علي", "نوح", "الفايد", "كريم", "محمد علي", "حمزه", "زغلول", "عيش", "الجحر", "ابو النور"] as string[],
 } as const;
 
