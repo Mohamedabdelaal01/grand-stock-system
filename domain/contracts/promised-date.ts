@@ -7,7 +7,8 @@ import { emit } from "@/domain/core/events";
 import { branchManagers, factoryManagers, notifyUsers } from "@/domain/core/notify";
 import { getSettings } from "@/domain/core/settings";
 import { evaluateCoordination } from "@/domain/factory/coordination";
-import { addDays, cairoToday, dayDate, dayLabel, isoOf } from "./dates";
+import { addDays, cairoToday, dayDate, dayLabel, isoOf, weekdayLabel } from "./dates";
+import { promisedDateFloor } from "./date-floor";
 
 /**
  * Moves the customer's delivery date with a reason (follow-up 03 B), shared by the branch
@@ -15,6 +16,8 @@ import { addDays, cairoToday, dayDate, dayLabel, isoOf } from "./dates";
  * the supplier (owner 2026-12-21, DECISIONS 112). Locks the contract, audits before/after with the
  * reason (the contract page lists these), and tells sales, the factory divisions that still owe
  * pieces, and, when the factory moved it, the branch managers. Never notifies the person who did it.
+ * Moving it later is never limited; a first date, or an earlier one, stops at `promisedDateFloor`
+ * (DECISIONS 125), and that day is kept on the contract (`earliest_when_promised`).
  */
 export async function applyPromisedDate(
   tx: Tx,
@@ -30,13 +33,26 @@ export async function applyPromisedDate(
   if (input.date < cairoToday()) throw new DomainError("الميعاد الجديد لازم يكون النهارده أو بعد كده", "PROMISED_DATE_PAST");
   const before = c.promisedDeliveryDate ? isoOf(c.promisedDeliveryDate) : null;
   if (before === input.date) throw new DomainError("ده نفس الميعاد الحالي");
+  let earliest: string | null = null;
+  if (!before || input.date < before) {
+    const floor = await promisedDateFloor(tx, c.id);
+    if (input.date < floor.day) {
+      throw new DomainError(`أقرب ميعاد ممكن للعقد ده ${weekdayLabel(floor.day)}${floor.why ? ` — ${floor.why}` : ""}`, "PROMISED_BEFORE_FLOOR");
+    }
+    earliest = floor.day;
+  }
   // A far contract not yet reserved moves its reserve day with the customer's date.
   const settingsNow = await getSettings(tx);
   const reserveFrom = c.reserveFrom && !c.farReservedAt ? addDays(input.date, -settingsNow.farReserveDays) : null;
   await tx.contract.update({
     where: { id: c.id },
     // A new date gets its own 100% payment reminder (DECISIONS 101).
-    data: { promisedDeliveryDate: dayDate(input.date), paymentRemindedAt: null, ...(reserveFrom ? { reserveFrom: dayDate(reserveFrom) } : {}) },
+    data: {
+      promisedDeliveryDate: dayDate(input.date),
+      paymentRemindedAt: null,
+      ...(reserveFrom ? { reserveFrom: dayDate(reserveFrom) } : {}),
+      ...(earliest ? { earliestWhenPromised: dayDate(earliest) } : {}),
+    },
   });
   await audit(
     tx,

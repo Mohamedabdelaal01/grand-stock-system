@@ -254,9 +254,10 @@ export interface DivisionSchedule {
 
 /**
  * The division's queue and day plan, or null when the division has no daily limit.
- * `today` is injectable for tests.
+ * `today` is injectable for tests. `opts.asapContractId`: plan that contract's work without its
+ * start days, as soon as the queue allows (the floor when its date moves earlier, DECISIONS 125).
  */
-export async function divisionSchedule(db: Db, divisionId: string, today = cairoToday()): Promise<DivisionSchedule | null> {
+export async function divisionSchedule(db: Db, divisionId: string, today = cairoToday(), opts: { asapContractId?: string } = {}): Promise<DivisionSchedule | null> {
   const [division, settings] = await Promise.all([db.factoryDivision.findUnique({ where: { id: divisionId } }), getSettings(db)]);
   if (!division) return null;
   const capacity = capacityOf(settings, division.code);
@@ -277,6 +278,7 @@ export async function divisionSchedule(db: Db, divisionId: string, today = cairo
   const sets = new Map(ordered.map((x) => [idOf(x), x.kind === "request" ? requestSets(x.r) : x.o.sets]));
   // Owner 2026-12-21: far work starts so it reaches the warehouse 3 days before the customer's day.
   const startOf = (x: Row): string | null => {
+    if (opts.asapContractId && (x.kind === "outside" ? x.o.contractId : x.r.contractId) === opts.asapContractId) return null;
     if (x.kind === "outside") return pendingStart(workStartDay({ promised: x.o.promised, divisionCode: division.code, custom: true }, settings), today);
     const c = x.r.contract;
     if (x.r.status !== "NEW" || x.r.purpose !== "CONTRACT" || !c?.reserveFrom || !c.promisedDeliveryDate) return null;

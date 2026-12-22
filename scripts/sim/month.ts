@@ -1,4 +1,11 @@
-/* Month simulation (scratch). Run: DATABASE_URL=…grand_sim TIME_MACHINE=on APP_URL=http://127.0.0.1:3999 tsx scripts/sim/month.ts */
+/*
+ * Month simulation (scratch). Run: DATABASE_URL=…grand_sim TIME_MACHINE=on APP_URL=http://127.0.0.1:3999 tsx scripts/sim/month.ts
+ * SIM_MIN / SIM_MAX: new contracts a day. SIM_SEED: same contracts on every run (and on two
+ * versions of the code). SIM_LATE_ORDER: share of upholstery orders the manager places 1–3 days
+ * late (default 0.15). SIM_MODEL_SUPPLIERS=owner: the upholstery models get the suppliers the owner
+ * named (DECISIONS 118; a database seeded from scratch starts without them). SIM_WEEKLY: the
+ * suppliers' weekly sets as JSON, to try suppliers that are full. SIM_OUT: result file.
+ */
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { installClock, applyClockOffset, applyClockOffsetMs, offsetForDay } from "@/domain/core/clock";
@@ -8,6 +15,20 @@ installClock();
 const rid = () => randomUUID();
 const chance = (p: number) => Math.random() < p;
 const int = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
+
+/** Seeded Math.random (mulberry32), re-seeded per day and step so two runs draw the same contracts. */
+const SEED = process.env.SIM_SEED ? Number(process.env.SIM_SEED) : null;
+function reseed(day: number, step: number) {
+  if (SEED === null) return;
+  let a = (SEED * 1_000_003 + day * 101 + step) >>> 0;
+  Math.random = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 async function main() {
   const { prisma } = await import("@/lib/db");
@@ -33,10 +54,27 @@ async function main() {
   const wood = await user("factory.wood");
   const uph = await user("factory.uph");
   const wh1 = await prisma.location.findFirstOrThrow({ where: { type: "WAREHOUSE" } });
+  reseed(-1, 0);
+  if (process.env.SIM_WEEKLY) {
+    const value = JSON.parse(process.env.SIM_WEEKLY) as Record<string, number>;
+    await prisma.appSetting.upsert({ where: { key: "supplierWeeklySets" }, create: { key: "supplierWeeklySets", value }, update: { value } });
+  }
   const settings = await getSettings(prisma);
   const weekly = Object.keys(settings.supplierWeeklySets ?? {});
   const suppliers = weekly.length ? weekly : settings.suppliers.filter((s) => s !== "المصنع");
   const realToday = cairoToday();
+  const LATE_ORDER = Number(process.env.SIM_LATE_ORDER ?? 0.15);
+  if (process.env.SIM_MODEL_SUPPLIERS === "owner") {
+    const owner: Record<string, string[]> = {
+      "عهد": ["LIVING-PARIS", "LIVING-NIGHT", "LIVING-WARDA", "CORNER-ZARA", "CORNER-KARMA", "CORNER-LAYERS"],
+      "ايوب": ["LIVING-CHAMPION", "LIVING-CALIVAR", "LIVING-NERO"],
+      "محمد علي": ["LIVING-NINJA", "LIVING-NEW-WARDA"],
+    };
+    let named = 0;
+    for (const [supplier, codes] of Object.entries(owner)) named += (await prisma.productModel.updateMany({ where: { code: { in: codes } }, data: { defaultSupplier: supplier } })).count;
+    console.log("model suppliers", named);
+  }
+  const { supplierChoices } = await import("@/domain/factory/supplier-capacity");
 
   // Opening stock: one set of ~60% of the models in the main warehouse.
   const variants = await prisma.variant.findMany({ where: { isActive: true }, include: { pieces: { where: { isActive: true } } } });
@@ -54,13 +92,23 @@ async function main() {
   const firstReady = new Map<string, string>();
   const lateWaits = new Map<string, string[]>();
   const daily: { fullDays: number; lateInQueue: number; day: string; newContracts: number; woodQueue: number; woodLastDay: string | null; open: number; lateOpen: number; readyInWh: number }[] = [];
-  const delays = { wood: 0, uph: 0, outsideWood: 0, outsideUph: 0 };
+  const delays = { wood: 0, uph: 0, outsideWood: 0, outsideUph: 0, lateOrders: 0 };
   let created = 0;
+  // Upholstery orders the manager places late: request id → the day he gets to it.
+  const orderOn = new Map<string, string>();
+  // What went wrong on each contract, to read the warnings against it.
+  const lateOrderDay = new Map<string, string>(); // contract → the day an order of it should have been placed
+  const delayedWork = new Set<string>(); // contracts with work the factory or a supplier finished late
+  // First day each contract was warned («ممكن يتأخر») and alerted («هيتأخر»), read from the notifications.
+  const seenNotes = new Set<string>();
+  const firstEarly = new Map<string, string>();
+  const firstLate = new Map<string, string>();
 
   for (let d = 0; d < DAYS; d++) {
     applyClockOffsetMs(d ? offsetForDay(addDays(realToday, d)) : 0);
     const today = cairoToday();
     let n = 0;
+    reseed(d, 0);
     if (d < NEW_UNTIL) {
       n = int(Number(process.env.SIM_MIN ?? 3), Number(process.env.SIM_MAX ?? 6));
       try {
@@ -70,6 +118,7 @@ async function main() {
       } catch (e) { err("load", e); }
     }
 
+    reseed(d, 1);
     // Wood factory: start what the plan puts on today, finish on the planned day (+ delays).
     const woodDiv = await prisma.factoryDivision.findUniqueOrThrow({ where: { code: "WOOD" } });
     const sched = await divisionSchedule(prisma, woodDiv.id, today);
@@ -78,6 +127,7 @@ async function main() {
       const delayed = chance(0.2) ? int(2, 6) : 0;
       if (delayed && q.outside) delays.outsideWood++;
       else if (delayed) delays.wood++;
+      if (delayed && q.contractId) delayedWork.add(q.contractId);
       finishOn.set(q.id, { day: addDays(q.endDay, delayed), delayed });
       if (!q.outside && q.status === "NEW") {
         try { await advanceProduction(wood, { requestId: rid(), productionRequestId: q.id, to: "IN_PROGRESS", expectedReadyDate: q.endDay }); } catch (e) { err("wood start", e); }
@@ -89,12 +139,31 @@ async function main() {
       const start = r.purpose === "CONTRACT" && r.contract?.reserveFrom && r.contract.promisedDeliveryDate
         ? pendingStart(workStartDay({ promised: isoOf(r.contract.promisedDeliveryDate), divisionCode: r.division.code, custom: false }, settings), today) : null;
       if (start) continue;
+      // Its order day came. Some orders the manager only places a day or three later.
+      if (!orderOn.has(r.id)) {
+        const lateBy = chance(LATE_ORDER) ? int(1, 3) : 0;
+        if (lateBy) {
+          delays.lateOrders++;
+          if (r.contractId && !lateOrderDay.has(r.contractId)) lateOrderDay.set(r.contractId, today);
+        }
+        orderOn.set(r.id, addDays(today, lateBy));
+      }
+      if (orderOn.get(r.id)! > today) continue;
       try {
-        if (!r.supplier) await setProductionSupplier(uph, { requestId: rid(), productionRequestId: r.id, supplier: suppliers[int(0, suppliers.length - 1)]! });
-        await orderFromSupplier(uph, { requestId: rid(), productionRequestId: r.id });
+        if (!r.supplier) {
+          // Picked by hand: the supplier who would finish it first (the request page shows that day).
+          const { choices } = await supplierChoices(prisma, r);
+          const limited = choices.filter((c) => c.finish && suppliers.includes(c.supplier)).sort((a, b) => a.finish!.localeCompare(b.finish!));
+          const pick = limited.length ? limited[0]!.supplier : suppliers[int(0, suppliers.length - 1)]!;
+          await setProductionSupplier(uph, { requestId: rid(), productionRequestId: r.id, supplier: pick });
+        }
+        const ordered = await orderFromSupplier(uph, { requestId: rid(), productionRequestId: r.id });
         const delayed = chance(0.2) ? int(3, 7) : 0;
         if (delayed) delays.uph++;
-        finishOn.set(r.id, { day: addDays(today, settings.leadDaysUph + delayed), delayed });
+        if (delayed && r.contractId) delayedWork.add(r.contractId);
+        // He finishes on the day the system expects (the lead days, or later behind his other work), plus the delay.
+        const due = ordered.expectedReadyDate > addDays(today, settings.leadDaysUph) ? ordered.expectedReadyDate : addDays(today, settings.leadDaysUph);
+        finishOn.set(r.id, { day: addDays(due, delayed), delayed });
       } catch (e) { err("uph order", e); }
     }
     const uphOutside = await prisma.contractOutsideItem.findMany({
@@ -137,6 +206,15 @@ async function main() {
 
     try { await housekeeping(); } catch (e) { err("housekeeping", e); }
 
+    // Who was warned today (the branch manager's copy links to the contract).
+    for (const nt of await prisma.notification.findMany({ where: { type: "contract.promise_at_risk", link: { startsWith: "/contracts/" } }, select: { id: true, titleAr: true, link: true } })) {
+      if (seenNotes.has(nt.id)) continue;
+      seenNotes.add(nt.id);
+      const id = nt.link!.slice("/contracts/".length);
+      const into = nt.titleAr.includes("ممكن يتأخر") ? firstEarly : firstLate;
+      if (!into.has(id)) into.set(id, today);
+    }
+
     // Deliver contracts whose day has come and that are ready.
     const open = await prisma.contract.findMany({ where: { status: "OPEN" }, include: { outsideItems: true, requirements: true } });
     const states = await contractStates(prisma, open.map((c) => c.id));
@@ -171,17 +249,54 @@ async function main() {
   const all = await prisma.contract.findMany({ where: { contractNumber: { startsWith: "TST-" } }, include: { outsideItems: true } });
   const lastDay = cairoToday();
   const res = { delivered: 0, onTime: 0, late: [] as { n: string; daysLate: number; waits: string[] }[], openPastDue: [] as { n: string; promised: string; waits: string[] }[], waitInWh: [] as number[] };
+  // Warnings against what really happened. `before`: days between the first word about a late
+  // contract and the customer's day (0 = on the day, negative = after it, null = never told).
+  const warn = {
+    lateContracts: 0, before: [] as (number | null)[], toldBeforeDay: 0, toldOnDay: 0, toldAfter: 0, neverTold: 0,
+    onTimeButWarnedEarly: 0, onTimeButAlertedLate: 0, warnedContracts: 0, farLate: 0,
+    /** Late contracts by what went wrong, with the days before the customer's day each was first told. */
+    lateByCause: { lateOrder: [] as (number | null)[], delayedWork: [] as (number | null)[], other: [] as (number | null)[] },
+    /** Every contract with an order placed late: days from the day it should have been placed to the first word (null = never). */
+    lateOrderLag: [] as (number | null)[],
+    /** Warned contracts where nothing went wrong in the run (no late order, no delayed work). */
+    warnedNothingWrong: 0,
+  };
   for (const c of all) {
     const promised = isoOf(c.promisedDeliveryDate!);
+    const early = firstEarly.get(c.id) ?? null;
+    const lateDay = firstLate.get(c.id) ?? null;
+    const first = early && lateDay ? (early < lateDay ? early : lateDay) : early ?? lateDay;
+    if (first) warn.warnedContracts++;
+    if (first && !lateOrderDay.has(c.id) && !delayedWork.has(c.id)) warn.warnedNothingWrong++;
+    if (lateOrderDay.has(c.id)) warn.lateOrderLag.push(first ? daysBetween(lateOrderDay.get(c.id)!, first) : null);
+    let wasLate = false;
     if (c.status === "DELIVERED" && c.deliveredAt) {
       res.delivered++;
       const dd = cairoToday(c.deliveredAt);
-      if (dd <= promised) res.onTime++;
-      else res.late.push({ n: c.contractNumber, daysLate: daysBetween(promised, dd), waits: lateWaits.get(c.id) ?? [] });
+      if (dd <= promised) {
+        res.onTime++;
+        if (lateDay) warn.onTimeButAlertedLate++;
+        else if (early) warn.onTimeButWarnedEarly++;
+      } else {
+        wasLate = true;
+        res.late.push({ n: c.contractNumber, daysLate: daysBetween(promised, dd), waits: lateWaits.get(c.id) ?? [] });
+      }
       const fr = firstReady.get(c.id);
       if (fr) res.waitInWh.push(daysBetween(fr, dd));
     } else if (c.status === "OPEN" && promised < lastDay) {
+      wasLate = true;
       res.openPastDue.push({ n: c.contractNumber, promised, waits: lateWaits.get(c.id) ?? [] });
+    }
+    if (wasLate) {
+      warn.lateContracts++;
+      if (c.reserveFrom) warn.farLate++;
+      const before = first ? daysBetween(first, promised) : null;
+      warn.before.push(before);
+      (lateOrderDay.has(c.id) ? warn.lateByCause.lateOrder : delayedWork.has(c.id) ? warn.lateByCause.delayedWork : warn.lateByCause.other).push(before);
+      if (before === null) warn.neverTold++;
+      else if (before > 0) warn.toldBeforeDay++;
+      else if (before === 0) warn.toldOnDay++;
+      else warn.toldAfter++;
     }
   }
   const since = new Date(`${realToday}T00:00:00Z`);
@@ -190,11 +305,12 @@ async function main() {
     realToday, simulatedUntil: lastDay, created, contracts: all.length, delays,
     delivered: res.delivered, onTime: res.onTime, lateDelivered: res.late.length, late: res.late,
     openPastDue: res.openPastDue,
+    warn,
     waitInWh: { n: res.waitInWh.length, avg: res.waitInWh.reduce((a, b) => a + b, 0) / Math.max(1, res.waitInWh.length), max: Math.max(0, ...res.waitInWh), over3: res.waitInWh.filter((x) => x > 3).length, hist: res.waitInWh.reduce<Record<number, number>>((h, x) => ((h[x] = (h[x] ?? 0) + 1), h), {}) },
     notifications: Object.fromEntries(notes.map((x) => [x.type, x._count._all])),
     errors, daily,
   };
-  writeFileSync("/tmp/sim-result.json", JSON.stringify(out, null, 2));
+  writeFileSync(process.env.SIM_OUT ?? "/tmp/sim-result.json", JSON.stringify(out, null, 2));
   console.log(JSON.stringify({ ...out, daily: undefined, late: out.late.slice(0, 10), openPastDue: out.openPastDue.slice(0, 10) }, null, 2));
   applyClockOffset(0);
   await prisma.$disconnect();

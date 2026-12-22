@@ -550,6 +550,11 @@ model Contract {
   /// Follow-up 03 C: coordination notification state (one per rule).
   waitingNotifiedOn    DateTime?      @map("waiting_notified_on") @db.Date
   riskNotifiedAt       DateTime?      @map("risk_notified_at") @db.Timestamptz(3)
+  /// DECISIONS 125: the «هيتأخر» alert (after the customer's day) went out for this slip.
+  lateNotifiedAt       DateTime?      @map("late_notified_at") @db.Timestamptz(3)
+  /// DECISIONS 125: the first day the work allowed when the customer's date was agreed (at
+  /// registration, or when the date was moved earlier). Null on older contracts.
+  earliestWhenPromised DateTime?      @map("earliest_when_promised") @db.Date
   datesGapKey          String?        @map("dates_gap_key")
   /// Follow-up 03 D: contract.ready_for_delivery already sent for the current readiness.
   readyNotifiedAt      DateTime?      @map("ready_notified_at") @db.Timestamptz(3)
