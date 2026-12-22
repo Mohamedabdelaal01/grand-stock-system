@@ -214,6 +214,8 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 ## Contract edit, maintenance, supplier and performance reports (DECISIONS 113–116)
 - `editContract` (`domain/contracts/edit.ts`) is the only way pieces leave an open contract short of
   cancelling; additions reuse `registerContractRequest`. Each save appends a `contract_changes` row.
+  Pieces lock once the contract is in manufacturing (`manufacturingStarted`, DECISIONS 122): only
+  the customer's name and phone change after that.
 - Maintenance (`domain/maintenance/*`): `recordMaintenance` / `scheduleMaintenance` /
   `completeMaintenance` / `cancelMaintenance` through `maintenanceMachine`; reads scoped by
   `scopeMaintenance`. The factory hears of a defect without customer data.

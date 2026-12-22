@@ -3,9 +3,12 @@ import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { createContractRequest } from "@/domain/contracts/service";
 import { editContract } from "@/domain/contracts/edit";
+import { manufacturingStarted } from "@/domain/contracts/edit-lock";
+import { decideFarContract } from "@/domain/contracts/far";
+import { orderOutsideFromSupplier } from "@/domain/contracts/outside";
 import { contractState } from "@/domain/contracts/readiness";
 import { advanceProduction, receiveProduction } from "@/domain/production/service";
-import { addUnits, deliverAll, inDays, loc, makeUser, makeVariant, reqStatus, rid, unitStates } from "../helpers/fixtures";
+import { addUnits, deliverAll, inDays, loc, makeUser, makeVariant, reqStatus, rid, unitStates, withSetting } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, otherManager: Actor, factory: Actor, warehouse: Actor;
 const phone = "01112345678";
@@ -116,27 +119,69 @@ describe("DECISIONS 113: editing an open contract", () => {
     expect((await contractState(prisma, id))?.ready).toBe(true);
   });
 
-  it("a piece the factory already started finishes into free stock (the request becomes STOCK)", async () => {
+  it("pieces are locked once the factory started (owner 2026-12-22); the name and phone still change", async () => {
     const { variant, skus } = await makeVariant([["سرير", 1], ["كومود", 2]]);
+    const extra = await makeVariant([["دولاب", 1]]);
     await addUnits(skus["سرير"]!.id, "WH1", 1);
     const id = await contractWith(manager, [{ variantId: variant.id, kind: "SET", qty: 1 }]);
-    const pr = await prisma.productionRequest.findFirstOrThrow({ where: { contractId: id }, include: { lines: true } });
+    const pr = await prisma.productionRequest.findFirstOrThrow({ where: { contractId: id } });
+    expect(await manufacturingStarted(prisma, id)).toBeNull();
     await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "IN_PROGRESS", expectedReadyDate: inDays(3) });
-    const nightstands = (await reqStatus(id)).find((r) => r.pieceSkuId === skus["كومود"]!.id)!.requirementId;
+    expect(await manufacturingStarted(prisma, id)).not.toBeNull();
+    const reqs = await reqStatus(id);
+    const nightstands = reqs.find((r) => r.pieceSkuId === skus["كومود"]!.id)!.requirementId;
+    const bed = reqs.find((r) => r.pieceSkuId === skus["سرير"]!.id)!.requirementId;
 
-    const res = await editContract(manager, { requestId: rid(), ...base(id), removals: [{ requirementId: nightstands, qty: 2 }], reason: "شال الكومودينو" });
-    expect(res.production[0]).toContain("بقى للمخزون");
-    const after = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id }, include: { lines: true } });
-    expect(after).toMatchObject({ status: "IN_PROGRESS", purpose: "STOCK", contractId: null, originalContractId: id });
-    expect(after.lines.every((l) => l.requirementId === null)).toBe(true);
+    // Not the started piece, not another piece of the contract, not a new one.
+    await expect(editContract(manager, { requestId: rid(), ...base(id), removals: [{ requirementId: nightstands, qty: 2 }], reason: "شال الكومودينو" })).rejects.toThrow(/دخل تصنيع/);
+    await expect(editContract(manager, { requestId: rid(), ...base(id), removals: [{ requirementId: bed, qty: 1 }], reason: "شال السرير" })).rejects.toThrow(/دخل تصنيع/);
+    await expect(editContract(manager, { requestId: rid(), ...base(id), lines: [{ variantId: extra.variant.id, kind: "SET", qty: 1 }], reason: "زوّد دولاب" })).rejects.toThrow(/دخل تصنيع/);
+    const after = await prisma.productionRequest.findUniqueOrThrow({ where: { id: pr.id } });
+    expect(after).toMatchObject({ status: "IN_PROGRESS", purpose: "CONTRACT", contractId: id });
 
-    // Received later: the pieces are free stock in the warehouse.
+    await editContract(manager, { requestId: rid(), contractId: id, customerName: "عميل التعديل الصح", customerPhone: phone });
+    expect((await prisma.contract.findUniqueOrThrow({ where: { id } })).customerName).toBe("عميل التعديل الصح");
+
+    // Still locked after the pieces reached the warehouse.
     await advanceProduction(factory, { requestId: rid(), productionRequestId: pr.id, to: "READY" });
     const wh = await loc("WH1");
-    await receiveProduction(warehouse, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh.id, lines: after.lines.map((l) => ({ lineId: l.id, qty: l.qty })) });
-    const made = await prisma.stockUnit.findMany({ where: { productionRequestId: pr.id } });
-    expect(made).toHaveLength(2);
-    expect(made.every((u) => u.commitment === "FREE")).toBe(true);
+    const lines = await prisma.productionRequestLine.findMany({ where: { requestId: pr.id } });
+    await receiveProduction(warehouse, { requestId: rid(), productionRequestId: pr.id, warehouseId: wh.id, lines: lines.map((l) => ({ lineId: l.id, qty: l.qty })) });
+    await expect(editContract(manager, { requestId: rid(), ...base(id), removals: [{ requirementId: bed, qty: 1 }], reason: "شال السرير" })).rejects.toThrow(/دخل تصنيع/);
+  });
+
+  it("a «تصنيع» line locks the pieces once it is ordered from the supplier, or (wood) its start day came", async () => {
+    const { variant, skus } = await makeVariant([["سرير", 1]]);
+    const uphCategory = await prisma.category.findFirstOrThrow({ where: { nameAr: "انتريهات" } });
+    const woodCategory = await prisma.category.findFirstOrThrow({ where: { nameAr: "غرف نوم" } });
+    const outsideLine = (categoryId: string) => ({ kind: "MADE" as const, categoryId, isPiece: false, qty: 1, pieces: [], note: "لون خاص" });
+    const make = async (categoryId: string) => {
+      const c = await createContractRequest(manager, {
+        requestId: rid(), contractNumber: number(), customerName: "عميل التعديل", customerPhone: phone, promisedDeliveryDate: inDays(40),
+        lines: [{ variantId: variant.id, kind: "SET", qty: 1 }], outside: [outsideLine(categoryId)],
+      });
+      const row = await prisma.contract.findUniqueOrThrow({ where: { id: c.contractId } });
+      if (row.reserveFrom && !row.farApprovedAt) {
+        await decideFarContract(manager, { requestId: rid(), contractId: c.contractId, approve: true });
+      }
+      return c.contractId;
+    };
+
+    await withSetting("suppliers", ["مورد التعديل"], async () => {
+      const id = await make(uphCategory.id);
+      expect(await manufacturingStarted(prisma, id)).toBeNull();
+      const item = await prisma.contractOutsideItem.findFirstOrThrow({ where: { contractId: id } });
+      await orderOutsideFromSupplier(factory, { requestId: rid(), itemId: item.id, supplier: "مورد التعديل" });
+      expect(await manufacturingStarted(prisma, id)).toMatch(/انتريهات تصنيع/);
+      const bed = (await reqStatus(id)).find((r) => r.pieceSkuId === skus["سرير"]!.id)!.requirementId;
+      await expect(editContract(manager, { requestId: rid(), ...base(id), removals: [{ requirementId: bed, qty: 1 }], reason: "شال السرير" })).rejects.toThrow(/دخل تصنيع/);
+    });
+
+    // Wood has no start button: the line counts as started from its start day (customer − 3 − lead days, 0 in tests).
+    const wood = await make(woodCategory.id);
+    expect(await manufacturingStarted(prisma, wood)).toBeNull();
+    expect(await manufacturingStarted(prisma, wood, inDays(36))).toBeNull();
+    expect(await manufacturingStarted(prisma, wood, inDays(37))).toMatch(/غرف نوم تصنيع/);
   });
 
   it("one nightstand off a NEW request of two shrinks it to one", async () => {

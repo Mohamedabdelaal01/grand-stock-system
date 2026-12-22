@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 import { PageHeader, Code } from "@/components/domain/page";
 import { SEGMENT_AR } from "@/domain/queries/contracts";
 import { isoOf } from "@/domain/contracts/dates";
+import { editLockedMessage, manufacturingStarted } from "@/domain/contracts/edit-lock";
 import { EditContractForm } from "./form";
 
 export const metadata = { title: "تعديل العقد" };
@@ -26,7 +27,7 @@ export default async function EditContractPage({ params }: { params: Promise<{ i
     throw e;
   }
   if (!actsAs(actor, "contract.edit", "BRANCH_MANAGER") || actor.locationId !== c.branchId) notFound();
-  const [tree, settings] = await Promise.all([catalogTree({ standardOnly: true }), getSettings(prisma)]);
+  const [tree, settings, making] = await Promise.all([catalogTree({ standardOnly: true }), getSettings(prisma), manufacturingStarted(prisma, c.id)]);
   const pieces = c.pieces
     .filter((p) => p.qtyRequired - p.qtyDelivered > 0)
     .map((p) => ({
@@ -48,7 +49,7 @@ export default async function EditContractPage({ params }: { params: Promise<{ i
             تعديل عقد <Code>{c.contractNumber}</Code>
           </>
         }
-        subtitle="صلّح بيانات العميل، شيل قطع، أو زوّد قطع. تغيير اللون: شيل القطعة باللون القديم وضيفها باللون الجديد."
+        subtitle={making ? "العقد دخل تصنيع: تقدر تصلّح بيانات العميل بس." : "صلّح بيانات العميل، شيل قطع، أو زوّد قطع. تغيير اللون: شيل القطعة باللون القديم وضيفها باللون الجديد."}
       />
       {c.status !== "OPEN" ? (
         <p className="rounded-[10px] border border-sand bg-surface px-3 py-3 text-ink-2">العقد ده مقفول — مينفعش يتعدّل.</p>
@@ -62,6 +63,7 @@ export default async function EditContractPage({ params }: { params: Promise<{ i
           pieces={pieces}
           tree={tree}
           displayAllowed={settings.displayUnitsReservable}
+          locked={making ? editLockedMessage(making) : null}
         />
       )}
     </>

@@ -1,7 +1,9 @@
 /**
  * Owner 2026-12-21 (DECISIONS 113): the branch manager edits an open contract — the customer's
  * name or phone, pieces taken off, pieces or sets added. A colour change is both in one save
- * (take the old colour off, add the new one). Everything happens in one transaction:
+ * (take the old colour off, add the new one). Owner 2026-12-22: pieces change only until the
+ * contract goes into manufacturing (`manufacturingStarted`); after that only the customer's name
+ * and phone. Everything happens in one transaction:
  * - a piece taken off frees what was held or reserved for it (R8 offers run), shrinks a
  *   production request the factory has not started (cancelled when nothing is left), and lets a
  *   started one finish into free stock (whole request → STOCK purpose, like a cancelled contract);
@@ -24,6 +26,7 @@ import { afterRelease, closeOffersForRequest } from "@/domain/production/offers"
 import { evaluateCoordination } from "@/domain/factory/coordination";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
 import { locationName } from "@/domain/notifications/facts";
+import { editLockedMessage, manufacturingStarted } from "./edit-lock";
 import { contractLineSchema } from "./schema";
 import { previewContract, registerContractRequest } from "./service";
 import { isoOf, weekdayLabel } from "./dates";
@@ -85,6 +88,11 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
 
     const customerChanged = input.customerName !== c.customerName || input.customerPhone !== c.customerPhone;
     if (!customerChanged && !piecesChange) throw new DomainError("مفيش حاجة اتغيّرت", "NO_CHANGE");
+    // Owner 2026-12-22: once anything of the contract is being made, its pieces are locked.
+    if (piecesChange) {
+      const making = await manufacturingStarted(tx, c.id);
+      if (making) throw new DomainError(editLockedMessage(making), "CONTRACT_IN_MANUFACTURING");
+    }
 
     // Pieces taken off: one entry per requirement, never more than what the customer hasn't got yet.
     const wanted = new Map<string, number>();

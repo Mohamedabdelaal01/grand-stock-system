@@ -264,7 +264,11 @@ export function outsideSince(i: { createdAt: Date; contract: { farApprovedAt: Da
 
 /** A division's counting «تصنيع» lines, for its queue (wood) — oldest first. */
 export async function outsideQueueItems(db: Db, divisionId: string) {
-  const rows = await db.contractOutsideItem.findMany({ where: { ...countingOutsideWhere, divisionId }, include: queueInclude });
+  const rows = await db.contractOutsideItem.findMany({
+    where: { ...countingOutsideWhere, divisionId },
+    include: queueInclude,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
   return rows.map((r) => ({
     id: r.id,
     sets: outsideSets(r),

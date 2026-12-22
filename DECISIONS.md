@@ -778,3 +778,13 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
       when the wood queue is over capacity.
     - Admin › آلة الزمن › «املى الديمو بعقود تجربة» (`domain/admin/demo-load.ts`, demo only) fills the
       demo with TST-… contracts to try the same on the demo.
+
+122. **A contract's pieces are locked once it goes into manufacturing** (owner 2026-12-22: "العقد
+    مينفعش يتعدل بعد ما بيخش تصنيع"). `manufacturingStarted` (`domain/contracts/edit-lock.ts`) is true
+    once a production request of the contract is IN_PROGRESS or later (the factory started it, or it
+    was ordered from the supplier), or a «تصنيع» line was ordered from its supplier / finished /
+    arrived — and, for wood «تصنيع» lines, which have no start button, once their start day has come
+    while they count in the queue. From then `editContract` refuses pieces taken off or added
+    (CONTRACT_IN_MANUFACTURING) and the edit page shows only the customer's name and phone, which
+    stay editable (a judgment call: they change nothing at the factory). Requests still NEW do not
+    lock: the edit shrinks or cancels them as before. Cancelling the contract is unchanged.

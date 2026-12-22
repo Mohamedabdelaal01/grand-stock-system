@@ -38,6 +38,7 @@ export function EditContractForm({
   pieces,
   tree,
   displayAllowed,
+  locked,
 }: {
   contractId: string;
   contractNumber: string;
@@ -47,6 +48,8 @@ export function EditContractForm({
   pieces: EditPiece[];
   tree: CatalogTree;
   displayAllowed: boolean;
+  /** Owner 2026-12-22: the contract went into manufacturing — pieces are locked (the message to show). */
+  locked: string | null;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -207,6 +210,13 @@ export function EditContractForm({
         </CardBody>
       </Card>
 
+      {locked ? (
+        <p role="status" className="mb-5 rounded-[10px] border border-held bg-held-tint px-3 py-3 text-held" data-testid="edit-locked">
+          {locked}
+        </p>
+      ) : null}
+      {locked ? null : (
+      <>
       <h2 className="mb-2 text-lg">القطع اللي في العقد</h2>
       {pieces.length === 0 ? (
         <p className="mb-5 rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-4 text-ink-2">كل القطع اتسلّمت — تقدر تزوّد قطع بس.</p>
@@ -285,6 +295,8 @@ export function EditContractForm({
       <Field label="سبب التعديل" htmlFor="ereason" error={errors.reason} hint="لازم لو شلت أو زوّدت قطع. بيوصل للسيلز وبيفضل مكتوب في العقد." className="mt-5">
         <Textarea id="ereason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثلاً: العميل غيّر لون الدولاب لأبيض" />
       </Field>
+      </>
+      )}
 
       <div className="mt-2 flex gap-2">
         <Button variant="primary" disabled={!changed} onClick={goReview}>
