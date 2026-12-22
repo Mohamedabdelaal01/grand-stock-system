@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { confirm, go, login, sql } from "./helpers";
+import { confirm, go, inDays, login, sql } from "./helpers";
 
 /** Owner 2026-12-19 (DECISIONS 102): branch requests as one sheet, edited in place, filter on every column. */
 test("factory picks a supplier in the sheet, filters by it and by delivery dates", async ({ browser }) => {
-  const factory = await login(browser, "factory");
+  const factory = await login(browser, "factory", { desktop: true });
   await go(factory, "/factory", "[data-testid=\"factory-sheet\"]");
   // Next keeps the previous view hidden in the DOM: always work on the visible copy.
   const sheet = factory.getByTestId("factory-sheet").filter({ visible: true });
@@ -66,7 +66,7 @@ test("upholstery: اتطلب من المورد, then المورد بعته, then
   const code = (await sql<{ code: string }>(`SELECT code FROM production_requests WHERE id = $1`, [id]))[0]!.code;
   const status = async () => (await sql<{ status: string; ordered: string | null }>(`SELECT status, supplier_ordered_at::text AS ordered FROM production_requests WHERE id = $1`, [id]))[0]!;
 
-  const factory = await login(browser, "factory");
+  const factory = await login(browser, "factory", { desktop: true });
   await go(factory, "/factory?div=UPH", "[data-testid=\"factory-sheet\"]");
   const sheet = factory.getByTestId("factory-sheet").filter({ visible: true });
   const row = sheet.getByTestId(`sheet-row-${code}`).filter({ visible: true });
@@ -106,4 +106,33 @@ test("upholstery: اتطلب من المورد, then المورد بعته, then
   await expect(wh).toHaveURL(new RegExp(`/production/${id}`));
   await expect(wh.getByRole("heading", { name: "استلام في المخزن" })).toBeVisible();
   await expect(wh.locator('input[id^="r-"]').first()).toBeVisible();
+});
+
+/** DECISIONS 123: on a phone each request is a card with its next step as one big button. */
+test("factory on a phone: the new requests as cards, started and finished with one button each", async ({ browser }) => {
+  const [r] = await sql<{ id: string; code: string }>(
+    `SELECT pr.id, pr.code FROM production_requests pr JOIN factory_divisions d ON d.id = pr.division_id
+      WHERE d.code = 'WOOD' AND pr.status = 'NEW' ORDER BY pr.code DESC LIMIT 1`,
+  );
+  expect(r).toBeTruthy();
+  const status = async () => (await sql<{ status: string }>("SELECT status::text FROM production_requests WHERE id = $1", [r!.id]))[0]!.status;
+  const wood = await login(browser, "factory.wood");
+  await wood.getByTestId("task-start").click();
+  await expect(wood).toHaveURL(/show=new/);
+  const cards = wood.getByTestId("factory-cards").filter({ visible: true });
+  await expect(wood.getByTestId("factory-quick").filter({ visible: true }).getByRole("button", { name: /^جديدة/ })).toHaveAttribute("aria-pressed", "true");
+  const more = cards.getByRole("button", { name: /^اعرض كمان/ });
+  while (await more.count()) await more.click();
+  const card = cards.getByTestId(`card-${r!.code}`);
+  await card.getByRole("button", { name: "ابدأ التصنيع" }).click();
+  const start = wood.getByRole("dialog");
+  await start.locator("#start-exp").fill(inDays(5));
+  await start.getByRole("button", { name: "ابدأ", exact: true }).click();
+  await expect(card).toHaveCount(0); // no longer one of the new ones
+  await expect.poll(status).toBe("IN_PROGRESS");
+
+  await wood.getByTestId("factory-quick").filter({ visible: true }).getByRole("button", { name: /^شغّالة/ }).click();
+  while (await more.count()) await more.click();
+  await confirm(wood, "خلص", "أيوه خلص", card);
+  await expect.poll(status).toBe("READY");
 });

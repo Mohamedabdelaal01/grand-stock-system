@@ -23,7 +23,7 @@ test("admin gives a salesman the branch manager's approval after a warning; his 
   await expect(admin.getByRole("button", { name: "مفيش تغيير" })).toBeVisible();
 
   const sales = await login(browser, "sales.alx");
-  await sales.goto("/me");
+  await sales.goto("/more");
   await expect(sales.getByRole("link", { name: "المطلوب مني" })).toBeVisible();
 
   // Back as it was, so other specs see the demo data unchanged.
@@ -37,7 +37,7 @@ test("an account given the company dashboard but not factory quality still opens
   try {
     const page = await login(browser, "ceo");
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { name: "اللوحة", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "لوحة الأرقام", level: 1 })).toBeVisible();
     await expect(page.getByText("جودة المصنع")).toHaveCount(0);
   } finally {
     await sql(`UPDATE users SET perm_denies = array_remove(perm_denies, 'quality.view') WHERE username = 'ceo'`);

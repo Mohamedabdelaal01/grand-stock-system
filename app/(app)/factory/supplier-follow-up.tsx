@@ -15,6 +15,8 @@ import { cn } from "@/lib/utils";
 
 const PURPOSE_AR = { CONTRACT: "عقد", DISPLAY: "عرض", STOCK: "مخزون" } as const;
 const NO_SUPPLIER = "من غير مورد";
+/** The nearest ones; the rest is one press away so the requests under it stay in reach. */
+const FIRST = 3;
 
 /** "متأخر يومين" / "التسليم النهارده" / "فاضل 3 أيام". */
 export function daysLeftText(n: number): string {
@@ -30,6 +32,7 @@ export function daysLeftText(n: number): string {
  */
 export function SupplierFollowUp({ rows, days, canMove, today }: { rows: SupplierDueRow[]; days: number; canMove: boolean; today: string }) {
   const [pick, setPick] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   const counts = new Map<string, number>();
   for (const r of rows) counts.set(r.supplier ?? NO_SUPPLIER, (counts.get(r.supplier ?? NO_SUPPLIER) ?? 0) + 1);
   const chosen = pick && counts.has(pick) ? pick : null;
@@ -67,7 +70,7 @@ export function SupplierFollowUp({ rows, days, canMove, today }: { rows: Supplie
             </nav>
           ) : null}
           <ul className="space-y-2" data-testid="supplier-follow-up">
-            {shown.map((r) => (
+            {(all ? shown : shown.slice(0, FIRST)).map((r) => (
               <li
                 key={r.id}
                 data-follow-up={r.id}
@@ -110,6 +113,11 @@ export function SupplierFollowUp({ rows, days, canMove, today }: { rows: Supplie
               </li>
             ))}
           </ul>
+          {!all && shown.length > FIRST ? (
+            <Button className="mt-2 min-h-12 w-full sm:w-auto" onClick={() => setAll(true)}>
+              اعرض الباقي (<span className="num">{shown.length - FIRST}</span>)
+            </Button>
+          ) : null}
         </>
       )}
     </Section>

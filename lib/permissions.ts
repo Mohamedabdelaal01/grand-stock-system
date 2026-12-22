@@ -385,13 +385,13 @@ export const ROLE_AR: Record<Role, string> = {
   ADMIN: "أدمن",
 };
 
-/** Landing page per role. */
+/** Landing page: the same simple page for every role (DECISIONS 123). */
 export const ROLE_HOME: Record<Role, string> = {
-  SALES: "/stock",
-  BRANCH_MANAGER: "/inbox",
-  WAREHOUSE_MANAGER: "/warehouse",
-  COUNTER: "/counts",
-  FACTORY_MANAGER: "/factory",
-  CEO: "/dashboard",
-  ADMIN: "/admin",
+  SALES: "/home",
+  BRANCH_MANAGER: "/home",
+  WAREHOUSE_MANAGER: "/home",
+  COUNTER: "/home",
+  FACTORY_MANAGER: "/home",
+  CEO: "/home",
+  ADMIN: "/home",
 };

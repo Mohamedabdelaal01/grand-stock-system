@@ -788,3 +788,25 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     (CONTRACT_IN_MANUFACTURING) and the edit page shows only the customer's name and phone, which
     stay editable (a judgment call: they change nothing at the factory). Requests still NEW do not
     lock: the edit shrinks or cancels them as before. Cancelling the contract is unchanged.
+
+123. **Simple for every role** (owner 2026-12-22: "نسهل الاستخدام في السيستم بالكامل لكل دور … كل الحاجات
+    اللي بيتم استخدامها بشكل دوري ومتكرر برا في الجنب والباقي اللي مبيستخدمش كتير في حتة لوحدها").
+    No business rule, permission or date changes: only what is shown, where, and in which words.
+    - Menu (`lib/nav.ts`): per role `DAILY` (at most five, always in the side menu; the first four are
+      the phone's bottom tabs) and `RARE`, folded in «حاجات تانية» on a computer and on the page «المزيد»
+      (`/more`) on a phone, by subject, each with one line saying what it is for. Which page is daily
+      is a judgment call, easy to move between the two lists.
+    - Every role opens on `/home`: «مستنيك دلوقتي» (what waits for him, most urgent first, each opening
+      the list it counted), up to four big buttons for his daily work, and what to watch.
+      `/me` and `/ops` moved there and to `/more`.
+    - `/help` «إزاي أعمل…؟»: the questions each role asks, answered in a few steps using the words on
+      the buttons. A unit test fails if a button it names is no longer on any screen.
+    - A contract says where it is in one plain line (`contractStep`, one answer for the list and the
+      page), and the page starts with that line and the one button the reader needs now. Dates in
+      full, holds, edits, requests and pieces by number are folded in «تفاصيل أكتر».
+    - Contracts list: four main filters (open, ready, due soon, missing); the rest under «أكتر».
+    - Warehouse page is only «استلام بضاعة»: from the factory, from suppliers, transfers, «تصنيع خاص».
+      What is still at the suppliers is folded.
+    - Factory on a phone: a card per request with its next step as a button; the full sheet with its
+      column filters stays on a computer. Quick lists (new / working / overdue / ready) on both.
+      «خلص» and «المورد بعته» on a card ask once before saving.

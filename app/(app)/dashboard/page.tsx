@@ -21,7 +21,7 @@ import { countdown, formatNumber } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { Serial } from "@/components/domain/serial";
 
-export const metadata = { title: "اللوحة" };
+export const metadata = { title: "لوحة الأرقام" };
 
 const COLS = ["IN_STOCK", "ON_DISPLAY", "IN_TRANSIT", "DAMAGED", "LOST"] as const;
 
@@ -40,18 +40,9 @@ export default async function DashboardPage() {
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
   return (
     <>
-      <PageHeader title="اللوحة" action={<Button asChild><a href="/api/export/full">تنزيل نسخة كاملة Excel</a></Button>} />
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="حجوزات مستنية موافقة" value={formatNumber(d.holdsTotal)} href="/contracts?status=OPEN" />
-        <Stat label="طلبات تصنيع شغالة" value={formatNumber(d.prodOpen)} hint={`${formatNumber(d.prodReady)} جاهز للاستلام`} href="/production" />
-        <Stat label="متوسط الطلب لحد ما يجهز" value={d.avgReadyDays === null ? "—" : `${formatNumber(Math.round(d.avgReadyDays * 10) / 10)} يوم`} hint="آخر 90 يوم" href="/factory/requests" />
-        <Stat label="حجوزات قديمة ما اتسلّمتش" value={formatNumber(d.agingCount)} href="/contracts?aging=1" />
-        <Stat label="دقة الجرد" value={pct} hint={`${formatNumber(d.countSessions)} جلسة في 90 يوم`} href="/counts" />
-        <Stat label="مخزون أقدم من 90 يوم" value={formatNumber(d.agedTotal)} hint="متاح ومش متسكّن" href="/units?aged=1" />
-      </div>
-
+      <PageHeader title="لوحة الأرقام" action={<Button asChild><a href="/api/export/full">تنزيل نسخة كاملة Excel</a></Button>} />
       {borrows.length ? (
-        <Section title={`قطع معروضة مستنية موافقتك (${borrows.length})`}>
+        <Section id="borrows" title={`قطع معروضة مستنية موافقتك (${borrows.length})`}>
           <ul className="space-y-2">
             {borrows.map((h) => (
               <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-request">
@@ -80,7 +71,7 @@ export default async function DashboardPage() {
       ) : null}
 
       {transfers.length ? (
-        <Section title={`نقل مستني موافقتك (${transfers.length})`}>
+        <Section id="transfers" title={`نقل مستني موافقتك (${transfers.length})`}>
           <ul className="space-y-2" data-testid="transfers-awaiting">
             {transfers.map((t) => (
               <li key={t.id}>
@@ -93,6 +84,15 @@ export default async function DashboardPage() {
           </ul>
         </Section>
       ) : null}
+
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="حجوزات مستنية موافقة" value={formatNumber(d.holdsTotal)} href="/contracts?waiting=1" />
+        <Stat label="طلبات تصنيع شغالة" value={formatNumber(d.prodOpen)} hint={`${formatNumber(d.prodReady)} جاهز للاستلام`} href="/production" />
+        <Stat label="متوسط الطلب لحد ما يجهز" value={d.avgReadyDays === null ? "—" : `${formatNumber(Math.round(d.avgReadyDays * 10) / 10)} يوم`} hint="آخر 90 يوم" href="/factory/requests" />
+        <Stat label="حجوزات قديمة ما اتسلّمتش" value={formatNumber(d.agingCount)} href="/contracts?aging=1" />
+        <Stat label="دقة الجرد" value={pct} hint={`${formatNumber(d.countSessions)} جلسة في 90 يوم`} href="/counts" />
+        <Stat label="مخزون أقدم من 90 يوم" value={formatNumber(d.agedTotal)} hint="متاح ومش متسكّن" href="/units?aged=1" />
+      </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div>

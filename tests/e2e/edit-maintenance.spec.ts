@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { go, login, sql } from "./helpers";
+import { go, login, openFold, sql } from "./helpers";
 
 const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
@@ -35,6 +35,7 @@ test("branch manager edits an open contract: customer name and a piece taken off
   await expect(page.getByTestId("edit-review")).toBeVisible();
   await shot(page, "02-edit-review");
   await page.getByRole("button", { name: "احفظ التعديل" }).click();
+  await openFold(page, "التعديلات على العقد");
   await expect(page.getByTestId("contract-edits").filter({ visible: true })).toContainText("العميل مش عايز القطعة دي");
   await expect(page.getByText("عميل اتعدّل اسمه").first()).toBeVisible();
   await shot(page, "03-contract-edits");

@@ -16,8 +16,9 @@ export async function sql<T extends Record<string, unknown>>(q: string, params: 
   }
 }
 
-export async function login(browser: Browser, username: string): Promise<Page> {
-  const ctx = await browser.newContext();
+/** `desktop`: a computer screen (the factory sheet; on a phone the same requests are cards). */
+export async function login(browser: Browser, username: string, opts: { desktop?: boolean } = {}): Promise<Page> {
+  const ctx = await browser.newContext(opts.desktop ? { viewport: { width: 1366, height: 768 }, isMobile: false, hasTouch: false } : {});
   const page = await ctx.newPage();
   await page.goto("/login");
   await page.locator("#login").fill(username);
@@ -70,6 +71,13 @@ export async function go(page: Page, url: string, ready: string) {
     const ids = [...document.querySelectorAll("[id]")].map((e) => e.id).filter(Boolean);
     return ids.length === new Set(ids).size;
   });
+}
+
+/** DECISIONS 123: details that are folded on a page: open one by its title. */
+export async function openFold(page: Page, title: string) {
+  const summary = page.locator("details > summary").filter({ visible: true }).filter({ hasText: title }).first();
+  await expect(summary).toBeVisible();
+  if (!(await summary.evaluate((s) => (s.parentElement as HTMLDetailsElement).open))) await summary.click();
 }
 
 export const uniq = (p: string) => `${p}-${Date.now().toString(36).toUpperCase()}`;

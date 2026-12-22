@@ -25,13 +25,13 @@ export default async function InboxPage() {
   const total = i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length + i.signups.length + i.far.length;
   return (
     <>
-      <PageHeader title="المطلوب مني" subtitle={total ? `${total} حاجة مستنياك` : undefined} action={<Button asChild variant="primary"><Link href="/production/new">طلب تصنيع جديد</Link></Button>} />
+      <PageHeader title="المطلوب مني" subtitle={total ? `${total} حاجة مستنياك` : undefined} back={{ href: "/home", label: "الرئيسية" }} />
       {total === 0 ? <EmptyState title="مفيش حاجة مستنياك دلوقتي" hint="أول ما سيلز يسجل عقد أو قطعة تفضى هتظهر هنا." /> : null}
 
       <PendingSignups users={i.signups} />
 
       {i.holds.length ? (
-        <Section title="حجوزات مستنية موافقتك">
+        <Section id="holds" title="عقود مستنية موافقتك">
           <ul className="space-y-2">
             {i.holds.map((h) => (
               <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3">
@@ -62,7 +62,7 @@ export default async function InboxPage() {
       ) : null}
 
       {i.far.length ? (
-        <Section title="عقود تسليمها بعيد مستنية موافقتك">
+        <Section id="far" title="عقود تسليمها بعيد مستنية موافقتك">
           <ul className="space-y-2" data-testid="far-contracts">
             {i.far.map((c) => (
               <li key={c.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3">
@@ -95,7 +95,7 @@ export default async function InboxPage() {
       ) : null}
 
       {i.returns.length ? (
-        <Section title="مرتجعات محتاجة قرار">
+        <Section id="returns" title="مرتجعات محتاجة قرار">
           <ul className="space-y-2">
             {i.returns.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-3">
@@ -117,7 +117,7 @@ export default async function InboxPage() {
       ) : null}
 
       {i.offers.length ? (
-        <Section title="قطع فضيت في المخزن">
+        <Section id="offers" title="قطع فضيت في المخزن">
           <ul className="space-y-2">
             {i.offers.map(({ offer, unit, line }) => (
               <li key={offer.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3">
@@ -139,7 +139,7 @@ export default async function InboxPage() {
       ) : null}
 
       {i.shortages.length ? (
-        <Section title="نواقص لسه متبعتتش للمصنع">
+        <Section id="shortages" title="نواقص لسه متبعتتش للمصنع">
           <ul className="space-y-2">
             {i.shortages.map((s) => (
               <li key={`${s.contract_id}:${s.variant_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-3">
@@ -164,7 +164,7 @@ export default async function InboxPage() {
       ) : null}
 
       {i.transfers.length ? (
-        <Section title="تحويلات جاية لفرعك">
+        <Section id="transfers" title="تحويلات جاية لفرعك">
           <ul className="space-y-2">
             {i.transfers.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-3">
@@ -181,7 +181,7 @@ export default async function InboxPage() {
       ) : null}
 
       {i.aging.length ? (
-        <Section title={`حجوزات أقدم من ${i.agingDays} يوم`}>
+        <Section id="aging" title={`حجوزات أقدم من ${i.agingDays} يوم`}>
           <ul className="space-y-2">
             {i.aging.map((r) => (
               <li key={r.id}>

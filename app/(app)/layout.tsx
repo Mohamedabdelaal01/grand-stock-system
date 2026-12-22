@@ -3,29 +3,28 @@ import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { navFor } from "@/lib/nav";
-import { can, canUseInbox, ROLE_AR, ROLE_HOME } from "@/lib/permissions";
+import { can, ROLE_AR } from "@/lib/permissions";
 import { company } from "@/config/company";
 import { getBackupStatus } from "@/domain/backup/status";
 import { domainStatus } from "@/domain/site/status";
 import { LiveProvider } from "@/components/shell/live";
 import { LabelsProvider } from "@/components/domain/serial";
-import { BottomTabs, SidebarLinks } from "@/components/shell/nav-links";
+import { BottomTabs, SidebarNav } from "@/components/shell/nav-links";
+import { NavIcon } from "@/components/domain/icon";
 import { BellLink } from "@/components/shell/bell";
 import { logoutAction } from "@/app/(auth)/actions";
-import { inboxCount } from "@/domain/queries/inbox";
+import { homeTodo, todoCount } from "@/domain/queries/home";
 import { whatsappProblems } from "@/domain/queries/whatsapp";
 import { prisma } from "@/lib/db";
 import { labelsEnabled } from "@/domain/core/settings";
 import { RoleSwitcher } from "@/components/shell/role-switcher";
-import { PushSetup } from "@/components/domain/push-setup";
-import { myPush } from "@/domain/queries/push";
 import { timeMachineState } from "@/domain/admin/time-machine";
 import { weekdayLabel } from "@/domain/contracts/dates";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const labels = await labelsEnabled(prisma);
-  const { tabs, more } = navFor(user, { labels });
+  const { daily, tabs, rare } = navFor(user, { labels });
   const showBanner = can(user, "backup.view");
   const backup = showBanner ? await getBackupStatus() : null;
   const domain = showBanner ? await domainStatus() : null;
@@ -47,21 +46,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         label: [x.nameAr, ...[x.location?.nameAr, x.factoryDivision?.nameAr].filter((p): p is string => !!p && !x.nameAr.includes(p))].join(" — "),
       }))
     : [];
-  // DECISIONS 94: a nudge to turn phone notifications on (the device stays the real person's own).
-  const push = await myPush(user.realId ?? user.id);
   // Owner 2026-12-21: the demo's «آلة الزمن» — say plainly that the system lives on another day.
   const clock = timeMachineState();
   const shifted = clock.allowed && clock.offset > 0;
-  const badges: Record<string, number> = {};
-  if (canUseInbox(user) && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
-  if (can(user, "transfer.approve")) {
-    const waiting = await prisma.transfer.count({ where: { status: "DRAFT", needsAcceptance: true, acceptedAt: null } });
-    badges["/dashboard"] = waiting;
-    badges["/transfers"] = waiting;
-  }
-  if (can(user, "borrow.decide")) {
-    badges["/dashboard"] = (badges["/dashboard"] ?? 0) + (await prisma.reservation.count({ where: { status: "PENDING", source: "DISPLAY_BORROW", holdExpiresAt: { gt: new Date() } } }));
-  }
+  // DECISIONS 123: one counter, on «الرئيسية»: how many things wait for this person.
+  const badges: Record<string, number> = { "/home": todoCount(await homeTodo(user)) };
 
   return (
     <LiveProvider>
@@ -87,19 +76,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <div className="min-h-dvh lg:flex">
         <aside className="no-print hidden w-64 shrink-0 bg-side lg:flex lg:flex-col" aria-label="القائمة">
           <div className="mx-3 mt-4 rounded-[10px] bg-cream px-4 py-3">
-            <Link href={ROLE_HOME[user.role]} aria-label="الرئيسية">
+            <Link href="/home" aria-label="الرئيسية">
               <Image src={company.logoPath} alt={company.nameAr} width={104} height={32} className="h-8 w-auto" priority />
             </Link>
           </div>
           <nav className="flex-1 overflow-y-auto px-3 py-4">
-            <SidebarLinks items={tabs} />
-            {more.length ? (
-              <>
-                <div className="my-3 border-t border-side-line" />
-                <SidebarLinks items={more} />
-              </>
-            ) : null}
+            <SidebarNav daily={daily} rare={rare} badges={badges} />
           </nav>
+          <div className="px-3 pb-3">
+            <Link href="/help" className="flex h-12 items-center gap-3 rounded-[10px] border border-side-line px-3 text-[16px] font-medium text-side-text hover:bg-white/5">
+              <NavIcon name="help" className="size-6" />
+              إزاي أعمل…؟
+            </Link>
+          </div>
           <div className="border-t border-side-line px-4 py-3 text-side-text">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -127,7 +116,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-sand bg-cream px-3 lg:hidden">
-            <Link href={ROLE_HOME[user.role]} aria-label="الرئيسية" className="flex items-center">
+            <Link href="/home" aria-label="الرئيسية" className="flex items-center">
               <Image src={company.logoPath} alt={company.nameAr} width={98} height={30} className="h-[30px] w-auto" priority />
             </Link>
             <div className="flex items-center">
@@ -140,21 +129,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {user.switchScope ? <RoleSwitcher options={switchOptions} currentId={user.id} actingFor={user.actingFor} scope={user.switchScope} /> : null}
           {backup && backup.problems.length ? (
             <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
-              <Link href="/backups" className="underline-offset-4 hover:underline">
+              <Link href="/backups" className="line-clamp-1 underline-offset-4 hover:underline lg:line-clamp-none">
                 تنبيه حماية البيانات: {backup.problems.join(" — ")}
               </Link>
             </div>
           ) : null}
           {domain && domain.problems.length ? (
             <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
-              <Link href="/admin/settings" className="underline-offset-4 hover:underline">
+              <Link href="/admin/settings" className="line-clamp-1 underline-offset-4 hover:underline lg:line-clamp-none">
                 تنبيه الدومين: {domain.problems.join(" — ")}
               </Link>
             </div>
           ) : null}
           {wa.length ? (
             <div role="alert" className="no-print border-b border-danger bg-danger px-4 py-2 text-[15px] font-medium text-surface">
-              <Link href={user.role === "ADMIN" ? "/admin/whatsapp" : "/dashboard"} className="underline-offset-4 hover:underline">
+              <Link href={user.role === "ADMIN" ? "/admin/whatsapp" : "/dashboard"} className="line-clamp-1 underline-offset-4 hover:underline lg:line-clamp-none">
                 تنبيه واتساب: {wa.join(" — ")}
               </Link>
             </div>
@@ -167,16 +156,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           ) : null}
           <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-4 lg:px-8 lg:pb-10 lg:pt-6">
-            {push.publicKey ? (
-              <div className="no-print mb-4">
-                <PushSetup publicKey={push.publicKey} myEndpoints={push.endpoints} compact />
-              </div>
-            ) : null}
             {children}
           </main>
         </div>
       </div>
-      <BottomTabs items={tabs} badges={badges} />
+      <BottomTabs items={tabs} all={[...daily, ...rare.flatMap((g) => g.items)]} badges={badges} />
       </LabelsProvider>
     </LiveProvider>
   );

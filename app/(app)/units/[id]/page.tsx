@@ -58,7 +58,7 @@ export default async function UnitPage({ params }: { params: Promise<{ id: strin
   return (
     <>
       <PageHeader
-        back={{ href: "/units", label: "الوحدات" }}
+        back={{ href: "/units", label: "دوّر على قطعة" }}
         title={labels ? <Code>{u.serial}</Code> : pieceName(u)}
         subtitle={labels ? pieceName(u) : undefined}
         action={labels && can(actor, "labels.print") ? <Button asChild><a href={`/labels?units=${u.id}`} target="_blank" rel="noopener">اطبع الملصق</a></Button> : undefined}

@@ -13,7 +13,7 @@ import { STATUS_AR } from "@/domain/stock/state";
 import { UnitFinder } from "./finder";
 import { Serial } from "@/components/domain/serial";
 
-export const metadata = { title: "الوحدات" };
+export const metadata = { title: "دوّر على قطعة" };
 
 export default async function UnitsPage({ searchParams }: { searchParams: Promise<{ q?: string; loc?: string; status?: string; aged?: string }> }) {
   const actor = await requireActor();
@@ -26,7 +26,7 @@ export default async function UnitsPage({ searchParams }: { searchParams: Promis
   const units = searching ? await searchUnits(sp.q ?? "", { locationId: sp.loc || undefined, status: sp.status || undefined, agedDays: aged ? 90 : undefined, take: 100 }) : [];
   return (
     <>
-      <PageHeader title="الوحدات" subtitle={aged ? "قطع متاحة في المخزن من أكتر من 90 يوم" : labels ? "امسح ملصق قطعة أو دوّر بالسيريال أو الموديل" : "دوّر باسم الموديل أو اختار مكان وحالة"} />
+      <PageHeader title="دوّر على قطعة" subtitle={aged ? "قطع متاحة في المخزن من أكتر من 90 يوم" : labels ? "امسح ملصق قطعة أو دوّر بالسيريال أو الموديل" : "دوّر باسم الموديل أو اختار مكان وحالة"} />
       <div className={labels ? "grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]" : ""}>
         {labels ? (
           <div>

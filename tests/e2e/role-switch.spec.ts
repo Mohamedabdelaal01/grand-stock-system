@@ -6,17 +6,17 @@ test("nour tries every role from one login, and goes back", async ({ browser }) 
   const bar = page.getByTestId("role-switcher");
   await expect(bar).toContainText("جرّب كـ:");
 
-  // act as a branch manager → his inbox
+  // act as a branch manager → his home page
   const id = await page.locator("#act-as optgroup[label='مدير فرع'] option").first().getAttribute("value");
   expect(id).toBeTruthy();
   await page.locator("#act-as").selectOption(id!);
-  await expect(page).toHaveURL(/\/inbox/);
+  await expect(page).toHaveURL(/\/home/);
   await expect(page.getByTestId("role-switcher")).toContainText("شغال مكان:");
 
-  // a sales person → stock
+  // a sales person → his own
   const sid = await page.locator("#act-as optgroup[label='سيلز'] option").first().getAttribute("value");
   await page.locator("#act-as").selectOption(sid!);
-  await expect(page).toHaveURL(/\/stock/);
+  await expect(page.getByRole("link", { name: "عقودي" }).filter({ visible: true }).first()).toBeVisible();
 
   // back to nour (admin)
   await page.getByRole("button", { name: "ارجع لحسابي" }).click();
@@ -41,11 +41,12 @@ test("the CEO works in place of a branch manager; the log names the CEO", async 
   expect(groups).toEqual(["مدير فرع"]);
   const id = await page.locator("#act-as optgroup[label='مدير فرع'] option").first().getAttribute("value");
   await page.locator("#act-as").selectOption(id!);
-  await expect(page).toHaveURL(/\/inbox/);
+  await expect(page).toHaveURL(/\/home/);
   await expect(page.getByTestId("role-switcher")).toContainText("شغال مكان:");
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/03-ceo-as-branch-manager.png` });
   await page.getByRole("button", { name: "ارجع لحسابي" }).click();
-  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page).toHaveURL(/\/home/);
+  await expect(page.getByTestId("role-switcher")).toContainText("اشتغل مكان:");
   await page.goto("/audit");
   await expect(page.getByText("بدأ يشتغل مكان حساب تاني").first()).toBeVisible();
 });

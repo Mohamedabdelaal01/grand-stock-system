@@ -87,7 +87,7 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   await expect(row).toContainText("0.6");
   await expect(row).toContainText("سرير × 1، كومود × 2");
   await shot(wood, "05-factory");
-  await row.getByRole("combobox", { name: `حالة ${number}` }).selectOption("DONE");
+  await confirm(wood, "خلصت", "أيوه خلص", row);
   await expect(wood.getByText("اتسجّل إنه خلص")).toBeVisible();
   await expect(sheet.getByTestId(`outside-row-${number}`)).toContainText("المصنع خلّصه");
 

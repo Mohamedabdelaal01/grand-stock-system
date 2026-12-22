@@ -7,7 +7,7 @@ import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { BinList } from "./bin-list";
 
-export const metadata = { title: "أماكن التسكين" };
+export const metadata = { title: "أماكن القطع" };
 
 /** URL value for the pieces that have no bay yet. */
 const NONE = "__none";
@@ -29,7 +29,7 @@ export default async function BinsPage({ searchParams }: { searchParams: Promise
     <>
       <PageHeader
         back={{ href: "/warehouse", label: "المخزن" }}
-        title="أماكن التسكين"
+        title="أماكن القطع"
         subtitle={`${formatNumber(o.total)} قطعة في المخزن. اختار مكان تشوف القطع اللي فيه.`}
       />
       {o.list.length === 0 ? (

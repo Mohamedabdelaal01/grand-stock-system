@@ -7,8 +7,7 @@ import { markReady, startRequest } from "@/prisma/demo-flow";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract, deliveryPlan } from "@/domain/contracts/delivery";
 import { contractState } from "@/domain/contracts/readiness";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
-import { deliverableContracts } from "@/domain/queries/contracts";
-import { contractsAwaitingCompletion } from "@/domain/queries/ops";
+import { contractViews, deliverableContracts } from "@/domain/queries/contracts";
 import { addUnits, deliverAll, inDays, loc, makePdf, makeUser, makeVariant, reqStatus, rid, unitStates, withSetting } from "../helpers/fixtures";
 
 let sales: Actor, manager: Actor, otherManager: Actor, wh: Actor, uph: Actor, wood: Actor;
@@ -58,9 +57,9 @@ describe("follow-up 03 D1/D2: readiness and early parts", () => {
     await expect(checkDeliveryScan(wh, { contractId: s.contractId, scan: u!.serial })).rejects.toThrow(/العقد كامل مرة واحدة/);
     await expect(deliverContract(wh, { requestId: rid(), contractId: s.contractId, unitIds: [s.sofaUnit] })).rejects.toThrow(/مش جاهز/);
     expect((await deliverableContracts(wh)).map((c) => c.id)).not.toContain(s.contractId);
-    const waiting = (await contractsAwaitingCompletion(500)).waiting.find((w) => w.id === s.contractId);
-    expect(waiting).toMatchObject({ reserved: 1, owed: 2 });
-    expect(waiting!.waits.join(" ")).toMatch(/مستني قسم غرف النوم/);
+    expect((await contractViews(wh)).ids.short).toContain(s.contractId);
+    expect(st).toMatchObject({ reserved: 1, owed: 2 });
+    expect(st.waits.join(" ")).toMatch(/مستني قسم غرف النوم/);
     expect(await notes(sales, "contract.ready", s.number)).toBe(0);
 
     await makeAndReceive(wood, s.pr.id);

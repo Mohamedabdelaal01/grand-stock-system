@@ -9,7 +9,7 @@ type Pending = { id: string; nameAr: string; phone: string; username: string; cr
 export function PendingSignups({ users }: { users: Pending[] }) {
   if (!users.length) return null;
   return (
-    <Section title="حسابات سيلز جديدة مستنية موافقتك">
+    <Section id="signups" title="حسابات سيلز جديدة مستنية موافقتك">
       <ul className="space-y-2" data-testid="pending-signups">
         {users.map((u) => (
           <li key={u.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3">

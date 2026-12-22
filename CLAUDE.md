@@ -187,6 +187,17 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Start day (`domain/factory/start-day.ts`): far-contract requests and MADE lines start at customer's
   day − `farReserveDays` − lead days; `planQueue` items take `notBefore`. Don't plan them from today.
 
+## Simple UI (DECISIONS 123)
+- Menu: `lib/nav.ts`. `DAILY` per role (≤ 5, in sight; first 4 = phone tabs), `RARE` folded in
+  «حاجات تانية» / `/more`. A new page goes in `PAGES` with a one-line `hint`, then in RARE unless the
+  role opens it every day. Every role lands on `/home` (`homeTodo` in `domain/queries/home.ts`,
+  big buttons in `lib/home-actions.ts`).
+- `/help` (`lib/help.ts`) quotes button texts as «…»: change one, change the other (unit test).
+- "Where is this contract": `contractStep` + `StepLine` / `StepBox`; don't word it again elsewhere.
+  One needed button on top of a page; details go in a `Fold` (components/domain/page.tsx).
+- Factory requests: cards under 1024px (`factory/cards.tsx`), the sheet above it; a new action or
+  field goes in both. E2E: `login(browser, user, { desktop: true })` for the sheet, `openFold`.
+
 ## Reports (DECISIONS 96)
 - Each report is a builder in `domain/reports/<kind>.ts` returning a `ReportDoc` (tiles, views,
   filters, sections of cards or tables). `/reports/[kind]` renders it with `ReportView`; the API
