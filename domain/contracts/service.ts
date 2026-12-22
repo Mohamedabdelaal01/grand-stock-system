@@ -525,8 +525,22 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
       }
     }
     // DECISIONS 119: «تصنيع» / «من المعرض» lines (the old system makes and hands them over).
+    // On an open contract (R2, contract edit) they follow that contract: a far one that holds
+    // nothing makes a displayed set again; one that already holds its pieces takes no «تصنيع»,
+    // because the whole contract would wait for it with its pieces held (owner: "مينفعش يفضل محجوز").
+    const contractWaits = !!existing && !!reserveFrom;
+    if (existing && input.outside.length && settings.farContractDays > 0 && !contractWaits) {
+      const adding = await resolveOutside(tx, input.outside);
+      if (adding.some((o) => o.kind === "MADE")) {
+        throw new DomainError("العقد ده قطعه محجوزة وتسليمه قريب. التصنيع الخاص بيأخّر العقد كله، فسجّله في عقد جديد", "OUTSIDE_NEEDS_FAR");
+      }
+      const promised = existing.promisedDeliveryDate ? isoOf(existing.promisedDeliveryDate) : null;
+      if (promised && promised > addDays(cairoToday(), settings.farContractDays)) {
+        throw new DomainError(`المعروض اللي العميل هياخده بيتسلّم خلال ${settings.farContractDays} أيام، والعقد ده تسليمه بعد كده`, "DISPLAY_HELD_TOO_LONG");
+      }
+    }
     const outsideRows = input.outside.length
-      ? await insertOutsideItems(tx, actor, await tx.contract.findUniqueOrThrow({ where: { id: contractId } }), input.outside)
+      ? await insertOutsideItems(tx, actor, await tx.contract.findUniqueOrThrow({ where: { id: contractId } }), input.outside, { contractWaits })
       : [];
     for (const [fromId, b] of borrowReservations) {
       await notifyBorrowRequested(tx, { fromLocationId: fromId, fromName: b.name, branchName: branch.nameAr, contractNumber: input.contractNumber, models: b.models.join("، "), holdHours: settings.approvalHoldHours });
@@ -548,8 +562,11 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
       // Far: the manager's own contract goes to the factory at once; a sales contract (or new
       // lines on one) waits for his approval in "المطلوب مني".
       if (isManager) {
+        const factoryKnows = !!existing?.farApprovedAt;
         await sendFarToFactory(tx, actor, contractId);
         sentToFactory = true;
+        // Lines added to a contract the factory already has: it hears of the new ones only.
+        if (factoryKnows && outsideRows.length) await notifyOutsideToFactory(tx, contractId, outsideRows.map((o) => o.id));
       } else {
         await tx.contract.update({ where: { id: contractId }, data: { farApprovedAt: null, farDecidedBy: null } });
         await notifyUsers(tx, await usersWithPermission(tx, "reservation.decide", branchId), {

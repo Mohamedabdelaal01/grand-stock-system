@@ -13,6 +13,7 @@ import { ToneBadge } from "@/components/domain/status-badge";
 import { useAction } from "@/hooks/use-action";
 import { editContractAction, previewContractAction } from "@/app/actions/contracts";
 import { AddItem, describeLine, type Line } from "@/app/(app)/contracts/new/wizard";
+import { OutsideAdder, describeOutside, type OutsideLine, type Showroom } from "@/app/(app)/contracts/new/outside-lines";
 import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
 import { weekdayLabel } from "@/domain/contracts/dates";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,14 @@ export interface EditPiece {
   status: string;
 }
 
+/** An outside line (DECISIONS 119) still open on the contract: it can be taken off. */
+export interface EditOutside {
+  id: string;
+  kind: "MADE" | "DISPLAY";
+  label: string;
+  note: string;
+}
+
 export function EditContractForm({
   contractId,
   contractNumber,
@@ -39,6 +48,12 @@ export function EditContractForm({
   tree,
   displayAllowed,
   locked,
+  outsideItems,
+  showrooms,
+  ownBranchId,
+  remakeDays,
+  contractWaits,
+  madeAllowed,
 }: {
   contractId: string;
   contractNumber: string;
@@ -50,6 +65,14 @@ export function EditContractForm({
   displayAllowed: boolean;
   /** Owner 2026-12-22: the contract went into manufacturing — pieces are locked (the message to show). */
   locked: string | null;
+  outsideItems: EditOutside[];
+  showrooms: Showroom[];
+  ownBranchId: string | null;
+  remakeDays: number;
+  /** A far contract that holds nothing yet: a displayed set added to it is made again. */
+  contractWaits: boolean;
+  /** «تصنيع» can be added (not on a contract whose pieces are already held). */
+  madeAllowed: boolean;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -57,6 +80,8 @@ export function EditContractForm({
   const [customerPhone, setCustomerPhone] = useState(phone0);
   const [remove, setRemove] = useState<Record<string, number>>({});
   const [lines, setLines] = useState<Line[]>([]);
+  const [outsideOff, setOutsideOff] = useState<string[]>([]);
+  const [outside, setOutside] = useState<OutsideLine[]>([]);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
@@ -79,7 +104,9 @@ export function EditContractForm({
   const phone = normalizeDigits(customerPhone).replace(/[\s-]/g, "");
   const customerChanged = customerName.trim() !== name0 || phone !== phone0;
   const removals = Object.entries(remove).filter(([, n]) => n > 0).map(([requirementId, qty]) => ({ requirementId, qty }));
-  const piecesChanged = removals.length > 0 || lines.length > 0;
+  const piecesChanged = removals.length > 0 || lines.length > 0 || outsideOff.length > 0 || outside.length > 0;
+  // What the contract will hold after the save decides how a displayed set is added.
+  const makes = contractWaits || outside.some((o) => o.kind === "MADE") || outsideItems.some((o) => o.kind === "MADE" && !outsideOff.includes(o.id));
   const changed = customerChanged || piecesChanged;
   const late = !!(promised && earliest && earliest.day > promised);
 
@@ -97,9 +124,10 @@ export function EditContractForm({
     setPreview(null);
     setEarliest(null);
     setStep(1);
-    if (lines.length) await previewA.run({ lines, promisedDeliveryDate: promised });
+    if (lines.length || outside.length) await previewA.run({ lines, outside: outsideForSave, promisedDeliveryDate: promised });
   }
 
+  const outsideForSave = outside.map((o) => (o.kind === "DISPLAY" && contractWaits ? { ...o, remake: true } : o));
   const byModel = [...new Map(pieces.map((p) => [p.variantId, p])).values()];
   const setN = (id: string, n: number, max: number) => setRemove((r) => ({ ...r, [id]: Math.max(0, Math.min(max, n)) }));
 
@@ -136,6 +164,40 @@ export function EditContractForm({
               <p className="mt-2 text-[15px] text-ink-2">
                 لو كانت محجوزة من المخزن هترجع متاحة. لو المصنع لسه ما بدأش فيها طلب التصنيع هيقلّ، ولو بدأ هيكمّلها وتدخل المخزن متاحة.
               </p>
+            </CardBody>
+          </Card>
+        ) : null}
+        {outsideOff.length ? (
+          <Card className="mb-4" data-testid="edit-outside-off">
+            <CardBody>
+              <h2 className="mb-2 text-lg">هيتشال من خارج السيستم</h2>
+              <ul className="space-y-1">
+                {outsideItems.filter((o) => outsideOff.includes(o.id)).map((o) => (
+                  <li key={o.id}>
+                    {o.label} <span className="text-[15px] text-ink-2">— {o.note}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[15px] text-ink-2">التصنيع الخاص بيتشال من حساب المصنع ومديره بيتبلّغ. والمعروض بيفضل في معرضه.</p>
+            </CardBody>
+          </Card>
+        ) : null}
+        {outside.length ? (
+          <Card className="mb-4" data-testid="edit-outside-add">
+            <CardBody>
+              <h2 className="mb-2 text-lg">هيتضاف خارج السيستم</h2>
+              <ul className="space-y-1">
+                {outside.map((o, i) => (
+                  <li key={i}>
+                    {describeOutside(tree, showrooms, o, makes)} <span className="text-[15px] text-ink-2">— {o.note}</span>
+                  </li>
+                ))}
+              </ul>
+              {!lines.length && late && earliest ? (
+                <p role="alert" className="mt-3 rounded-[10px] border border-held bg-held-tint px-3 py-2 text-[15px] text-held" data-testid="edit-late">
+                  أقرب ميعاد للتصنيع الجديد {weekdayLabel(earliest.day)}، وميعاد العميل {weekdayLabel(promised!)}. بعد ما تحفظ غيّر ميعاد التسليم من صفحة العقد.
+                </p>
+              ) : null}
             </CardBody>
           </Card>
         ) : null}
@@ -181,8 +243,8 @@ export function EditContractForm({
           </Button>
           <Button
             variant="primary"
-            disabled={saveA.pending || previewA.pending || (lines.length > 0 && !preview)}
-            onClick={() => saveA.run({ contractId, customerName: customerName.trim(), customerPhone: phone, removals, lines, reason: reason.trim() || null })}
+            disabled={saveA.pending || previewA.pending || ((lines.length > 0 || outside.length > 0) && !preview)}
+            onClick={() => saveA.run({ contractId, customerName: customerName.trim(), customerPhone: phone, removals, lines, outsideRemovals: outsideOff, outside: outsideForSave, reason: reason.trim() || null })}
           >
             {saveA.pending ? "بيتحفظ..." : "احفظ التعديل"}
           </Button>
@@ -219,7 +281,7 @@ export function EditContractForm({
       <>
       <h2 className="mb-2 text-lg">القطع اللي في العقد</h2>
       {pieces.length === 0 ? (
-        <p className="mb-5 rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-4 text-ink-2">كل القطع اتسلّمت — تقدر تزوّد قطع بس.</p>
+        <p className="mb-5 rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-4 text-ink-2">مفيش قطع استاندر مستنية تسليم في العقد — تقدر تزوّد قطع.</p>
       ) : (
         <ul className="mb-5 space-y-3" aria-label="القطع اللي في العقد">
           {byModel.map((m) => {
@@ -285,6 +347,52 @@ export function EditContractForm({
             <li key={i} className="flex items-center justify-between gap-2 rounded-[10px] border border-success bg-success-tint px-3 py-2">
               <span>+ {describeLine(tree, l)}</span>
               <Button size="icon" variant="ghost" aria-label="شيل" onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {outsideItems.length ? (
+        <>
+          <h2 className="mb-2 mt-5 text-lg">خارج السيستم في العقد</h2>
+          <ul className="space-y-2" aria-label="خارج السيستم في العقد">
+            {outsideItems.map((o) => {
+              const off = outsideOff.includes(o.id);
+              return (
+                <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2" data-edit-outside={o.id}>
+                  <div className="min-w-0">
+                    <p className={cn(off && "text-ink-2 line-through")}>{o.label}</p>
+                    <p className="text-[14px] text-ink-2">{o.note}</p>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => setOutsideOff((x) => (off ? x.filter((id) => id !== o.id) : [...x, o.id]))}>
+                    {off ? "رجّعه" : "شيل"}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
+      <OutsideAdder
+        tree={tree}
+        showrooms={showrooms}
+        ownBranchId={ownBranchId}
+        remakeDays={remakeDays}
+        contractMakes={makes}
+        madeAllowed={madeAllowed}
+        onAdd={(o) => setOutside((x) => [...x, o])}
+      />
+      {outside.length ? (
+        <ul className="mt-3 space-y-2" aria-label="هيتضاف خارج السيستم">
+          {outside.map((o, i) => (
+            <li key={i} className="flex items-center justify-between gap-2 rounded-[10px] border border-success bg-success-tint px-3 py-2" data-testid="edit-outside-new">
+              <span>
+                + {describeOutside(tree, showrooms, o, makes)}
+                <span className="block text-[14px] text-ink-2">{o.note}</span>
+              </span>
+              <Button size="icon" variant="ghost" aria-label="شيل" onClick={() => setOutside((x) => x.filter((_, j) => j !== i))}>
                 <Trash2 />
               </Button>
             </li>

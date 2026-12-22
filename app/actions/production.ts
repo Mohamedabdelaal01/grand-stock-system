@@ -14,6 +14,7 @@ import {
   setFactoryInfo,
   setProductionSupplier,
   orderFromSupplier,
+  changeDateFromOutside,
   changeDateFromSupplier,
   type ProductionRequestInput,
 } from "@/domain/production/service";
@@ -47,6 +48,10 @@ export async function setSupplierAction(input: { requestId: string; productionRe
 }
 export async function changeDateFromSupplierAction(input: { requestId: string; productionRequestId: string; date: string; reason: string }) {
   return act((a) => changeDateFromSupplier(a, input));
+}
+/** Gap review 2026-12-22: the same from an upholstery «تصنيع» line's follow-up card. */
+export async function changeDateFromOutsideAction(input: { requestId: string; itemId: string; date: string; reason: string }) {
+  return act((a) => changeDateFromOutside(a, input));
 }
 export async function orderFromSupplierAction(input: { requestId: string; productionRequestId: string; supplier?: string | null }) {
   return act((a) => orderFromSupplier(a, input));

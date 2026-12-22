@@ -65,7 +65,13 @@ export async function applyPromisedDate(
       link,
     });
   }
-  const toFactory = open.length ? others(await factoryManagers(tx, open.map((o) => o.divisionId))) : [];
+  // «تصنيع» lines (DECISIONS 119) not in the warehouse yet are still owed by their division.
+  const owedOutside = await tx.contractOutsideItem.findMany({
+    where: { contractId: c.id, kind: "MADE", status: { not: "CANCELLED" }, arrivedAt: null, handedOverAt: null, divisionId: { not: null } },
+    select: { divisionId: true },
+  });
+  const owing = [...open.map((o) => o.divisionId), ...owedOutside.map((o) => o.divisionId!)];
+  const toFactory = owing.length ? others(await factoryManagers(tx, owing)) : [];
   if (toFactory.length) {
     await notifyUsers(tx, toFactory, { type: "contract.promised_date", titleAr: title, bodyAr: body, link: "/factory/shared" });
   }

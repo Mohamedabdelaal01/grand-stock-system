@@ -184,6 +184,10 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   `outsideIds`), an all-outside contract closes with `handOverOutside`. A MADE line moves the whole
   contract to `outsideMadeDays`. DISPLAY is whole sets only. A MADE line must be marked «وصل المخزن»
   (`markOutsideArrived`) before the contract is ready (`contractState().outsideWaiting`) or handed over.
+- Whatever follows a request to its day also follows a MADE line (DECISIONS 124): `supplierFollowUp`
+  rows (`kind` REQUEST | OUTSIDE, `why`), `changeDateFromOutside`, the suppliers report, the alert in
+  `reserveFarContract`. A new rule for requests goes to both. `editContract` takes outside lines
+  off (`removeOutsideItems`, CANCELLED) and adds them; MADE only on a contract that still waits.
 - Start day (`domain/factory/start-day.ts`): far-contract requests and MADE lines start at customer's
   day − `farReserveDays` − lead days; `planQueue` items take `notBefore`. Don't plan them from today.
 

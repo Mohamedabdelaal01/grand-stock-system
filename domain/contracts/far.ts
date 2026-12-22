@@ -16,7 +16,8 @@ import { codes } from "@/domain/core/codes";
 import { DomainError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { supplierDivisions } from "@/config/company";
 import { reasonSchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { assertCan, assertOwnBranch } from "@/lib/permissions";
 import { moveUnit } from "@/domain/stock/movements";
@@ -173,14 +174,48 @@ async function reserveFarContract(tx: Tx, contractId: string, now: Date) {
   const link = `/contracts/${c.id}`;
   const promised = c.promisedDeliveryDate ? dayLabel(c.promisedDeliveryDate) : "";
   const managers = await branchManagers(tx, c.branchId);
-  if (missing) {
+  // Owner 2026-12-22 (gap review): on this day ONE alert names everything of the contract that is
+  // not in the warehouse yet — the standard pieces nobody has and the «تصنيع» lines (DECISIONS 119)
+  // the warehouse has not recorded as arrived.
+  const outsideLate = await tx.contractOutsideItem.findMany({
+    where: { contractId: c.id, kind: "MADE", status: { not: "CANCELLED" }, arrivedAt: null, handedOverAt: null },
+    include: { category: { select: { nameAr: true } }, division: { select: { code: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  const outsideLine = (o: (typeof outsideLate)[number]) => {
+    const fromSupplier = !!o.division && (supplierDivisions as readonly string[]).includes(o.division.code);
+    const where =
+      o.status === "DONE"
+        ? fromSupplier ? `${o.supplier ?? "المورد"} بعته ولسه ما وصلش` : "المصنع خلّصه ولسه ما وصلش"
+        : fromSupplier
+          ? o.supplierOrderedAt ? `لسه عند ${o.supplier ?? "المورد"}` : "لسه ما اتطلبش من المورد"
+          : "لسه في المصنع";
+    return `${o.category.nameAr} تصنيع (${where})`;
+  };
+  const outsideText = outsideLate.map(outsideLine).join("، ");
+  if (missing || outsideLate.length) {
     const ceo = (await tx.user.findMany({ where: { role: "CEO", isActive: true }, select: { id: true } })).map((x) => x.id);
-    await notifyUsers(tx, [...managers, c.salesUserId, ...(await warehouseManagers(tx)), ...ceo], {
-      type: "contract.far_short",
-      titleAr: `عقد ${c.contractNumber} تسليمه ${promised} وناقصه ${missing} قطعة`,
-      bodyAr: `اتحجز ${reserved} قطعة أوتوماتيك، والباقي لسه مش موجود في المخزن ولا وصل من المصنع`,
-      link,
-    });
+    const titleAr = missing
+      ? `عقد ${c.contractNumber} تسليمه ${promised} وناقصه ${missing} قطعة`
+      : `عقد ${c.contractNumber} تسليمه ${promised} والتصنيع الخاص لسه ما وصلش المخزن`;
+    const bodyAr = [
+      missing ? `اتحجز ${reserved} قطعة أوتوماتيك، والباقي لسه مش موجود في المخزن ولا وصل من المصنع` : null,
+      outsideLate.length ? `${missing ? "وكمان التصنيع الخاص" : "لسه ما وصلش"}: ${outsideText}` : null,
+    ]
+      .filter(Boolean)
+      .join(" — ");
+    await notifyUsers(tx, [...managers, c.salesUserId, ...(await warehouseManagers(tx)), ...ceo], { type: "contract.far_short", titleAr, bodyAr, link });
+    // The divisions that owe the «تصنيع» lines hear it too (contract number only, like their sheet).
+    const divisions = [...new Set(outsideLate.map((o) => o.divisionId).filter((d): d is string => !!d))];
+    for (const divisionId of divisions) {
+      const own = outsideLate.filter((o) => o.divisionId === divisionId).map(outsideLine).join("، ");
+      await notifyUsers(tx, await factoryManagers(tx, [divisionId]), {
+        type: "contract.far_short",
+        titleAr: `تصنيع خاص لعقد ${c.contractNumber} لازم يكون في المخزن النهارده`,
+        bodyAr: `ميعاد العميل ${promised} — ${own}`,
+        link: "/factory#outside",
+      });
+    }
   } else if (reserved) {
     await notifyUsers(tx, [...managers, c.salesUserId], {
       type: "contract.far_reserved",

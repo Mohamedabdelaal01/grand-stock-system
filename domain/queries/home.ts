@@ -115,9 +115,11 @@ async function factoryTodo(actor: Actor): Promise<HomeTask[]> {
   const start = open.filter((r) => r.status === "NEW" && !r.startOn);
   const passed = open.filter((r) => r.status === "IN_PROGRESS" && r.expected && r.expected < today);
   const special = outside.filter((o) => o.open && !o.startOn);
+  const calls = follow.rows.filter((r) => r.why !== "ORDER_DAY");
   return [
     { key: "passed", title: "طلبات ميعادها عدّى", hint: "خلصت؟ سجّلها. لسه؟ اكتب ميعاد جديد", count: passed.length, href: "/factory?show=late#sheet", icon: "alert", late: true },
-    { key: "follow", title: "كلّم المورد", hint: "ميعاد العميل قرّب والقطع لسه ما وصلتش المخزن", count: follow.rows.length, href: "/factory#supplier-follow-up", icon: "phone", late: follow.rows.some((r) => r.daysLeft < 0) },
+    // What must be ordered today is counted once, under «طلبات تتطلب من المورد» / «طلبات مخصوص».
+    { key: "follow", title: "كلّم المورد", hint: "ميعاد العميل أو ميعاد المورد قرّب والقطع لسه ما وصلتش المخزن", count: calls.length, href: "/factory#supplier-follow-up", icon: "phone", late: calls.some((r) => r.daysLeft < 0) },
     { key: "start", title: "طلبات جديدة ابدأ فيها", hint: "افتح الطلب ودوس «ابدأ» واكتب هيخلص إمتى", count: start.filter((r) => !r.supplierOn).length, href: "/factory?show=new#sheet", icon: "factory" },
     { key: "order", title: "طلبات تتطلب من المورد", hint: "اختار المورد ودوس «اتطلب من المورد»", count: start.filter((r) => r.supplierOn).length, href: "/factory?show=new#sheet", icon: "phone" },
     { key: "special", title: "طلبات مخصوص", hint: "لما تخلص سجّلها «خلصت»", count: special.length, href: "/factory#outside", icon: "sofa" },

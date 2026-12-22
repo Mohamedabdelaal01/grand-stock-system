@@ -109,8 +109,12 @@ async function divisionOfCategory(db: Db, category: { nameAr: string; divisionId
   return d.id;
 }
 
-/** Check outside lines and give each its category, division and showroom names (no writes). */
-export async function resolveOutside(db: Db, items: OutsideItemInput[]) {
+/**
+ * Check outside lines and give each its category, division and showroom names (no writes).
+ * `contractWaits`: the lines join an open contract that already waits (a far contract holding
+ * nothing), so a displayed set is made again there too.
+ */
+export async function resolveOutside(db: Db, items: OutsideItemInput[], opts: { contractWaits?: boolean } = {}) {
   if (!items.length) return [];
   const [categories, places] = await Promise.all([
     db.category.findMany({ where: { id: { in: items.map((i) => i.categoryId) } }, include: { division: true } }),
@@ -119,7 +123,7 @@ export async function resolveOutside(db: Db, items: OutsideItemInput[]) {
   // Owner 2026-12-21 ("بيتطلبلها امر تصنيع … بتخلص في ١٥ يوم"): a displayed piece is not held while
   // the contract waits — the display stays and a new one is made like it (`displayRemakeDays`):
   // always in a contract with «تصنيع», or when the salesperson picks «يتعمله جديد».
-  const waits = items.some((i) => i.kind === "MADE");
+  const waits = !!opts.contractWaits || items.some((i) => i.kind === "MADE");
   const out = [];
   for (const raw of items) {
     const pieces = raw.isPiece ? mergePieces(raw.pieces) : [];
@@ -173,8 +177,9 @@ export async function insertOutsideItems(
   actor: Actor,
   contract: { id: string; contractNumber: string; branchId: string; promisedDeliveryDate: Date | null },
   items: OutsideItemInput[],
+  opts: { contractWaits?: boolean } = {},
 ) {
-  const resolved = await resolveOutside(tx, items);
+  const resolved = await resolveOutside(tx, items, opts);
   if (!resolved.length) return [];
   const created = [];
   for (const r of resolved) {
@@ -437,14 +442,13 @@ export async function finishOutside(actor: Actor, raw: z.input<typeof outsideDon
     const now = new Date();
     await tx.contractOutsideItem.update({ where: { id: item.id }, data: { status: "DONE", doneAt: now, doneBy: actor.id } });
     await audit(tx, actor, "outside.done", "contract_outside_item", item.id, { status: "OPEN" }, { status: "DONE" });
-    // Nothing special left to make before the customer's day: the branch manager may bring it forward.
-    const stillMaking = await tx.contractOutsideItem.count({ where: { contractId: item.contractId, kind: "MADE", status: "OPEN" } });
-    const promised = item.contract.promisedDeliveryDate ? isoOf(item.contract.promisedDeliveryDate) : null;
-    const early = !stillMaking && promised && promised > cairoToday() ? `. خلص قبل ميعاد العميل (${dayLabel(promised)}): لو العميل عايز يستلم بدري، مدير الفرع يقدّم الميعاد من صفحة العقد، والاستاندر بيتحجز له قبل الميعاد الجديد` : "";
+    // Owner's goal (gap review 2026-12-22): one fixed customer day. Finishing early is not an
+    // invitation to move the date: the line still has to reach the warehouse, and the contract's
+    // own ready notice (`notifyIfReadyForDelivery`) goes out once everything is in.
     await notifyUsers(tx, [item.contract.salesUserId, ...(await branchManagers(tx, item.contract.branchId))], {
       type: "contract.outside_done",
       titleAr: `${item.category.nameAr} تصنيع لعقد ${item.contract.contractNumber} خلص`,
-      bodyAr: `${item.note} — جاي للمخزن${early}`,
+      bodyAr: `${item.note} — جاي للمخزن. العقد يبقى جاهز لما المخزن يسجّل إنه وصل`,
       link: `/contracts/${item.contractId}`,
     });
     await notifyUsers(tx, await warehouseManagers(tx), {
@@ -551,6 +555,61 @@ export async function cancelOutsideItems(tx: Tx, actor: Actor, contractId: strin
     });
   }
   return open.length;
+}
+
+/**
+ * Contract edit (owner 2026-12-22, gap review): the branch manager takes outside lines off an open
+ * contract. Only lines nothing has happened to yet (the edit lock, `manufacturingStarted`, already
+ * refuses once a «تصنيع» line is ordered, finished or due to start). The line is CANCELLED, never
+ * deleted; the factory division that counted it and another showroom whose displayed set was sold
+ * are told. Caller holds the contract row lock. Returns the labels taken off.
+ */
+export async function removeOutsideItems(
+  tx: Tx,
+  actor: Actor,
+  contract: { id: string; contractNumber: string; branchId: string; reserveFrom: Date | null; farApprovedAt: Date | null; farReservedAt: Date | null; farRejectedAt: Date | null },
+  ids: string[],
+  reason: string | null,
+) {
+  const wanted = [...new Set(ids)];
+  if (!wanted.length) return [];
+  await tx.$queryRaw`SELECT id FROM contract_outside_items WHERE id = ANY(${wanted}::uuid[]) ORDER BY id FOR UPDATE`;
+  const items = await tx.contractOutsideItem.findMany({
+    where: { id: { in: wanted }, contractId: contract.id },
+    include: { category: { select: { nameAr: true } }, displayLocation: { select: { nameAr: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  if (items.length !== wanted.length) throw new DomainError("السطر ده مش في العقد ده", "BAD_OUTSIDE_ITEM");
+  for (const i of items) {
+    if (i.status !== "OPEN" || i.supplierOrderedAt || i.arrivedAt || i.handedOverAt) {
+      throw new DomainError(`${outsideLabel(i, i.category.nameAr, i.displayLocation?.nameAr)}: اتطلب أو خلص أو اتلغى قبل كده — مينفعش يتشال`, "OUTSIDE_NOT_OPEN");
+    }
+  }
+  await tx.contractOutsideItem.updateMany({ where: { id: { in: wanted } }, data: { status: "CANCELLED" } });
+  const labels = items.map((i) => outsideLabel(i, i.category.nameAr, i.displayLocation?.nameAr));
+  await audit(tx, actor, "contract.outside_remove", "contract", contract.id, { items: items.map((i) => ({ id: i.id, status: i.status })) }, {
+    items: items.map((i, n) => ({ id: i.id, status: "CANCELLED", label: labels[n], note: i.note })),
+    reason,
+  });
+  // The factory only knew of lines that were already counting (a far contract's after its approval).
+  const made = countsNow(contract) ? items.filter((i) => i.kind === "MADE" && i.divisionId) : [];
+  for (const divisionId of new Set(made.map((i) => i.divisionId!))) {
+    await notifyUsers(tx, await factoryManagers(tx, divisionId), {
+      type: "contract.outside_cancelled",
+      titleAr: `تصنيع خاص لعقد ${contract.contractNumber} اتشال من العقد`,
+      bodyAr: `${made.filter((i) => i.divisionId === divisionId).map((i) => `${i.category.nameAr} (${outsideWhat(i)}): ${i.note}`).join("، ")} — مش محتاج يتعمل`,
+      link: "/factory#outside",
+    });
+  }
+  const elsewhere = items.filter((i) => i.kind === "DISPLAY" && i.displayLocationId && i.displayLocationId !== contract.branchId);
+  for (const placeId of new Set(elsewhere.map((i) => i.displayLocationId!))) {
+    await notifyUsers(tx, await branchManagers(tx, placeId), {
+      type: "contract.outside_display",
+      titleAr: `الطقم المعروض عندك فاضل معروض (عقد ${contract.contractNumber})`,
+      bodyAr: `العقد اتعدّل: ${elsewhere.filter((i) => i.displayLocationId === placeId).map((i) => `${i.category.nameAr} (${outsideWhat(i)}): ${i.note}`).join("، ")}`,
+    });
+  }
+  return labels;
 }
 
 /** A contract was delivered: its «من المعرض» lines are handed over with it. */
@@ -688,4 +747,14 @@ export async function contractOutsideItems(contractId: string) {
     handedOver: !!r.handedOverAt,
     arrived: !!r.arrivedAt,
   }));
+}
+
+/** The edit page: the outside lines that can still be taken off (open, nothing happened to them). */
+export async function editableOutsideItems(contractId: string) {
+  const rows = await prisma.contractOutsideItem.findMany({
+    where: { contractId, status: "OPEN", supplierOrderedAt: null, arrivedAt: null, handedOverAt: null },
+    include: { category: { select: { nameAr: true } }, displayLocation: { select: { nameAr: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  return rows.map((r) => ({ id: r.id, kind: r.kind, label: outsideLabel(r, r.category.nameAr, r.displayLocation?.nameAr), note: r.note }));
 }
