@@ -13,7 +13,7 @@ describe("earliest delivery (owner 2026-12-19, DECISIONS 101)", () => {
   });
 
   it("is tomorrow when everything is in stock, else the longest wait, else the day after the queue", () => {
-    expect(earliestDelivery({ today: "2030-01-01", settings, short: [] })).toEqual({ day: "2030-01-02", longest: null, queueDay: null });
+    expect(earliestDelivery({ today: "2030-01-01", settings, short: [] })).toEqual({ day: "2030-01-02", longest: null, queueDay: null, supplier: null });
     const mixed = earliestDelivery({
       today: "2030-01-01",
       settings,
@@ -30,6 +30,26 @@ describe("earliest delivery (owner 2026-12-19, DECISIONS 101)", () => {
     expect(queued).toMatchObject({ day: "2030-01-13", queueDay: "2030-01-13" });
     // Zero days still means tomorrow at the earliest.
     expect(earliestDelivery({ today: "2030-01-01", settings: { leadDaysWoodStandard: 0, leadDaysWoodCustom: 0, leadDaysUph: 0 }, short: [{ label: "x", divisionCode: "WOOD", custom: false }] }).day).toBe("2030-01-02");
+  });
+});
+
+describe("upholstery supplier's load (DECISIONS 125)", () => {
+  const short = [{ label: "انتريه نايت", divisionCode: "UPH", custom: false }];
+  it("changes nothing while he finishes inside the factory days", () => {
+    const r = earliestDelivery({ today: "2030-01-01", settings, short, supplierReadyDays: [{ supplier: "عهد", day: "2030-01-08" }] });
+    expect(r).toMatchObject({ day: "2030-01-11", supplier: null });
+  });
+  it("moves the day to the day after the busiest supplier is done, and names him", () => {
+    const r = earliestDelivery({
+      today: "2030-01-01",
+      settings,
+      short,
+      supplierReadyDays: [{ supplier: "حمزه", day: "2030-01-20" }, { supplier: "عهد", day: "2030-01-08" }],
+    });
+    expect(r).toMatchObject({ day: "2030-01-21", longest: { days: 10 }, supplier: { name: "حمزه", readyDay: "2030-01-20" } });
+    // A «تصنيع» line that waits longer still decides the day.
+    const made = earliestDelivery({ today: "2030-01-01", settings, short, outsideMadeDays: 30, supplierReadyDays: [{ supplier: "حمزه", day: "2030-01-20" }] });
+    expect(made).toMatchObject({ day: "2030-01-31", supplier: null });
   });
 });
 

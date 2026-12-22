@@ -263,8 +263,10 @@ export function ContractWizard({
                 <p data-testid="earliest-delivery">
                   أقرب ميعاد تسليم متاح: <b>{weekdayLabel(earliest.day)}</b>
                 </p>
-                <p className="text-[15px] text-ink-2">
-                  {earliest.longest?.label === OUTSIDE_MADE_LABEL
+                <p className="text-[15px] text-ink-2" data-testid="earliest-why">
+                  {earliest.supplier
+                    ? `علشان المورد (${earliest.supplier.name}) هيخلّص القطع دي يوم ${dayLabel(earliest.supplier.readyDay)} على حسب الشغل اللي عنده.`
+                    : earliest.longest?.label === OUTSIDE_MADE_LABEL
                     ? `علشان فيه تصنيع خاص (${earliest.longest.days} يوم)، والعقد كله بيتسلّم مرة واحدة.`
                     : earliest.longest?.label === DISPLAY_REMAKE_LABEL
                     ? `علشان المعروض هيتعمل جديد (${earliest.longest.days} يوم)، والعقد كله بيتسلّم مرة واحدة.`

@@ -10,6 +10,8 @@ import { addDays } from "@/domain/contracts/dates";
  * - A division with a daily limit: never before the day after its queue would finish the pieces.
  * - A «تصنيع» line (DECISIONS 119, made by the old system): the whole contract waits
  *   `outsideMadeDays` (30).
+ * - An upholstery supplier with a weekly limit (DECISIONS 125): never before the day after he
+ *   would finish the pieces behind what he has and what waits for him.
  * The contract takes the latest of these. Pure, so the form and the service agree (unit-tested).
  */
 export interface LeadSettings {
@@ -38,6 +40,8 @@ export interface EarliestDelivery {
   longest: EarliestWait | null;
   /** The day after the factory queue finishes, when it is later than the factory days. */
   queueDay: string | null;
+  /** The supplier whose load decides the day (the day after `readyDay`, when he would finish). */
+  supplier: { name: string; readyDay: string } | null;
 }
 
 /** The wait's label when a «تصنيع» line decides the day. */
@@ -55,6 +59,8 @@ export function earliestDelivery(input: {
   outsideMadeDays?: number | null;
   /** The label of that wait (a displayed piece made again waits less). */
   outsideLabel?: string;
+  /** Per upholstery supplier with a weekly limit: the day he would finish the short pieces. */
+  supplierReadyDays?: { supplier: string; day: string }[];
 }): EarliestDelivery {
   let day = addDays(input.today, 1);
   let longest: EarliestWait | null = null;
@@ -78,5 +84,13 @@ export function earliestDelivery(input: {
       queueDay = d;
     }
   }
-  return { day, longest, queueDay };
+  let supplier: EarliestDelivery["supplier"] = null;
+  for (const r of input.supplierReadyDays ?? []) {
+    const d = addDays(r.day, 1);
+    if (d > day) {
+      day = d;
+      supplier = { name: r.supplier, readyDay: r.day };
+    }
+  }
+  return { day, longest, queueDay, supplier };
 }

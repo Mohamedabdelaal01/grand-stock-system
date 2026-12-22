@@ -8,7 +8,9 @@ import { idempotent } from "@/domain/core/idempotency";
 import { branchManagers, notifyUsers, usersWithPermission, warehouseManagers } from "@/domain/core/notify";
 import { cairoTime, firstName, locationName } from "@/domain/notifications/facts";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
-import { factoryEarliest, formatSets, linesSets } from "@/domain/factory/capacity";
+import { factoryEarliest, formatSets, linesSets, round } from "@/domain/factory/capacity";
+import { supplierFinishIfAdded, supplierPlan } from "@/domain/factory/supplier-capacity";
+import { supplierDivisions } from "@/config/company";
 import { divisionForVariant, divisionShortName } from "@/domain/factory/divisions";
 import { getSettings } from "@/domain/core/settings";
 import { actsAs, assertCan, assertOwnBranch, can } from "@/lib/permissions";
@@ -210,22 +212,42 @@ async function earliestFor(
 ): Promise<EarliestDelivery> {
   const short: { label: string; divisionCode: string; custom: boolean }[] = [];
   const divisionOf = new Map<string, string>();
+  // DECISIONS 125: short upholstery pieces wait behind what their model's supplier already has.
+  const atSupplier = new Map<string, number>();
   for (const p of pieces) {
     if (p.short <= 0) continue;
     const v = variants.get(p.variantId)!;
     if (!divisionOf.has(v.id)) divisionOf.set(v.id, (await divisionForVariant(db, v.id)).code);
-    short.push({ label: `${p.pieceName} ${p.modelName}${p.custom ? " لون خاص" : ""}`, divisionCode: divisionOf.get(v.id)!, custom: p.custom });
+    const divisionCode = divisionOf.get(v.id)!;
+    short.push({ label: `${p.pieceName} ${p.modelName}${p.custom ? " لون خاص" : ""}`, divisionCode, custom: p.custom });
+    const supplier = (supplierDivisions as readonly string[]).includes(divisionCode) ? v.model.defaultSupplier?.trim() : null;
+    if (supplier) {
+      const sets = linesSets(
+        [{ pieceSkuId: p.pieceSkuId, qty: p.short, pieceTypeName: p.pieceName }],
+        v.pieces.map((x) => ({ id: x.id, qtyPerSet: x.qtyPerSet, pieceTypeName: x.pieceType.nameAr })),
+      );
+      atSupplier.set(supplier, round((atSupplier.get(supplier) ?? 0) + sets));
+    }
   }
   const made = outside.some((o) => o.kind === "MADE");
   // A real «تصنيع» line moves the contract to outsideMadeDays; a displayed piece made again only to
   // displayRemakeDays (owner 2026-12-21).
   const realMade = outside.some((o) => o.kind === "MADE" && !o.remade);
   const queue = short.length || made ? await shortageFactoryDays(db, pieces, variants, outside) : [];
+  const supplierReadyDays: { supplier: string; day: string }[] = [];
+  if (atSupplier.size) {
+    const plan = await supplierPlan(db);
+    for (const [supplier, sets] of atSupplier) {
+      const day = supplierFinishIfAdded(plan, supplier, sets);
+      if (day) supplierReadyDays.push({ supplier, day });
+    }
+  }
   return earliestDelivery({
     today: cairoToday(),
     settings,
     short,
     queueReadyDays: queue.map((q) => q.readyDay),
+    supplierReadyDays,
     outsideMadeDays: realMade ? settings.outsideMadeDays : made ? settings.displayRemakeDays : null,
     outsideLabel: realMade ? OUTSIDE_MADE_LABEL : DISPLAY_REMAKE_LABEL,
   });
@@ -354,6 +376,7 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
         : { contractNumber: input.contractNumber, branchId };
     const existing = await tx.contract.findFirst({ where: dupWhere });
     // Follow-up 03 B: a new contract carries the delivery date agreed with the customer.
+    let earliestWhenPromised: string | null = null;
     if (!existing) {
       if (settings.promisedDateRequired && !input.promisedDeliveryDate) {
         throw new DomainError("اكتب ميعاد التسليم المتفق عليه مع العميل", "PROMISED_DATE_REQUIRED");
@@ -367,6 +390,7 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
         if (input.promisedDeliveryDate < earliest.day) {
           throw new DomainError(`أقرب ميعاد تسليم متاح ${weekdayLabel(earliest.day)} — اختار اليوم ده أو بعده`, "PROMISED_TOO_EARLY");
         }
+        earliestWhenPromised = earliest.day;
         // Owner 2026-12-21: a displayed piece taken as it is isn't held in the showroom for long.
         if (settings.farContractDays > 0 && outsidePreview.some((o) => o.kind === "DISPLAY") && input.promisedDeliveryDate > addDays(cairoToday(), settings.farContractDays)) {
           throw new DomainError(
@@ -410,6 +434,7 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
           notes: input.notes ?? null,
           promisedDeliveryDate: input.promisedDeliveryDate ? dayDate(input.promisedDeliveryDate) : null,
           reserveFrom: reserveFrom ? dayDate(reserveFrom) : null,
+          earliestWhenPromised: earliestWhenPromised ? dayDate(earliestWhenPromised) : null,
           clientRequestId: input.requestId,
         },
       });

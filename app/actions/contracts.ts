@@ -13,6 +13,7 @@ import { borrowShortageFromDisplay } from "@/domain/contracts/borrow-shortage";
 import { resolveColorVariants } from "@/domain/catalog/colors";
 import type { ColorPart } from "@/domain/catalog/color-spec";
 import { editContract, type EditContractInput } from "@/domain/contracts/edit";
+import { promisedDateFloorFor } from "@/domain/contracts/date-floor";
 
 export async function previewContractAction(input: Pick<ContractRequestInput, "lines" | "outside"> & { requestId: string; promisedDeliveryDate?: string | null }) {
   return act((a) => previewContract(prisma, a, input), []);
@@ -53,6 +54,10 @@ export async function dismissOfferAction(input: { requestId: string; offerId: st
 }
 export async function updatePromisedDateAction(input: { requestId: string; contractId: string; date: string; reason: string }) {
   return act((a) => updatePromisedDate(a, input));
+}
+/** DECISIONS 125: how far forward the date may come (read-only, for the dialog). */
+export async function promisedDateFloorAction(input: { contractId: string }) {
+  return act((a) => promisedDateFloorFor(a, input.contractId), []);
 }
 export async function decideFarContractAction(input: { requestId: string; contractId: string; approve: boolean; reason?: string }) {
   return act((a) => decideFarContract(a, input));
