@@ -97,6 +97,8 @@ export function inDays(n: number) {
 /** `tickLast`: the last piece is ticked with its "اتمسح" button instead of a scan (owner 2026-12-18). */
 export async function deliverWhole(page: Page, contractId: string, opts: { tickLast?: boolean } = {}) {
   await go(page, `/deliver/${contractId}`, "#manual-scan");
+  // The page streams in: while both copies are in the DOM every serial would be read twice.
+  await expect(page.getByTestId("deliver-units")).toHaveCount(1);
   const serials = (await page.locator('[data-testid="deliver-units"] li bdi').allInnerTexts()).map((s) => s.trim());
   expect(serials.length).toBeGreaterThan(0);
   const deliver = page.getByRole("button", { name: /^سلّم/ });
