@@ -5,7 +5,9 @@ import { type Action, actsAs, assertCan, can, roleFor } from "@/lib/permissions"
 import { getContract } from "@/domain/queries/contracts";
 import { expireOverdueFor } from "@/domain/contracts/service";
 import { isDomainError } from "@/domain/core/errors";
-import { PageHeader, Section, Code } from "@/components/domain/page";
+import { Fold, PageHeader, Section, Code } from "@/components/domain/page";
+import { StepBox } from "@/components/domain/contract-step";
+import { contractStep } from "@/domain/contracts/step";
 import { contractOutsideItems } from "@/domain/contracts/outside";
 import { FloorDecision } from "@/components/domain/floor-requests";
 import { ContractProgress } from "@/components/domain/contract-progress";
@@ -115,6 +117,47 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const canApprovePartial =
     settings.partialDeliveryException && open && bm("delivery.partialApprove") && !!state && !state.ready && !activeApproval && state.units.some((u) => u.status !== "IN_TRANSIT");
 
+  const step = contractStep({ ...c, state });
+  // DECISIONS 123: the box on top says what happens next, and to this person: press this, or nothing.
+  const farToDecide = open && !!c.reserveFrom && !c.farReservedAt && !c.farApprovedAt && !c.farRejectedAt && bm("reservation.decide");
+  const toDecide = open && bm("reservation.decide") ? c.reservations.filter((r) => r.status === "PENDING" && !r.approverLocationId) : [];
+  const toReceive = open && actsAs(actor, "production.receive", "WAREHOUSE_MANAGER") ? (state?.divisions.flatMap((d) => d.requests.filter((r) => r.status === "READY")) ?? []) : [];
+  const NOTHING = "مش مطلوب منك حاجة دلوقتي.";
+  const HINTS: Partial<Record<typeof step.key, string>> = {
+    ready: canDeliver ? "العميل جه؟ دوس «سلّم للعميل» وعلّم على كل قطعة وهي خارجة." : actor.role === "SALES" ? "كلّم العميل واتفق معاه يستلم." : "يتسلّم أول ما العميل ييجي.",
+    manager: toDecide.length || farToDecide ? "راجع القطع، ودوس «وافق» أو «ارفض»." : `المدير جاله إشعار. ${NOTHING}`,
+    ceo: can(actor, "borrow.decide") ? "القطع من المعروض في فرع تاني: وافق أو ارفض." : `جاله إشعار. ${NOTHING}`,
+    receive: toReceive.length ? "لما البضاعة توصل، دوس «استلم»." : `لما المخزن يستلمه العقد يكمل. ${NOTHING}`,
+    making: NOTHING,
+    ask: bm("production.create") && !c.reserveFrom ? "دوس «ابعت النواقص للمصنع»." : `مدير الفرع هو اللي بيبعتها للمصنع. ${NOTHING}`,
+    transit: "لما توصل ويتسجّل استلامها العقد يكمل.",
+    special: canMarkArrived ? "لما يوصل، دوس «وصل المخزن» تحت." : NOTHING,
+  };
+  const hint = (
+    <>
+      {open && c.reserveFrom && !c.farReservedAt ? (
+        <div className="text-[15px]" data-testid="far-banner">
+          <p className="font-medium">{outsideOnly ? "عقد تسليمه بعيد، وكله خارج السيستم." : "عقد تسليمه بعيد: مش ماسك حاجة من المخزن."}</p>
+          <p>
+            {c.farRejectedAt
+              ? `مدير الفرع رفض بعته للمصنع: ${c.farRejectReason ?? ""}`
+              : c.farApprovedAt
+                ? `اتبعت للمصنع ${formatDateTime(c.farApprovedAt)}. `
+                : outsideOnly
+                  ? "مستني موافقة مدير الفرع عشان التصنيع يتحسب في طاقة المصنع. "
+                  : "مستني موافقة مدير الفرع عشان يتبعت للمصنع. "}
+            {!c.farRejectedAt && !outsideOnly ? `هيتحجزله أوتوماتيك يوم ${dayLabel(c.reserveFrom)} (اللي المصنع خلّصه، ولو ناقص حاجة من المخزن).` : null}
+            {!c.farRejectedAt && outsideOnly
+              ? `بيتسلّم من السيستم القديم. بعد ما المصنع يخلّص، المخزن أو مدير الفرع يدوس «اتسلّم للعميل»، وإلا بيتقفل لوحده يوم ${dayLabel(c.promisedDeliveryDate ?? c.reserveFrom)}.`
+              : null}
+          </p>
+        </div>
+      ) : null}
+      {HINTS[step.key] ? <p>{HINTS[step.key]}</p> : null}
+      {c.cancelReason ? <p>{c.status === "DELIVERED" ? "الباقي اتلغى" : "سبب الإلغاء"}: {c.cancelReason}</p> : null}
+    </>
+  );
+
   return (
     <>
       <PageHeader
@@ -129,21 +172,72 @@ export default async function ContractPage({ params, searchParams }: { params: P
             {cancelledAfterDelivery ? <ToneBadge tone="cancelled">اتلغى بعد التسليم</ToneBadge> : <ContractBadge status={c.status} />} {c.branch.nameAr} — السيلز: {c.salesName}
           </span>
         }
-        action={
-          canDeliver || canReturn || canEdit || canMaintain ? (
-            <span className="flex flex-wrap gap-2">
-              {canDeliver ? <Button asChild variant="primary"><Link href={`/deliver/${c.id}`}>سلّم للعميل</Link></Button> : null}
-              {canEdit ? <Button asChild><Link href={`/contracts/${c.id}/edit`}>عدّل العقد</Link></Button> : null}
-              {canReturn ? <Button asChild><Link href={`/returns/new?contract=${c.id}`}>مرتجع</Link></Button> : null}
-              {canMaintain ? <Button asChild><Link href={`/maintenance/new?contract=${c.id}`}>طلب صيانة</Link></Button> : null}
-            </span>
-          ) : undefined
-        }
       />
       {sp.new ? (
         <p role="status" className="mb-4 rounded-[10px] border border-success bg-success-tint px-3 py-2 text-success">
           العقد اتسجل. {actor.role === "SALES" ? "مدير الفرع جاله إشعار." : ""}
         </p>
+      ) : null}
+
+      <StepBox step={step} hint={hint}>
+        {canDeliver ? <Button asChild variant="primary"><Link href={`/deliver/${c.id}`}>سلّم للعميل</Link></Button> : null}
+        {farToDecide ? (
+          <>
+            <ConfirmAction label="وافق وابعت للمصنع" variant="primary" title="تبعت العقد للمصنع؟" description="هيتعمل طلب تصنيع أوتوماتيك لكل القطع" confirmLabel="ابعت للمصنع" action={decideFarContractAction} payload={{ contractId: c.id, approve: true }} success="اتبعت للمصنع" />
+            <ConfirmAction label="ارفض" variant="danger" title="مش هتبعته للمصنع؟" description="السيلز هيشوف السبب" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideFarContractAction} payload={{ contractId: c.id, approve: false }} success="اترفض" />
+          </>
+        ) : null}
+        {toDecide.map((r) => (
+          <div key={r.id} className="flex flex-wrap items-center gap-2">
+            <ConfirmAction
+              label="وافق"
+              variant="primary"
+              title="توافق على الحجز؟"
+              description={`${r.allocations.length} قطعة هتتسكّن على العقد ${c.contractNumber}، واللي ناقص هيروح المصنع أوتوماتيك`}
+              confirmLabel="وافق"
+              action={decideReservationAction}
+              payload={{ reservationId: r.id, approve: true }}
+              success="اتسكّنت على العقد"
+            />
+            <ConfirmAction
+              label="ارفض"
+              variant="danger"
+              title="ترفض الحجز؟"
+              description="القطع هترجع متاحة"
+              confirmLabel="ارفض"
+              confirmVariant="dangerSolid"
+              reason="required"
+              action={decideReservationAction}
+              payload={{ reservationId: r.id, approve: false }}
+              success="اترفض والقطع رجعت متاحة"
+            />
+            <span className="text-[15px]">
+              {r.allocations.length} قطعة ممسوكة{r.holdExpiresAt ? ` — ${countdown(r.holdExpiresAt)}` : ""}
+            </span>
+          </div>
+        ))}
+        {step.key === "ceo" && can(actor, "borrow.decide") ? <Button asChild variant="primary"><Link href="/dashboard#borrows">راجع الطلب</Link></Button> : null}
+        {step.key === "ask" && bm("production.create") && !c.reserveFrom ? (
+          <ConfirmAction label="ابعت النواقص للمصنع" variant="primary" title="تبعت النواقص للمصنع؟" description="هيتعمل طلب تصنيع أوتوماتيك لكل القطع الناقصة" confirmLabel="ابعت" action={sendShortagesAction} payload={{ contractId: c.id }} success="اتبعتت للمصنع" />
+        ) : null}
+        {toReceive.map((r, i) => (
+          <Button key={r.id} asChild variant={i === 0 && !canDeliver ? "primary" : "secondary"}><Link href={`/production/${r.id}`}>استلم {r.model}</Link></Button>
+        ))}
+      </StepBox>
+
+      {open && places.length > 1 && (state?.ready || activeApproval) ? (
+        <p className="mb-5 rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]" data-testid="delivery-places">
+          العميل بيستلم من {places.length} أماكن: {places.map(([name, n]) => `${name} (${n} قطعة)`).join("، ")}. كل مكان بيسلّم القطع اللي عنده.
+        </p>
+      ) : null}
+
+      {open && state ? (
+        <div className="mb-5">
+          <ContractTimeline
+            s={state}
+            action={bm("contract.promisedDate") ? <PromisedDateEdit contractId={c.id} current={state.promised} today={cairoToday()} /> : undefined}
+          />
+        </div>
       ) : null}
 
       <Card className="mb-5">
@@ -162,134 +256,15 @@ export default async function ContractPage({ params, searchParams }: { params: P
             <span className="text-ink-2">اتسجل: </span>
             {formatDateTime(c.createdAt)}
           </p>
-          {c.cancelReason ? <p className="sm:col-span-3 text-danger">{c.status === "DELIVERED" ? "الباقي اتلغى" : "سبب الإلغاء"}: {c.cancelReason}</p> : null}
         </CardBody>
       </Card>
 
-      {milestones ? <ContractDates m={milestones} cancelled={c.status === "CANCELLED"} /> : null}
-
-      {handovers.length ? (
-        <Section title="التسليم للعميل">
-          <ul className="space-y-2" data-testid="contract-handovers">
-            {handovers.map((h) => (
-              <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]">
-                <p>
-                  <span className="num">{formatNumber(h.units)}</span> قطعة من {h.place} — {formatDateTime(h.at)}
-                </p>
-                <p className="text-ink-2">
-                  سجّله {h.by}
-                  {h.handedBy ? <> — سلّمها <b className="text-ink">{h.handedBy}</b></> : null}
-                  {h.shippedBy ? <> — الشحن: <b className="text-ink">{h.shippedBy}</b></> : null}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {open && c.reserveFrom && !c.farReservedAt ? (
-        <div className="mb-5 rounded-[10px] border border-transit bg-transit-tint px-3 py-3 text-[15px] text-transit" data-testid="far-banner">
-          <p className="font-medium">{outsideOnly ? "عقد تسليمه بعيد، وكله خارج السيستم." : "عقد تسليمه بعيد: مش ماسك حاجة من المخزن."}</p>
-          <p>
-            {c.farRejectedAt
-              ? `مدير الفرع رفض بعته للمصنع: ${c.farRejectReason ?? ""}`
-              : c.farApprovedAt
-                ? `اتبعت للمصنع ${formatDateTime(c.farApprovedAt)}. `
-                : outsideOnly
-                  ? "مستني موافقة مدير الفرع عشان التصنيع يتحسب في طاقة المصنع. "
-                  : "مستني موافقة مدير الفرع عشان يتبعت للمصنع. "}
-            {!c.farRejectedAt && !outsideOnly ? `هيتحجزله أوتوماتيك يوم ${dayLabel(c.reserveFrom)} (اللي المصنع خلّصه، ولو ناقص حاجة من المخزن).` : null}
-            {!c.farRejectedAt && outsideOnly
-              ? `بيتسلّم من السيستم القديم. بعد ما المصنع يخلّص، المخزن أو مدير الفرع يدوس «اتسلّم للعميل»، وإلا بيتقفل لوحده يوم ${dayLabel(c.promisedDeliveryDate ?? c.reserveFrom)}.`
-              : null}
-          </p>
-          {bm("reservation.decide") && !c.farApprovedAt && !c.farRejectedAt ? (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <ConfirmAction label="وافق وابعت للمصنع" variant="primary" title="تبعت العقد للمصنع؟" description="هيتعمل طلب تصنيع أوتوماتيك لكل القطع" confirmLabel="ابعت للمصنع" action={decideFarContractAction} payload={{ contractId: c.id, approve: true }} success="اتبعت للمصنع" />
-              <ConfirmAction label="ارفض" variant="danger" title="مش هتبعته للمصنع؟" description="السيلز هيشوف السبب" confirmLabel="ارفض" confirmVariant="dangerSolid" reason="required" action={decideFarContractAction} payload={{ contractId: c.id, approve: false }} success="اترفض" />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {open && places.length > 1 && (state?.ready || activeApproval) ? (
-        <p className="mb-5 rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]" data-testid="delivery-places">
-          العميل بيستلم من {places.length} أماكن: {places.map(([name, n]) => `${name} (${n} قطعة)`).join("، ")}. كل مكان بيسلّم القطع اللي عنده.
-        </p>
-      ) : null}
-
-      {open && state ? (
-        <div className="mb-5">
-          <ContractTimeline
-            s={state}
-            action={bm("contract.promisedDate") ? <PromisedDateEdit contractId={c.id} current={state.promised} today={cairoToday()} /> : undefined}
-          />
-        </div>
-      ) : null}
-
-      {dateChanges.length ? (
-        <Section title="ميعاد التسليم اتغيّر">
-          <ul className="space-y-2" data-testid="date-changes">
-            {dateChanges.map((d, i) => (
-              <li key={i} className={cn("rounded-[10px] border bg-surface px-3 py-2", i === 0 && d.fromSupplier && open ? "border-held" : "border-sand")}>
-                <p className="font-medium">
-                  {d.before ? <>من <span className="num">{formatDay(d.before)}</span> لـ </> : "بقى "}
-                  <span className="num">{formatDay(d.after)}</span>
-                  {d.fromSupplier ? <span className="text-ink-2"> — مدير الانتريهات بعد ما تابع مع {d.supplier ?? "المورد"}</span> : null}
-                </p>
-                <p className="text-[15px]">السبب: {d.reason}</p>
-                <p className="text-[14px] text-ink-2">
-                  {d.by} — {formatDateTime(d.at)}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {edits.length ? (
-        <Section title="التعديلات">
-          <ul className="space-y-2" data-testid="contract-edits">
-            {edits.map((e) => (
-              <li key={e.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
-                {e.lines.map((l, i) => (
-                  <p key={i} className={i === 0 ? "font-medium" : "text-[15px]"}>
-                    {l}
-                  </p>
-                ))}
-                {e.reason ? <p className="text-[15px]">السبب: {e.reason}</p> : null}
-                <p className="text-[14px] text-ink-2">
-                  {e.by} — {formatDateTime(e.at)}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {approvals.length || canApprovePartial ? (
-        <Section title="تسليم جزئي" action={canApprovePartial && state ? <PartialApproval contractId={c.id} units={state.units.filter((u) => u.status !== "IN_TRANSIT").map((u) => ({ unitId: u.unitId, serial: u.serial, piece: u.piece, location: u.locationName }))} /> : undefined}>
-          {approvals.length ? (
-            <ul className="space-y-2" data-testid="partial-approvals">
-              {approvals.map((a) => (
-                <li key={a.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
-                  <p className="font-medium">
-                    موافقة {a.approver.nameAr} على {a.unitIds.length} قطعة — {a.reason}
-                  </p>
-                  <p className="text-[15px] text-ink-2">
-                    {a.usedAt
-                      ? `اتسلّمت ${formatDateTime(a.usedAt)}${a.user ? ` — ${a.user.nameAr}` : ""}`
-                      : a.expiresAt > now
-                        ? `شغالة لمرة واحدة — باقي ${countdown(a.expiresAt)}`
-                        : "انتهت من غير ما تتستخدم"}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-ink-2">العميل بيستلم العقد كامل. لو طلب كتابة يستلم جزء، تقدر توافق على تسليم جزئي لمرة واحدة.</p>
-          )}
-        </Section>
+      {canEdit || canReturn || canMaintain ? (
+        <nav aria-label="حاجات تانية على العقد" className="mb-5 flex flex-wrap gap-2">
+          {canEdit ? <Button asChild><Link href={`/contracts/${c.id}/edit`}>عدّل العقد</Link></Button> : null}
+          {canReturn ? <Button asChild><Link href={`/returns/new?contract=${c.id}`}>مرتجع من العميل</Link></Button> : null}
+          {canMaintain ? <Button asChild><Link href={`/maintenance/new?contract=${c.id}`}>طلب صيانة</Link></Button> : null}
+        </nav>
       ) : null}
 
       {c.pieces.length || !outside.length ? (
@@ -369,7 +344,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
         <Section
           title="النواقص"
           action={
-            bm("production.create") && !c.reserveFrom ? (
+            bm("production.create") && !c.reserveFrom && step.key !== "ask" ? (
               <ConfirmAction size="sm" label="ابعت النواقص للمصنع" variant="primary" title="تبعت النواقص للمصنع؟" description="هيتعمل طلب تصنيع أوتوماتيك لكل القطع الناقصة" confirmLabel="ابعت" action={sendShortagesAction} payload={{ contractId: c.id }} success="اتبعتت للمصنع" />
             ) : undefined
           }
@@ -465,6 +440,31 @@ export default async function ContractPage({ params, searchParams }: { params: P
         </Section>
       ) : null}
 
+      {approvals.length || canApprovePartial ? (
+        <Section title="تسليم جزئي" action={canApprovePartial && state ? <PartialApproval contractId={c.id} units={state.units.filter((u) => u.status !== "IN_TRANSIT").map((u) => ({ unitId: u.unitId, serial: u.serial, piece: u.piece, location: u.locationName }))} /> : undefined}>
+          {approvals.length ? (
+            <ul className="space-y-2" data-testid="partial-approvals">
+              {approvals.map((a) => (
+                <li key={a.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
+                  <p className="font-medium">
+                    موافقة {a.approver.nameAr} على {a.unitIds.length} قطعة — {a.reason}
+                  </p>
+                  <p className="text-[15px] text-ink-2">
+                    {a.usedAt
+                      ? `اتسلّمت ${formatDateTime(a.usedAt)}${a.user ? ` — ${a.user.nameAr}` : ""}`
+                      : a.expiresAt > now
+                        ? `شغالة لمرة واحدة — باقي ${countdown(a.expiresAt)}`
+                        : "انتهت من غير ما تتستخدم"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-ink-2">العميل بيستلم العقد كامل. لو طلب كتابة يستلم جزء، تقدر توافق على تسليم جزئي لمرة واحدة.</p>
+          )}
+        </Section>
+      ) : null}
+
       {maintenance.length ? (
         <Section title={`الصيانة (${maintenance.length})`}>
           <ul className="space-y-2" data-testid="contract-maintenance">
@@ -489,8 +489,71 @@ export default async function ContractPage({ params, searchParams }: { params: P
         </Section>
       ) : null}
 
+      {milestones ? <ContractDates m={milestones} cancelled={c.status === "CANCELLED"} /> : null}
+
+      <div className="mt-6" data-testid="contract-more">
+        <h2 className="mb-2 text-lg">تفاصيل أكتر</h2>
+      {handovers.length ? (
+        <Fold title="التسليم للعميل" count={handovers.length} open={!open}>
+          <ul className="space-y-2" data-testid="contract-handovers">
+            {handovers.map((h) => (
+              <li key={h.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2 text-[15px]">
+                <p>
+                  <span className="num">{formatNumber(h.units)}</span> قطعة من {h.place} — {formatDateTime(h.at)}
+                </p>
+                <p className="text-ink-2">
+                  سجّله {h.by}
+                  {h.handedBy ? <> — سلّمها <b className="text-ink">{h.handedBy}</b></> : null}
+                  {h.shippedBy ? <> — الشحن: <b className="text-ink">{h.shippedBy}</b></> : null}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      ) : null}
+
+      {dateChanges.length ? (
+        <Fold title="ميعاد التسليم اتغيّر" count={dateChanges.length} open={open && dateChanges[0]!.fromSupplier}>
+          <ul className="space-y-2" data-testid="date-changes">
+            {dateChanges.map((d, i) => (
+              <li key={i} className={cn("rounded-[10px] border bg-surface px-3 py-2", i === 0 && d.fromSupplier && open ? "border-held" : "border-sand")}>
+                <p className="font-medium">
+                  {d.before ? <>من <span className="num">{formatDay(d.before)}</span> لـ </> : "بقى "}
+                  <span className="num">{formatDay(d.after)}</span>
+                  {d.fromSupplier ? <span className="text-ink-2"> — مدير الانتريهات بعد ما تابع مع {d.supplier ?? "المورد"}</span> : null}
+                </p>
+                <p className="text-[15px]">السبب: {d.reason}</p>
+                <p className="text-[14px] text-ink-2">
+                  {d.by} — {formatDateTime(d.at)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      ) : null}
+
+      {edits.length ? (
+        <Fold title="التعديلات على العقد" count={edits.length}>
+          <ul className="space-y-2" data-testid="contract-edits">
+            {edits.map((e) => (
+              <li key={e.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
+                {e.lines.map((l, i) => (
+                  <p key={i} className={i === 0 ? "font-medium" : "text-[15px]"}>
+                    {l}
+                  </p>
+                ))}
+                {e.reason ? <p className="text-[15px]">السبب: {e.reason}</p> : null}
+                <p className="text-[14px] text-ink-2">
+                  {e.by} — {formatDateTime(e.at)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      ) : null}
+
       {outsideOnly && c.reservations.length === 0 ? null : (
-      <Section title="الحجوزات">
+      <Fold title="الحجوزات" count={c.reservations.length}>
         {c.reservations.length === 0 ? (
           <p className="text-ink-2">مفيش حجوزات — كل القطع كانت ناقصة.</p>
         ) : (
@@ -511,34 +574,6 @@ export default async function ContractPage({ params, searchParams }: { params: P
                 </p>
                 {open ? (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {r.status === "PENDING" && bm("reservation.decide") && !r.approverLocationId ? (
-                      <>
-                        <ConfirmAction
-                          label="وافق"
-                          variant="primary"
-                          size="sm"
-                          title="توافق على الحجز؟"
-                          description={`${r.allocations.length} قطعة هتتسكّن على العقد ${c.contractNumber}`}
-                          confirmLabel="وافق"
-                          action={decideReservationAction}
-                          payload={{ reservationId: r.id, approve: true }}
-                          success="اتسكّنت على العقد"
-                        />
-                        <ConfirmAction
-                          label="ارفض"
-                          variant="danger"
-                          size="sm"
-                          title="ترفض الحجز؟"
-                          description="القطع هترجع متاحة"
-                          confirmLabel="ارفض"
-                          confirmVariant="dangerSolid"
-                          reason="required"
-                          action={decideReservationAction}
-                          payload={{ reservationId: r.id, approve: false }}
-                          success="اترفض والقطع رجعت متاحة"
-                        />
-                      </>
-                    ) : null}
                     {r.status === "PENDING" && !bm("reservation.decide") && can(actor, "reservation.cancelPending") && r.requestedBy === actor.id ? (
                       <ConfirmAction
                         label="الغي الطلب"
@@ -575,11 +610,11 @@ export default async function ContractPage({ params, searchParams }: { params: P
             ))}
           </ul>
         )}
-      </Section>
+      </Fold>
       )}
 
       {trail.length ? (
-        <Section title={settings.labelsEnabled ? `قطع العقد بالرقم (${trail.length})` : `قطع العقد (${trail.length})`}>
+        <Fold title={settings.labelsEnabled ? "قطع العقد بالرقم" : "كل قطعة على العقد"} count={trail.length}>
           <ul className="grid gap-2 sm:grid-cols-2" data-testid="contract-units">
             {trail.map((u) => (
               <li key={u.unitId} data-unit-state={u.state} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2">
@@ -606,11 +641,11 @@ export default async function ContractPage({ params, searchParams }: { params: P
               </li>
             ))}
           </ul>
-        </Section>
+        </Fold>
       ) : null}
 
       {c.prodRequests.length ? (
-        <Section title="طلبات التصنيع">
+        <Fold title="طلبات التصنيع" count={c.prodRequests.length}>
           <ul className="space-y-2">
             {c.prodRequests.map((p) => (
               <li key={p.id}>
@@ -627,8 +662,10 @@ export default async function ContractPage({ params, searchParams }: { params: P
               </li>
             ))}
           </ul>
-        </Section>
+        </Fold>
       ) : null}
+
+      </div>
 
       {open && bm("contract.cancel") ? (
         <div className="mt-8 border-t border-sand pt-4">

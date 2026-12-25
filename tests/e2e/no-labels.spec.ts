@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { addContractLine, confirm, go, login, pickPromised, sql, uniq } from "./helpers";
+import { addContractLine, confirm, go, login, openFold, pickPromised, sql, uniq } from "./helpers";
 
 /**
  * Owner 2026-12-19 (DECISIONS 105): nobody scans a QR or types a serial for now. The admin turns
@@ -47,7 +47,7 @@ test("labels off: no printing page, delivery by ticking pieces, return picked fr
   const wh = await login(browser, "warehouse");
   await wh.goto("/labels");
   await expect(wh.getByText("الملصقات والسيريال مقفولين دلوقتي")).toBeVisible();
-  await wh.goto("/ops");
+  await wh.goto("/more");
   await expect(wh.getByRole("link", { name: /طباعة ملصقات/ })).toHaveCount(0);
 
   // A branch manager registers a two-piece contract; it is approved on the spot.
@@ -80,7 +80,8 @@ test("labels off: no printing page, delivery by ticking pieces, return picked fr
 
   // The contract lists its pieces by name only.
   await go(wh, `/contracts/${contractId}`, "h1");
-  await expect(wh.getByRole("heading", { name: "قطع العقد (2)" })).toBeVisible();
+  await openFold(wh, "كل قطعة على العقد");
+  await expect(wh.getByTestId("contract-units").filter({ visible: true }).locator("li")).toHaveCount(2);
   await noSerial(wh);
 
   // One piece comes back: picked from the pieces the customer has.

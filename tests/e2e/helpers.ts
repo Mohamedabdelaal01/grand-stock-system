@@ -16,8 +16,9 @@ export async function sql<T extends Record<string, unknown>>(q: string, params: 
   }
 }
 
-export async function login(browser: Browser, username: string): Promise<Page> {
-  const ctx = await browser.newContext();
+/** `desktop`: a computer screen (the factory sheet; on a phone the same requests are cards). */
+export async function login(browser: Browser, username: string, opts: { desktop?: boolean } = {}): Promise<Page> {
+  const ctx = await browser.newContext(opts.desktop ? { viewport: { width: 1366, height: 768 }, isMobile: false, hasTouch: false } : {});
   const page = await ctx.newPage();
   await page.goto("/login");
   await page.locator("#login").fill(username);
@@ -72,6 +73,13 @@ export async function go(page: Page, url: string, ready: string) {
   });
 }
 
+/** DECISIONS 123: details that are folded on a page: open one by its title. */
+export async function openFold(page: Page, title: string) {
+  const summary = page.locator("details > summary").filter({ visible: true }).filter({ hasText: title }).first();
+  await expect(summary).toBeVisible();
+  if (!(await summary.evaluate((s) => (s.parentElement as HTMLDetailsElement).open))) await summary.click();
+}
+
 export const uniq = (p: string) => `${p}-${Date.now().toString(36).toUpperCase()}`;
 
 /** A minimal valid PDF file. */
@@ -89,6 +97,8 @@ export function inDays(n: number) {
 /** `tickLast`: the last piece is ticked with its "اتمسح" button instead of a scan (owner 2026-12-18). */
 export async function deliverWhole(page: Page, contractId: string, opts: { tickLast?: boolean } = {}) {
   await go(page, `/deliver/${contractId}`, "#manual-scan");
+  // The page streams in: while both copies are in the DOM every serial would be read twice.
+  await expect(page.getByTestId("deliver-units")).toHaveCount(1);
   const serials = (await page.locator('[data-testid="deliver-units"] li bdi').allInnerTexts()).map((s) => s.trim());
   expect(serials.length).toBeGreaterThan(0);
   const deliver = page.getByRole("button", { name: /^سلّم/ });

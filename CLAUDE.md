@@ -202,8 +202,23 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   `outsideIds`), an all-outside contract closes with `handOverOutside`. A MADE line moves the whole
   contract to `outsideMadeDays`. DISPLAY is whole sets only. A MADE line must be marked «وصل المخزن»
   (`markOutsideArrived`) before the contract is ready (`contractState().outsideWaiting`) or handed over.
+- Whatever follows a request to its day also follows a MADE line (DECISIONS 124): `supplierFollowUp`
+  rows (`kind` REQUEST | OUTSIDE, `why`), `changeDateFromOutside`, the suppliers report, the alert in
+  `reserveFarContract`. A new rule for requests goes to both. `editContract` takes outside lines
+  off (`removeOutsideItems`, CANCELLED) and adds them; MADE only on a contract that still waits.
 - Start day (`domain/factory/start-day.ts`): far-contract requests and MADE lines start at customer's
   day − `farReserveDays` − lead days; `planQueue` items take `notBefore`. Don't plan them from today.
+
+## Simple UI (DECISIONS 123)
+- Menu: `lib/nav.ts`. `DAILY` per role (≤ 5, in sight; first 4 = phone tabs), `RARE` folded in
+  «حاجات تانية» / `/more`. A new page goes in `PAGES` with a one-line `hint`, then in RARE unless the
+  role opens it every day. Every role lands on `/home` (`homeTodo` in `domain/queries/home.ts`,
+  big buttons in `lib/home-actions.ts`).
+- `/help` (`lib/help.ts`) quotes button texts as «…»: change one, change the other (unit test).
+- "Where is this contract": `contractStep` + `StepLine` / `StepBox`; don't word it again elsewhere.
+  One needed button on top of a page; details go in a `Fold` (components/domain/page.tsx).
+- Factory requests: cards under 1024px (`factory/cards.tsx`), the sheet above it; a new action or
+  field goes in both. E2E: `login(browser, user, { desktop: true })` for the sheet, `openFold`.
 
 ## Reports (DECISIONS 96)
 - Each report is a builder in `domain/reports/<kind>.ts` returning a `ReportDoc` (tiles, views,

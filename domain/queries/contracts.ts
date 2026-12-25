@@ -1,3 +1,4 @@
+import { pendingFloorWhere } from "@/domain/contracts/floor";
 import { contractStates } from "@/domain/contracts/readiness";
 import { getSettings } from "@/domain/core/settings";
 import { prisma } from "@/lib/db";
@@ -175,16 +176,6 @@ export async function listContracts(
   }));
 }
 
-/** Follow-up 03 E: open contracts in scope whose expected complete date is after the customer's date. */
-export async function lateContractIds(actor: Actor) {
-  const open = await prisma.contract.findMany({
-    where: { AND: [scopeContracts(actor), { status: "OPEN", promisedDeliveryDate: { not: null } }] },
-    select: { id: true },
-  });
-  const states = await contractStates(prisma, open.map((c) => c.id));
-  return [...states.values()].filter((s) => s.late).map((s) => s.contractId);
-}
-
 export async function getContract(actor: Actor, id: string) {
   const c = await prisma.contract.findFirst({
     where: { AND: [{ id }, scopeContracts(actor)] },
@@ -287,5 +278,27 @@ export async function contractViews(actor: Actor, opts: { branchId?: string; sal
     cancelled,
     all: open.length + delivered + cancelled,
   };
-  return { counts, ids: { short, ready, due } };
+  const late = open.filter((c) => states.get(c.id)?.late).map((c) => c.id);
+  return { counts, ids: { short, ready, due, late } };
+}
+
+/** Open contracts still waiting for a yes: a pending hold, or a far contract not sent to the factory yet. */
+export async function waitingApprovalIds(actor: Actor): Promise<string[]> {
+  const rows = await prisma.contract.findMany({
+    where: {
+      AND: [
+        scopeContracts(actor),
+        { status: "OPEN" },
+        {
+          OR: [
+            { reservations: { some: { status: "PENDING", holdExpiresAt: { gt: new Date() } } } },
+            { reserveFrom: { not: null }, farApprovedAt: null, farRejectedAt: null, farReservedAt: null },
+            { outsideItems: { some: pendingFloorWhere } },
+          ],
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
 }

@@ -71,7 +71,7 @@ describe("navFor without labels", () => {
     const u = { role: "WAREHOUSE_MANAGER" as const, locationId: null };
     const all = (labels?: boolean) => {
       const n = navFor(u, labels === undefined ? {} : { labels });
-      return [...n.tabs, ...n.more].map((l) => l.href);
+      return [...n.daily, ...n.rare.flatMap((g) => g.items)].map((l) => l.href);
     };
     expect(all()).toContain("/labels");
     expect(all(false)).not.toContain("/labels");

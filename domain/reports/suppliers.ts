@@ -3,6 +3,7 @@ import type { Actor } from "@/domain/core/actor";
 import { ForbiddenError } from "@/domain/core/errors";
 import { getSettings } from "@/domain/core/settings";
 import { cairoToday, daysBetween, isoOf } from "@/domain/contracts/dates";
+import { outsideWhat } from "@/domain/contracts/outside";
 import { formatDay } from "@/lib/format";
 import { dayRange, queryOf, sum, type ReportColumn, type ReportDoc, type ReportParams, type ReportRow, type ReportTone } from "./doc";
 
@@ -11,6 +12,10 @@ import { dayRange, queryOf, sum, type ReportColumn, type ReportDoc, type ReportP
  * for a supplier from «اتطلب من المورد» (supplierOrderedAt); it is "sent" at «المورد بعته»
  * (readyAt, or the warehouse receipt for requests from before that button). The customer's day is
  * the contract's promised date (else the request's needed-by day).
+ *
+ * Owner 2026-12-22 (gap review): upholstery «تصنيع» lines (DECISIONS 119) count for their supplier
+ * the same way — ordered at «اتطلب من المورد», sent at «المورد بعته», received at «وصل المخزن» —
+ * so a supplier's record is all his work, not the standard models only.
  */
 
 type Show = "open" | "sent" | "late" | "unordered";
@@ -58,44 +63,81 @@ export async function suppliersReportDoc(actor: Actor, params: ReportParams): Pr
   });
 
   const modelName = (v: (typeof requests)[number]["variant"]) => (v.finish.nameAr === "استاندر" ? v.model.nameAr : `${v.model.nameAr} — ${v.finish.nameAr}`);
-  const all = requests
+  const fromRequests = requests
     // Received before anyone pressed «اتطلب من المورد» (older stock requests): not the supplier's record.
     .filter((r) => r.supplierOrderedAt || r.status === "NEW" || r.status === "IN_PROGRESS")
     .map((r) => {
       const ordered = r.supplierOrderedAt ? cairoToday(r.supplierOrderedAt) : null;
       const sentAt = r.readyAt ?? r.receivedAt;
-      const sent = ordered && sentAt ? cairoToday(sentAt) : null;
       const customer = r.contract?.promisedDeliveryDate ?? r.neededBy;
-      const customerDay = customer ? isoOf(customer) : null;
       const state: keyof typeof STATE = !ordered ? "unordered" : r.status === "RECEIVED" ? "received" : r.status === "READY" ? "sent" : "open";
-      const late = !!customerDay && (sent ? sent > customerDay : today > customerDay);
       return {
-        r,
+        id: r.id,
+        code: r.code,
+        href: `/production/${r.id}`,
+        at: r.supplierOrderedAt ?? r.createdAt,
+        contractNumber: r.contract?.contractNumber ?? null,
         supplier: r.supplier?.trim() || NOT_SET,
         ordered,
-        sent,
-        days: ordered && sent ? daysBetween(ordered, sent) : null,
-        customerDay,
+        sent: ordered && sentAt ? cairoToday(sentAt) : null,
+        customerDay: customer ? isoOf(customer) : null,
         state,
-        late,
         qty: r.lines.reduce((a, l) => a + l.qty, 0),
         model: modelName(r.variant),
       };
     });
+  // «تصنيع» lines of the division the factory already knows of (a far contract's after its approval).
+  const outside = await prisma.contractOutsideItem.findMany({
+    where: {
+      kind: "MADE",
+      divisionId: uph.id,
+      status: { not: "CANCELLED" },
+      contract: { status: { not: "CANCELLED" }, farRejectedAt: null, OR: [{ reserveFrom: null }, { farApprovedAt: { not: null } }, { farReservedAt: { not: null } }] },
+    },
+    include: { category: { select: { nameAr: true } }, contract: { select: { contractNumber: true, promisedDeliveryDate: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  const fromOutside = outside
+    // Finished without ever being ordered (closed with the contract): not the supplier's record.
+    .filter((o) => o.supplierOrderedAt || o.status === "OPEN")
+    .map((o) => {
+      const ordered = o.supplierOrderedAt ? cairoToday(o.supplierOrderedAt) : null;
+      const state: keyof typeof STATE = !ordered ? "unordered" : o.arrivedAt || o.handedOverAt ? "received" : o.status === "DONE" ? "sent" : "open";
+      return {
+        id: o.id,
+        code: "تصنيع خاص",
+        href: "/factory#outside",
+        at: o.supplierOrderedAt ?? o.createdAt,
+        contractNumber: o.contract.contractNumber as string | null,
+        supplier: o.supplier?.trim() || NOT_SET,
+        ordered,
+        sent: ordered && o.doneAt ? cairoToday(o.doneAt) : null,
+        customerDay: o.contract.promisedDeliveryDate ? isoOf(o.contract.promisedDeliveryDate) : null,
+        state,
+        qty: o.qty,
+        model: `${o.category.nameAr} تصنيع (${outsideWhat(o)}) — ${o.note}`,
+      };
+    });
+  const all = [...fromRequests, ...fromOutside]
+    .map((x) => ({
+      ...x,
+      days: x.ordered && x.sent ? daysBetween(x.ordered, x.sent) : null,
+      late: !!x.customerDay && (x.sent ? x.sent > x.customerDay : today > x.customerDay),
+    }))
+    .sort((a, b) => b.at.getTime() - a.at.getTime());
 
   const supplierOpts = [...new Set([...settings.suppliers.filter((s) => s !== "المصنع"), ...all.map((x) => x.supplier).filter((s) => s !== NOT_SET)])];
   const supplier = params.supplier && supplierOpts.includes(params.supplier) ? params.supplier : "";
   // The period is the day it was ordered from the supplier (the request's day while not ordered yet).
   const inRange = (x: (typeof all)[number]) => {
     if (!range) return true;
-    const at = x.r.supplierOrderedAt ?? x.r.createdAt;
-    return (!range.gte || at >= range.gte) && (!range.lte || at <= range.lte);
+    return (!range.gte || x.at >= range.gte) && (!range.lte || x.at <= range.lte);
   };
   const rows = all.filter(
     (x) =>
       inRange(x) &&
       (!supplier || x.supplier === supplier) &&
-      (!q || x.r.code.toLowerCase().includes(q.toLowerCase()) || x.model.includes(q) || (x.r.contract?.contractNumber ?? "").includes(q)),
+      (!q || x.code.toLowerCase().includes(q.toLowerCase()) || x.model.includes(q) || (x.contractNumber ?? "").includes(q)),
   );
   const isOpen = (x: (typeof rows)[number]) => x.state === "open";
   const isSent = (x: (typeof rows)[number]) => x.state === "sent" || x.state === "received";
@@ -171,12 +213,12 @@ export async function suppliersReportDoc(actor: Actor, params: ReportParams): Pr
     const tableRows: ReportRow[] = shown.map((x) => {
       const st = STATE[x.state];
       return {
-        href: `/production/${x.r.id}`,
+        href: x.href,
         cells: {
-          code: x.r.code,
+          code: x.code,
           s: x.supplier,
           m: x.model,
-          c: x.r.contract?.contractNumber ?? "—",
+          c: x.contractNumber ?? "—",
           q: x.qty,
           od: x.ordered ? formatDay(x.ordered) : "—",
           sd: x.sent ? formatDay(x.sent) : "—",

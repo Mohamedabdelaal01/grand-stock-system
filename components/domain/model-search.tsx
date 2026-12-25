@@ -113,7 +113,11 @@ export function ModelSearch({
             value={q}
             placeholder={placeholder}
             onChange={(e) => { setQ(e.target.value); setActive(0); setOpen(true); }}
-            onFocus={() => setOpen(true)}
+            onFocus={() => {
+              // Back in the box right after leaving it: the pending close must not shut the new list.
+              if (blurTimer.current) clearTimeout(blurTimer.current);
+              setOpen(true);
+            }}
             onBlur={() => { blurTimer.current = setTimeout(() => setOpen(false), 150); }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, results.length - 1)); }

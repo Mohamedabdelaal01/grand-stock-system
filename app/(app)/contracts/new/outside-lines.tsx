@@ -60,6 +60,7 @@ export function OutsideAdder({
   ownBranchId,
   remakeDays,
   contractMakes,
+  madeAllowed = true,
   onAdd,
 }: {
   tree: CatalogTree;
@@ -68,6 +69,8 @@ export function OutsideAdder({
   remakeDays: number;
   /** The contract already has a «تصنيع» line: a displayed set is always made again. */
   contractMakes: boolean;
+  /** false on the edit of a contract whose pieces are already held: «تصنيع» would make them wait. */
+  madeAllowed?: boolean;
   onAdd: (o: OutsideLine) => void;
 }) {
   const [kind, setKind] = useState<"MADE" | "DISPLAY" | null>(null);
@@ -113,12 +116,19 @@ export function OutsideAdder({
               ["MADE", "تصنيع"],
               ["DISPLAY", "من المعرض – خارج السيستم"],
             ] as const
-          ).map(([k, label]) => (
+          )
+            .filter(([k]) => madeAllowed || k !== "MADE")
+            .map(([k, label]) => (
             <Button key={k} size="sm" role="radio" aria-checked={kind === k} className={cn(kind === k && "bg-ink text-cream hover:bg-ink")} onClick={() => setKind(kind === k ? null : k)}>
               {label}
             </Button>
           ))}
         </div>
+        {!madeAllowed ? (
+          <p className="mt-2 text-[15px] text-ink-2" data-testid="made-not-allowed">
+            «تصنيع» مش متاح هنا: قطع العقد ده محجوزة وتسليمه قريب، والتصنيع الخاص بيأخّر العقد كله. سجّله في عقد جديد.
+          </p>
+        ) : null}
         {kind ? (
           <div className="mt-3 rounded-[10px] border border-sand bg-band/40 p-3" data-testid="outside-form">
             <p className="mb-3 text-[15px] text-ink-2">

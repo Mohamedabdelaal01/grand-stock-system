@@ -2,12 +2,13 @@ import { requireActor } from "@/lib/auth/session";
 import { ForbiddenError } from "@/domain/core/errors";
 import { factoryDemand, factorySheet, listProduction } from "@/domain/queries/production";
 import { FactorySheet } from "./sheet";
+import { parseQuick } from "./quick";
 import { getSettings } from "@/domain/core/settings";
 import { cairoToday } from "@/domain/contracts/dates";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { supplierDivisions } from "@/config/company";
-import { EmptyState, PageHeader } from "@/components/domain/page";
+import { EmptyState, Fold, PageHeader } from "@/components/domain/page";
 import { DemandRow } from "./demand-row";
 import { DivisionFilter } from "@/components/domain/division-filter";
 import { factoryView } from "@/domain/factory/scope";
@@ -26,9 +27,9 @@ import { SupplierLoads } from "./supplier-loads";
 import { factoryOutsideItems } from "@/domain/contracts/outside";
 import { OutsideSheet } from "./outside-sheet";
 
-export const metadata = { title: "المطلوب من المصنع" };
+export const metadata = { title: "طلبات المصنع" };
 
-export default async function FactoryPage({ searchParams }: { searchParams: Promise<{ div?: string; view?: string }> }) {
+export default async function FactoryPage({ searchParams }: { searchParams: Promise<{ div?: string; view?: string; show?: string }> }) {
   const actor = await requireActor();
   if (!canSeeFactory(actor)) throw new ForbiddenError();
   const sp = await searchParams;
@@ -63,9 +64,9 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
   const rows = demand.map((d, i) => ({ d, i, k: rowRank(d.variantId) })).sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.d);
   return (
     <>
-      <PageHeader title={v.locked && v.divisionName ? `المطلوب — ${v.divisionName}` : "المطلوب"} subtitle="الطلبات المفتوحة من مديرين الفروع، متجمعة بالموديل" />
+      <PageHeader title="طلبات المصنع" subtitle={v.locked && v.divisionName ? v.divisionName : undefined} />
       {!v.locked ? <DivisionFilter base={byModel ? "/factory?view=models" : "/factory"} current={v.code} divisions={v.options} /> : null}
-      {followUp.days > 0 ? <SupplierFollowUp rows={followUp.rows} days={followUp.days} canMove={can(actor, "production.advance")} today={cairoToday()} /> : null}
+      {followUp.days > 0 && followUp.rows.length ? <SupplierFollowUp rows={followUp.rows} days={followUp.days} canMove={can(actor, "production.advance")} today={cairoToday()} /> : null}
       {/* Owner 2026-12-21: the warehouse stock beside the requests (left on a computer, folded on top on a phone). */}
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6">
         <aside className="lg:col-start-2 lg:row-start-1" aria-label="المخزون">
@@ -78,18 +79,18 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
           />
         </aside>
         <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-          <SupplierLoads loads={loads} />
-          {schedules.map((s) => (
-            <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
-          ))}
-          {/* Owner 2026-12-21: «طلبات المخصوص» as a sheet like «طلبات الفروع الاستاندر». */}
-          <OutsideSheet rows={outside} suppliers={settings.suppliers} supplierHints={supplierHints} showSupplier={showSupplier} canEdit={can(actor, "production.advance")} today={cairoToday()} />
+          {/* On a phone the schedule is its own tab; the requests come first. */}
+          <div className="hidden lg:block">
+            {schedules.map((s) => (
+              <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
+            ))}
+          </div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg">طلبات الفروع الاستاندر</h2>
-            <nav aria-label="طريقة العرض" className="flex gap-2">
+            <h2 id="sheet" className="scroll-mt-20 text-lg">طلبات الفروع الاستاندر</h2>
+            <nav aria-label="طريقة العرض" className={cn("gap-2", byModel ? "flex" : "hidden lg:flex")}>
               {[
-                { label: "شيت (كل طلب في سطر)", models: false },
-                { label: "بالموديل", models: true },
+                { label: "كل طلب لوحده", models: false },
+                { label: "متجمعة بالموديل", models: true },
               ].map((t) => {
                 const q = new URLSearchParams({ ...(t.models ? { view: "models" } : {}), ...(sp.div ? { div: sp.div } : {}) }).toString();
                 return (
@@ -113,6 +114,8 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
               <EmptyState title="مفيش طلبات مفتوحة" hint="أول ما مدير فرع يبعت طلب تصنيع هيظهر هنا على طول." />
             ) : (
               <FactorySheet
+                key={sp.show ?? "all"}
+                show={parseQuick(sp.show)}
                 rows={sheet}
                 suppliers={settings.suppliers}
                 supplierHints={supplierHints}
@@ -150,6 +153,15 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
               ))}
             </div>
           )}
+          <div className="mt-6">
+            {/* Owner 2026-12-21: «طلبات المخصوص» as a sheet like «طلبات الفروع الاستاندر». */}
+            <OutsideSheet rows={outside} suppliers={settings.suppliers} supplierHints={supplierHints} showSupplier={showSupplier} canEdit={can(actor, "production.advance")} today={cairoToday()} />
+            {loads.length ? (
+              <Fold title="شغل الموردين: كل واحد عنده كام طقم" count={loads.filter((l) => l.requests > 0).length}>
+                <SupplierLoads loads={loads} />
+              </Fold>
+            ) : null}
+          </div>
         </div>
       </div>
     </>

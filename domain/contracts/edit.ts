@@ -9,6 +9,9 @@
  *   started one finish into free stock (whole request → STOCK purpose, like a cancelled contract);
  * - added pieces go through the same path as a new contract (`registerContractRequest`): held from
  *   stock, the rest sent to the factory;
+ * - outside lines (DECISIONS 119; owner 2026-12-22, gap review) follow the same save: «شيل» cancels
+ *   an open «تصنيع» / «من المعرض» line (`removeOutsideItems`), and new ones are added like on the
+ *   contract form — «تصنيع» only on a far contract that holds nothing yet;
  * - a `contract_changes` row keeps what changed, who and why (shown on the contract page).
  */
 import { z } from "zod";
@@ -29,6 +32,8 @@ import { locationName } from "@/domain/notifications/facts";
 import { editLockedMessage, manufacturingStarted } from "./edit-lock";
 import { contractLineSchema } from "./schema";
 import { previewContract, registerContractRequest } from "./service";
+import { isDeferred } from "./far";
+import { outsideItemSchema, outsideLabel, removeOutsideItems, resolveOutside } from "./outside";
 import { isoOf, weekdayLabel } from "./dates";
 import { DELIVERED_RELEASE_REASON } from "./state";
 
@@ -39,6 +44,10 @@ export const editContractSchema = z.object({
   customerPhone: phoneSchema,
   removals: z.array(z.object({ requirementId: uuidSchema, qty: qtySchema })).max(200).default([]),
   lines: z.array(contractLineSchema).max(40).default([]),
+  /** Outside lines taken off: ids of the contract's open «تصنيع» / «من المعرض» lines. */
+  outsideRemovals: z.array(uuidSchema).max(20).default([]),
+  /** Outside lines added, as on the contract form. */
+  outside: z.array(outsideItemSchema).max(20).default([]),
   reason: z.string().trim().max(500).nullish(),
 });
 export type EditContractInput = z.input<typeof editContractSchema>;
@@ -50,6 +59,9 @@ export interface EditContractResult {
   held: number;
   short: number;
   released: number;
+  /** Outside lines taken off and added. */
+  outsideRemoved: number;
+  outsideAdded: number;
   /** Production requests the edit changed ("PRQ-… قلّ 1", "اتلغى", "بقى للمخزون"). */
   production: string[];
   /** The added pieces can't make the customer's date: the earliest day they can (YYYY-MM-DD). */
@@ -75,7 +87,7 @@ function pieceLabel(p: { pieceType: { nameAr: string }; variant: { model: { name
 export async function editContract(actor: Actor, raw: EditContractInput): Promise<EditContractResult> {
   assertCan(actor, "contract.edit", "تعديل العقد لمدير الفرع بس");
   const input = editContractSchema.parse(raw);
-  const piecesChange = input.removals.length > 0 || input.lines.length > 0;
+  const piecesChange = input.removals.length > 0 || input.lines.length > 0 || input.outsideRemovals.length > 0 || input.outside.length > 0;
   const reason = input.reason?.trim() || null;
   if (piecesChange && (!reason || reason.length < 3)) throw new DomainError("اكتب سبب التعديل", "REASON_REQUIRED");
 
@@ -114,7 +126,11 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
       }
     }
     const owedAfter = reqs.reduce((s, r) => s + r.qtyRequired - r.qtyDelivered - (wanted.get(r.id) ?? 0), 0);
-    if (owedAfter === 0 && !input.lines.length) {
+    // A contract may be outside lines only: it is empty when none of those is left either.
+    const outsideRemovals = [...new Set(input.outsideRemovals)];
+    const outsideNow = await tx.contractOutsideItem.count({ where: { contractId: c.id, status: { not: "CANCELLED" }, handedOverAt: null } });
+    const outsideAfter = outsideNow - outsideRemovals.length + input.outside.length;
+    if (owedAfter === 0 && !input.lines.length && outsideAfter <= 0) {
       const delivered = reqs.reduce((s, r) => s + r.qtyDelivered, 0);
       throw new DomainError(
         delivered > 0 ? "كده مفيش حاجة فاضلة للعميل — استخدم «الغي الباقي» بدل التعديل" : "كده العقد فاضي — لو العميل لغى كل حاجة استخدم «الغي العقد»",
@@ -255,18 +271,25 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
         link: "/notifications",
       });
     }
-    if (removedLog.length) summary.push(`شال: ${removedLog.map((x) => `${x.piece} × ${x.qty}`).join("، ")}`);
+    // ── Take outside lines off (cancelled, never deleted; the factory and the showroom are told) ──
+    const outsideRemoved = await removeOutsideItems(tx, actor, c, outsideRemovals, reason);
+    const removedText = [...removedLog.map((x) => `${x.piece} × ${x.qty}`), ...outsideRemoved];
+    if (removedText.length) summary.push(`شال: ${removedText.join("، ")}`);
 
     // ── Add pieces: the same path as a new contract (hold what exists, the rest to the factory) ──
     let added = 0;
     let held = 0;
     let short = 0;
     let lateFor: string | null = null;
-    if (input.lines.length) {
+    // A far contract that holds nothing makes a displayed set again instead of holding it.
+    const outsideIn = input.outside.map((o) => (o.kind === "DISPLAY" && isDeferred(c) ? { ...o, remake: true } : o));
+    let outsideAdded: string[] = [];
+    if (input.lines.length || outsideIn.length) {
       if (c.promisedDeliveryDate) {
-        const { earliest } = await previewContract(tx, actor, { lines: input.lines });
+        const { earliest } = await previewContract(tx, actor, { lines: input.lines, outside: outsideIn });
         if (earliest.day > isoOf(c.promisedDeliveryDate)) lateFor = earliest.day;
       }
+      outsideAdded = (await resolveOutside(tx, outsideIn, { contractWaits: isDeferred(c) })).map((o) => outsideLabel(o, o.categoryName, o.placeName));
       const res = await registerContractRequest(tx, actor, {
         requestId: crypto.randomUUID(),
         contractNumber: c.contractNumber,
@@ -275,7 +298,7 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
         notes: null,
         promisedDeliveryDate: null,
         lines: input.lines,
-        outside: [],
+        outside: outsideIn,
         snapshot: undefined,
       });
       added = res.pieces.reduce((s, p) => s + p.qty, 0);
@@ -290,7 +313,7 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
         const what = l.kind === "SET" ? "طقم" : v.pieces.find((p) => p.id === l.pieceSkuId)?.pieceType.nameAr ?? "";
         return `${what} — ${v.model.nameAr} ${v.finish.nameAr} × ${l.qty}`;
       });
-      summary.push(`زوّد: ${addedText.join("، ")}`);
+      summary.push(`زوّد: ${[...addedText, ...outsideAdded].join("، ")}`);
     }
     if (prodSummary.length) summary.push(`المصنع: ${prodSummary.join("، ")}`);
     if (released.length) summary.push(`رجع متاح: ${released.length} قطعة`);
@@ -305,6 +328,8 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
           customer: customerChanged ? { before, after: { customerName: input.customerName, customerPhone: input.customerPhone } } : null,
           removed: removedLog,
           added: input.lines,
+          outsideRemoved,
+          outsideAdded,
           production: [...prod.values()].map((p) => ({ code: p.code, reduced: p.reduced, toStock: p.toStock })),
           released: released.length,
         },
@@ -315,6 +340,8 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
       customerPhone: input.customerPhone,
       removals: [...wanted].map(([requirementId, qty]) => ({ requirementId, qty })),
       lines: input.lines,
+      outsideRemovals,
+      outside: outsideIn,
       reason,
       released: released.length,
       production: [...prod.values()],
@@ -344,11 +371,14 @@ export async function editContract(actor: Actor, raw: EditContractInput): Promis
     await emit(tx, { type: "contract", ids: [c.id], branchId: c.branchId });
     await emit(tx, { type: "reservation", ids: [c.id], branchId: c.branchId });
     await emit(tx, { type: "stock" });
+    if (outsideRemoved.length || outsideAdded.length) await emit(tx, { type: "production" });
 
     return {
       contractId: c.id,
       removed: [...wanted.values()].reduce((s, n) => s + n, 0),
       added,
+      outsideRemoved: outsideRemoved.length,
+      outsideAdded: outsideAdded.length,
       held,
       short,
       released: released.length,

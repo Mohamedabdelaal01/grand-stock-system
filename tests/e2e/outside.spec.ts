@@ -87,7 +87,7 @@ test("sales adds «تصنيع» and «من المعرض» lines; the wood factor
   await expect(row).toContainText("0.6");
   await expect(row).toContainText("سرير × 1، كومود × 2");
   await shot(wood, "05-factory");
-  await row.getByRole("combobox", { name: `حالة ${number}` }).selectOption("DONE");
+  await confirm(wood, "خلصت", "أيوه خلص", row);
   await expect(wood.getByText("اتسجّل إنه خلص")).toBeVisible();
   await expect(sheet.getByTestId(`outside-row-${number}`)).toContainText("المصنع خلّصه");
 
@@ -144,6 +144,57 @@ test("a contract with only «من المعرض» is closed with «اتسلّم �
   expect(row).toEqual({ status: "DELIVERED", handed: true });
 });
 
+/** DECISIONS 124: the branch manager changes the custom work of an open contract from «عدّل العقد». */
+test("«عدّل العقد» takes a «تصنيع» line off and adds another in one save", async ({ browser }) => {
+  const bm = await login(browser, "bm.mad");
+  await go(bm, "/contracts/new", "#cn");
+  const number = uniq("OUTE");
+  await bm.locator("#cn").fill(number);
+  await bm.locator("#cname").fill("عميل غيّر التصنيع");
+  await bm.locator("#cphone").fill("01012345678");
+  await bm.getByRole("button", { name: "التالي: القطع" }).click();
+  const [bed] = await sql<{ id: string }>("SELECT id FROM categories WHERE name_ar = 'غرف نوم'");
+  await bm.getByRole("radio", { name: "تصنيع" }).click();
+  await bm.locator("#out-cat").selectOption(bed!.id);
+  await bm.locator("#out-note").fill("غرفة نوم لون جوز");
+  await bm.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
+  await bm.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await pickPromised(bm, 45);
+  await bm.getByRole("button", { name: /سجّل/ }).first().click();
+  await expect(bm).toHaveURL(/\/contracts\/[0-9a-f-]{36}/);
+  const id = /contracts\/([0-9a-f-]{36})/.exec(bm.url())![1]!;
+
+  await go(bm, `/contracts/${id}/edit`, "main");
+  const old = bm.locator("[data-edit-outside]").filter({ visible: true });
+  await expect(old).toContainText("غرفة نوم لون جوز");
+  await old.getByRole("button", { name: "شيل" }).click();
+  await bm.getByRole("radio", { name: "تصنيع" }).click();
+  await bm.locator("#out-cat").selectOption(bed!.id);
+  await bm.locator("#out-note").fill("غرفة نوم لون أبيض");
+  await bm.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
+  await expect(bm.getByTestId("edit-outside-new")).toContainText("غرفة نوم لون أبيض");
+  await bm.locator("#ereason").fill("العميل غيّر اللون");
+  await shot(bm, "10-edit-outside");
+  await bm.getByRole("button", { name: "التالي: مراجعة" }).click();
+  await expect(bm.getByTestId("edit-outside-off")).toContainText("غرفة نوم لون جوز");
+  await expect(bm.getByTestId("edit-outside-add")).toContainText("غرفة نوم لون أبيض");
+  await shot(bm, "11-edit-outside-review");
+  await bm.getByRole("button", { name: "احفظ التعديل" }).click();
+  await expect(bm).toHaveURL(new RegExp(`/contracts/${id}(\\?|$)`));
+  const page = bm.locator("main").filter({ visible: true });
+  // The line taken off stays on the page as «اتلغى»; the new one is the factory's.
+  const lines = page.getByTestId("contract-outside").locator("li");
+  await expect(lines.filter({ hasText: "غرفة نوم لون جوز" })).toContainText("اتلغى");
+  await expect(lines.filter({ hasText: "غرفة نوم لون أبيض" })).toContainText("في المصنع");
+  const rows = await sql<{ note: string; status: string }>("SELECT note, status FROM contract_outside_items WHERE contract_id = $1 ORDER BY created_at", [id]);
+  expect(rows).toEqual([
+    { note: "غرفة نوم لون جوز", status: "CANCELLED" },
+    { note: "غرفة نوم لون أبيض", status: "OPEN" },
+  ]);
+  await shot(bm, "12-contract-after-edit");
+  await bm.context().close();
+});
+
 /** DECISIONS 126: a set from another showroom's floor waits for the company manager's button. */
 test("a set from another showroom's floor is taken only after the CEO approves", async ({ browser }) => {
   const [living] = await sql<{ id: string }>("SELECT id FROM categories WHERE name_ar = 'انتريهات'");
@@ -179,6 +230,9 @@ test("a set from another showroom's floor is taken only after the CEO approves",
   const no = await register("انتريه بيج معروض");
 
   const ceo = await login(browser, "ceo");
+  await go(ceo, "/home", "main");
+  await expect(ceo.locator("main").filter({ visible: true })).toContainText("فرع هياخد من أرضية فرع تاني");
+  await shot(ceo, "13-ceo-home");
   await go(ceo, "/dashboard", "#outside-approvals");
   const card = (n: string) => ceo.getByTestId("floor-request").filter({ hasText: n });
   await expect(card(yes.number)).toContainText(`هياخد من أرضية ${hlw!.name_ar}`);

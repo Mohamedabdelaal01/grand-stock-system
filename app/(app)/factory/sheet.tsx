@@ -14,6 +14,9 @@ import { advanceProductionAction, cancelProductionAction, factoryInfoAction, ord
 import type { SheetRow } from "@/domain/queries/production";
 import { formatDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useWide } from "@/hooks/use-wide";
+import { RequestCards } from "./cards";
+import { QUICK, type Quick } from "./quick";
 
 type Status = SheetRow["status"];
 const STATUS_AR: Record<Status, string> = {
@@ -57,6 +60,7 @@ const shown = (key: string, v: string) => (DATE_COLS.has(key) && v !== EMPTY ? f
 
 export function FactorySheet({
   rows,
+  show = null,
   suppliers,
   supplierHints = {},
   showSupplier,
@@ -65,6 +69,8 @@ export function FactorySheet({
   today,
 }: {
   rows: SheetRow[];
+  /** Open on one of the quick lists (the home page's links). */
+  show?: Quick | null;
   suppliers: string[];
   /** DECISIONS 117: "what he has / his week" per supplier with a weekly limit, shown while picking. */
   supplierHints?: Record<string, string>;
@@ -78,9 +84,13 @@ export function FactorySheet({
   const [filters, setFilters] = useState<Record<string, string[]>>({});
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [ranges, setRanges] = useState<Record<string, Range>>({});
+  const [quick, setQuick] = useState<Quick | null>(show);
+  const wide = useWide();
   const cols = showSupplier ? COLS : COLS.filter((c) => !SUPPLIER_COLS.has(c.key));
+  const only = QUICK.find((x) => x.key === quick);
 
   const passes = (r: SheetRow, skip?: string) => {
+    if (only && !only.is(r, today)) return false;
     for (const c of cols) {
       if (c.key === skip) continue;
       const f = filters[c.key];
@@ -113,26 +123,48 @@ export function FactorySheet({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, filters, ranges, sort, q]);
+  }, [rows, filters, ranges, sort, q, quick]);
 
-  const active = Object.keys(filters).length > 0 || Object.keys(ranges).length > 0 || !!q.trim() || !!sort;
+  const active = Object.keys(filters).length > 0 || Object.keys(ranges).length > 0 || !!q.trim() || !!sort || !!quick;
 
   return (
     <div data-testid="factory-sheet">
+      <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="اعرض بس" data-testid="factory-quick">
+        {[{ key: null, label: "الكل", n: rows.length }, ...QUICK.map((x) => ({ key: x.key, label: x.label, n: rows.filter((r) => x.is(r, today)).length }))].filter((x) => !x.key || x.n || quick === x.key).map((x) => (
+          <button
+            key={x.key ?? "all"}
+            type="button"
+            aria-pressed={quick === x.key}
+            onClick={() => setQuick(x.key)}
+            className={cn(
+              "inline-flex min-h-12 items-center gap-2 rounded-full border px-4 text-[16px]",
+              quick === x.key ? "border-ink bg-ink text-surface" : x.key === "late" && x.n ? "border-danger bg-surface text-danger" : "border-sand-2 bg-surface hover:border-ink-2",
+            )}
+          >
+            {x.label} <span className="num">{x.n}</span>
+          </button>
+        ))}
+      </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full max-w-sm">
           <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-5 -translate-y-1/2 text-ink-2" />
           <Input aria-label="دوّر في الجدول" placeholder={showSupplier ? "دوّر برقم العقد أو الموديل أو المورد" : "دوّر برقم العقد أو الموديل"} value={q} onChange={(e) => setQ(e.target.value)} className="ps-10" />
         </div>
-        <span className="text-ink-2">
+        <span className={cn("text-ink-2", !active && "hidden lg:inline")}>
           <span className="num">{visible.length}</span> من <span className="num">{rows.length}</span> طلب
         </span>
         {active ? (
-          <Button variant="ghost" onClick={() => { setFilters({}); setRanges({}); setQ(""); setSort(null); }}>
+          <Button variant="ghost" onClick={() => { setFilters({}); setRanges({}); setQ(""); setSort(null); setQuick(null); }}>
             امسح كل الفلاتر
           </Button>
         ) : null}
       </div>
+      {/* The server can't tell a phone from a computer: cards first, unseen on a computer until the sheet takes over. */}
+      {!wide ? (
+        <div className={cn(wide === null && "lg:invisible")} data-testid="factory-cards">
+          <RequestCards key={`${quick}`} rows={visible} suppliers={suppliers} hints={supplierHints} canEdit={canEdit} today={today} />
+        </div>
+      ) : (
       <div className="max-h-[75dvh] overflow-auto rounded-[10px] border border-sand bg-surface">
         <table className="w-full min-w-[1150px] border-collapse text-[15px]">
           <thead>
@@ -175,6 +207,7 @@ export function FactorySheet({
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { decideSignup, pendingSignups, registerSales, SIGNUP_LIMIT } from "@/domain/admin/signup";
 import { checkLogin } from "@/lib/auth/login";
-import { inboxCount, inboxItems } from "@/domain/queries/inbox";
+import { homeTodo } from "@/domain/queries/home";
+import { inboxItems } from "@/domain/queries/inbox";
 import { loc, makeUser } from "../helpers/fixtures";
 
 let bm: Actor, otherBm: Actor, admin: Actor, sales: Actor;
@@ -37,7 +38,7 @@ describe("sales register themselves (owner 2026-12-16)", () => {
 
     const items = await inboxItems(bm.id, alx.id);
     expect(items.signups.map((x) => x.id)).toContain(r.id);
-    expect(await inboxCount(bm.id, alx.id)).toBeGreaterThan(0);
+    expect((await homeTodo(bm)).find((t) => t.key === "signups")?.count).toBeGreaterThan(0);
     expect((await pendingSignups(otherBm)).map((x) => x.id)).not.toContain(r.id);
     expect((await pendingSignups(admin)).map((x) => x.id)).toContain(r.id);
 

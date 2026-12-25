@@ -15,12 +15,13 @@ const WIDE = "(min-width: 1024px)";
 export function SidePanel({ title, summary, short, children }: { title: string; summary: string; short: number; children: React.ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (ref.current && window.matchMedia(WIDE).matches) ref.current.open = true;
+    if (ref.current && (window.matchMedia(WIDE).matches || window.location.hash === "#stock-panel")) ref.current.open = true;
   }, []);
   return (
     <details
       ref={ref}
-      className="group mb-6 rounded-[10px] border border-sand bg-cream p-3 lg:sticky lg:top-4 lg:mb-0 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
+      id="stock-panel"
+      className="group mb-6 scroll-mt-20 rounded-[10px] border border-sand bg-cream p-3 lg:sticky lg:top-4 lg:mb-0 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
       data-testid="stock-panel"
     >
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">

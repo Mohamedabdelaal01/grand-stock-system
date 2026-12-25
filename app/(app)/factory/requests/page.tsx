@@ -9,7 +9,7 @@ import { waitingRequestIds } from "@/domain/factory/shared";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { can, canSeeFactory } from "@/lib/permissions";
 
-export const metadata = { title: "الطلبات" };
+export const metadata = { title: "الطلبات بالكروت" };
 
 const COLUMNS = [
   { status: "NEW", title: "جديد" },
@@ -26,7 +26,7 @@ export default async function FactoryRequestsPage({ searchParams }: { searchPara
   const chip = (id: string) => (waiting.has(id) ? <ToneBadge tone="held">العقد مستنيك</ToneBadge> : undefined);
   return (
     <>
-      <PageHeader title={v.locked && v.divisionName ? `الطلبات — ${v.divisionName}` : "الطلبات"} subtitle="العاجل الأول، وبعده الأقدم" />
+      <PageHeader title={v.locked && v.divisionName ? `الطلبات بالكروت — ${v.divisionName}` : "الطلبات بالكروت"} subtitle="العاجل الأول، وبعده الأقدم" />
       {!v.locked ? <DivisionFilter base="/factory/requests" current={v.code} divisions={v.options} /> : null}
       {rows.length === 0 ? (
         <EmptyState title="مفيش طلبات مفتوحة" />

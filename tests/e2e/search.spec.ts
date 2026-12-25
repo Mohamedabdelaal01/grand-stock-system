@@ -65,12 +65,14 @@ test("branch manager moves a piece to another showroom: the CEO accepts, sender 
 
   // Owner 2026-12-16: the receiving showroom only sees it coming; the CEO decides.
   const receiver = await login(browser, "bm.fsl");
-  await receiver.goto(url);
+  await go(receiver, url, "h1");
   await expect(receiver.getByText(/مستني موافقة مدير الشركة/)).toBeVisible();
   await expect(receiver.getByTestId("transfer-incoming")).toHaveCount(0);
 
   const ceo = await login(browser, "ceo");
-  await ceo.goto("/dashboard");
+  // The dashboard streams in: wait for the swapped-in page before reading its list (it was read
+  // twice while both copies were in the DOM).
+  await go(ceo, "/dashboard", '[data-testid="transfers-awaiting"]');
   const pending = ceo.getByTestId("transfers-awaiting").locator(`a[href="${new URL(url).pathname}"]`);
   await expect(pending).toBeVisible();
   await ceo.goto(url);

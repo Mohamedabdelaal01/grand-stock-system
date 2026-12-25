@@ -11,6 +11,8 @@ import { finishOutsideAction, orderOutsideAction } from "@/app/actions/productio
 import type { FactoryOutsideRow } from "@/domain/contracts/outside";
 import { formatDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useWide } from "@/hooks/use-wide";
+import { OutsideCards } from "./cards";
 import { DATE_COLS, EMPTY, HeaderFilter, type Range } from "./sheet";
 
 const formatSets = (n: number) => {
@@ -92,9 +94,12 @@ export function OutsideSheet({
   }, [rows, filters, ranges, sort, q]);
   const active = Object.keys(filters).length > 0 || Object.keys(ranges).length > 0 || !!q.trim() || !!sort;
   const openRows = rows.filter((r) => r.open);
+  const wide = useWide();
+  // DECISIONS 123: nothing special made now = nothing to read.
+  if (rows.length === 0) return null;
 
   return (
-    <section className="mb-6" data-testid="outside-made">
+    <section id="outside" className="mb-6 scroll-mt-20" data-testid="outside-made">
       <h2 className="mb-1 text-lg">طلبات المخصوص</h2>
       <p className="mb-3 text-[15px] text-ink-2">
         «تصنيع» في عقود جديدة: بيتعمل ويتسلّم من السيستم القديم، والسيستم بيحسبه في طاقة المصنع والموردين (الطقم بطقم، وكل قطعة بخُمس طقم)
@@ -106,10 +111,6 @@ export function OutsideSheet({
           "."
         )}
       </p>
-      {rows.length === 0 ? (
-        <p className="rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-5 text-center text-ink-2">مفيش طلبات مخصوص دلوقتي.</p>
-      ) : (
-        <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <div className="relative w-full max-w-sm">
               <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-5 -translate-y-1/2 text-ink-2" />
@@ -124,6 +125,11 @@ export function OutsideSheet({
               </Button>
             ) : null}
           </div>
+          {!wide ? (
+            <div className={cn(wide === null && "lg:invisible")}>
+              <OutsideCards rows={visible} suppliers={suppliers} hints={supplierHints} canEdit={canEdit} />
+            </div>
+          ) : (
           <div className="max-h-[60dvh] overflow-auto rounded-[10px] border border-sand bg-surface">
             <table className="w-full min-w-[1150px] border-collapse text-[15px]">
               <thead>
@@ -166,8 +172,7 @@ export function OutsideSheet({
               </tbody>
             </table>
           </div>
-        </>
-      )}
+          )}
     </section>
   );
 }

@@ -83,8 +83,3 @@ export async function inboxItems(userId: string, branchId: string) {
     agingDays: settings.reservationAgingDays,
   };
 }
-
-export async function inboxCount(userId: string, branchId: string): Promise<number> {
-  const i = await inboxItems(userId, branchId);
-  return i.holds.length + i.returns.length + i.shortages.length + i.offers.length + i.transfers.length + i.aging.length + i.signups.length + i.far.length;
-}

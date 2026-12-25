@@ -9,7 +9,7 @@ import { seedDemo } from "@/prisma/seed-demo";
 import { listAudit, actionLabel } from "@/domain/queries/audit";
 import { catalogTree } from "@/domain/queries/catalog";
 import { contractProgress, contractViews, deliverableContracts, getContract, listContracts, parseContractView } from "@/domain/queries/contracts";
-import { inboxCount, inboxItems } from "@/domain/queries/inbox";
+import { inboxItems } from "@/domain/queries/inbox";
 import { getCount, getTransfer, listCounts, listTransfers, warehouseFeed } from "@/domain/queries/ops";
 import { branchShortages, factoryDemand, getProduction, listProduction } from "@/domain/queries/production";
 import { stockCards } from "@/domain/queries/stock";
@@ -109,7 +109,6 @@ describe("contracts read model", () => {
 describe("inbox, production, stock", () => {
   it("branch manager inbox and shortages", async () => {
     const items = await inboxItems(A["bm.fsl"]!.id, A["bm.fsl"]!.locationId!);
-    expect(await inboxCount(A["bm.fsl"]!.id, A["bm.fsl"]!.locationId!)).toBeGreaterThanOrEqual(0);
     expect(items).toBeTruthy();
     for (const b of await prisma.location.findMany({ where: { type: "BRANCH" } })) await branchShortages(b.id);
   });

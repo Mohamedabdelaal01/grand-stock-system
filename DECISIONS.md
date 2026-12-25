@@ -789,6 +789,58 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     stay editable (a judgment call: they change nothing at the factory). Requests still NEW do not
     lock: the edit shrinks or cancels them as before. Cancelling the contract is unchanged.
 
+123. **Simple for every role** (owner 2026-12-22: "نسهل الاستخدام في السيستم بالكامل لكل دور … كل الحاجات
+    اللي بيتم استخدامها بشكل دوري ومتكرر برا في الجنب والباقي اللي مبيستخدمش كتير في حتة لوحدها").
+    No business rule, permission or date changes: only what is shown, where, and in which words.
+    - Menu (`lib/nav.ts`): per role `DAILY` (at most five, always in the side menu; the first four are
+      the phone's bottom tabs) and `RARE`, folded in «حاجات تانية» on a computer and on the page «المزيد»
+      (`/more`) on a phone, by subject, each with one line saying what it is for. Which page is daily
+      is a judgment call, easy to move between the two lists.
+    - Every role opens on `/home`: «مستنيك دلوقتي» (what waits for him, most urgent first, each opening
+      the list it counted), up to four big buttons for his daily work, and what to watch.
+      `/me` and `/ops` moved there and to `/more`.
+    - `/help` «إزاي أعمل…؟»: the questions each role asks, answered in a few steps using the words on
+      the buttons. A unit test fails if a button it names is no longer on any screen.
+    - A contract says where it is in one plain line (`contractStep`, one answer for the list and the
+      page), and the page starts with that line and the one button the reader needs now. Dates in
+      full, holds, edits, requests and pieces by number are folded in «تفاصيل أكتر».
+    - Contracts list: four main filters (open, ready, due soon, missing); the rest under «أكتر».
+    - Warehouse page is only «استلام بضاعة»: from the factory, from suppliers, transfers, «تصنيع خاص».
+      What is still at the suppliers is folded.
+    - Factory on a phone: a card per request with its next step as a button; the full sheet with its
+      column filters stays on a computer. Quick lists (new / working / overdue / ready) on both.
+      «خلص» and «المورد بعته» on a card ask once before saving.
+
+124. **«تصنيع» lines get what standard requests get** (owner 2026-12-22, on the open items of the gap
+    review: "اعمل اللي تشوفه صح"). DECISIONS 119 left the «تصنيع» lines out of four things that only
+    looked at production requests; all four now see both.
+    - Supplier follow-up (111): the list «تابع مع المورد» and its one line a day also carry upholstery
+      «تصنيع» lines the warehouse has not recorded as arrived, and «غيّر ميعاد التسليم» works from their
+      card (`changeDateFromOutside`, same rights and notices as `changeDateFromSupplier`). The list
+      now opens for three reasons (`SupplierDueRow.why`): the customer's day is within
+      `supplierFollowUpDays`, the supplier's own expected day is, or the day to order from the supplier
+      has come and nobody ordered («اطلبه من المورد النهارده», from `workStartDay`). The factory home
+      counts the third kind under «طلبات تتطلب من المورد» only, never twice.
+    - Suppliers report (115): a «تصنيع» line counts for its supplier from «اتطلب من المورد» (sent =
+      «المورد بعته», received = «وصل المخزن»), late against the customer's day like a request.
+    - The alert on the warehouse day (customer's day − `farReserveDays`, 84): ONE alert per contract
+      names the standard pieces nobody has and every «تصنيع» line not in the warehouse with where it
+      stands. Branch manager, sales, warehouse managers and the CEO get it; each factory division
+      that owes a line gets its own lines only.
+    - A moved customer's date also reaches the divisions that still owe a «تصنيع» line.
+    - «خلصت» on a «تصنيع» line no longer tells the branch to bring the customer's date forward: a
+      contract leaves its date only by the branch manager's own decision, and «العقد جاهز للتسليم» is
+      the notice that everything is in.
+    - Contract edit (113): outside lines can be taken off (status CANCELLED, never deleted) and
+      added in the same save as pieces, with the same reason rule and the same lock once
+      manufacturing started (122). Judgment calls: a line already ordered, finished or arrived cannot
+      be taken off; «تصنيع» is added only to a contract that waits for its date (a far contract, whose
+      pieces are not held yet) — a contract whose pieces are held is told to register a new contract,
+      so nothing sits held for the weeks the custom work takes; a displayed set added to a waiting
+      contract is made again like a new one (as at registration); a date the new work cannot meet is
+      only reported («أقرب ميعاد…»), the branch manager moves it, as for added standard pieces. The
+      factory division hears of an added or removed «تصنيع» line, the showroom of a displayed one.
+
 125. **Upholstery suppliers in the customer's date, warnings in two stages, a floor on moving a
     date earlier** (owner 2026-12-22: "اعمل اللي تشوفه صح" on two open points — "الميعاد اللي بيطلع
     للبياع مش بيحسب حمل المورد، وتأخير المورد بيبان قبل ميعاد العميل بيومين بس" and "تقديم ميعاد العقد

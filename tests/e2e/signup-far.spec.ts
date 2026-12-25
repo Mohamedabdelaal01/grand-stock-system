@@ -35,7 +35,7 @@ test("a new salesperson registers, waits, the branch manager approves, then he l
   await page.locator("#login").fill(username);
   await page.locator("#password").fill("Sales@2026");
   await page.locator("button[type=submit]").click();
-  await expect(page).toHaveURL(/\/stock/);
+  await expect(page).toHaveURL(/\/home/);
 });
 
 async function setFarDays(browser: Browser, days: number) {

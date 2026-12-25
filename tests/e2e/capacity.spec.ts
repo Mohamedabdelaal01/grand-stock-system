@@ -9,11 +9,9 @@ const shot = async (page: Page, name: string) => {
 /** Owner 2026-12-18: the wood division's daily limit (10 sets), its queue and the earliest delivery. */
 test("wood factory sees today's load and the queue, moves a request up; sales sees the earliest delivery", async ({ browser }) => {
   const wood = await login(browser, "factory.wood");
+  // On a phone the schedule is a tab of its own.
   await go(wood, "/factory", "main");
-  // Friday is the factory's day off: the card says so instead of today's load.
-  const summary = wood.getByTestId("schedule-summary-WOOD").filter({ visible: true });
-  await expect(summary).toContainText(/من 10 طقم|النهارده إجازة/);
-  await summary.click();
+  await wood.getByRole("navigation", { name: "التنقل" }).getByRole("link", { name: "جدول المصنع" }).click();
   await expect(wood).toHaveURL(/\/factory\/schedule/);
   const schedule = wood.getByTestId("schedule-WOOD").filter({ visible: true });
   await expect(schedule).toContainText("الطاقة 10 طقم في اليوم");

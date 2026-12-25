@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { ChevronDown, ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function PageHeader({
@@ -51,6 +51,23 @@ export function Section({ id, title, action, children, className }: { id?: strin
       </div>
       {children}
     </section>
+  );
+}
+
+/**
+ * DECISIONS 123: a part of the page looked at now and then, one line until it is opened. What
+ * waits for someone never goes in here.
+ */
+export function Fold({ id, title, count, open = false, children, testId }: { id?: string; title: string; count?: number; open?: boolean; children: React.ReactNode; testId?: string }) {
+  return (
+    <details id={id} open={open} data-testid={testId} className="group mb-2 scroll-mt-20 rounded-[10px] border border-sand bg-surface">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 px-4 text-[16px] font-medium [&::-webkit-details-marker]:hidden">
+        <h2 className="flex-1 text-[16px] font-medium">{title}</h2>
+        {count === undefined ? null : <span className="num min-w-7 rounded-full bg-band px-2 text-center text-[14px] leading-7">{count}</span>}
+        <ChevronDown aria-hidden className="size-5 text-ink-2 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="border-t border-sand px-3 py-3">{children}</div>
+    </details>
   );
 }
 

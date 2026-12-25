@@ -429,6 +429,35 @@ export async function changeDateFromSupplier(actor: Actor, raw: z.input<typeof s
   });
 }
 
+export const outsideDateSchema = z.object({
+  requestId: requestIdSchema,
+  itemId: uuidSchema,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "اختار الميعاد الجديد" }),
+  reason: reasonSchema,
+});
+
+/**
+ * Owner 2026-12-22 (gap review): the same for an upholstery «تصنيع» line (DECISIONS 119) the
+ * manager follows up with its supplier. The line has no request, so it is named by its own id.
+ * `applyPromisedDate` locks the contract (contract first, like every other writer); the line is
+ * read without a lock.
+ */
+export async function changeDateFromOutside(actor: Actor, raw: z.input<typeof outsideDateSchema>) {
+  assertCan(actor, "production.advance", "تغيير الميعاد من هنا لمدير الانتريهات بس");
+  const input = outsideDateSchema.parse(raw);
+  return idempotent(input.requestId, actor.id, "outside.supplier_date", async (tx) => {
+    const item = await tx.contractOutsideItem.findUnique({ where: { id: input.itemId } });
+    if (!item) throw new NotFoundError("السطر ده مش موجود");
+    if (item.kind !== "MADE" || !item.divisionId) throw new DomainError("السطر ده مش تصنيع");
+    assertDivisionAccess(actor, item.divisionId);
+    if (!(await isSupplierDivision(tx, item.divisionId))) throw new DomainError("تغيير الميعاد بعد المورد للانتريهات والركنات بس", "SUPPLIER_DIVISION");
+    if (item.status === "CANCELLED" || item.arrivedAt || item.handedOverAt) throw new DomainError("السطر ده وصل المخزن أو اتلغى");
+    const r = await applyPromisedDate(tx, actor, { contractId: item.contractId, date: input.date, reason: input.reason }, { by: "SUPPLIER", supplier: item.supplier });
+    await emit(tx, { type: "production" });
+    return { ok: true, date: r.date };
+  });
+}
+
 async function isSupplierDivision(tx: Tx, divisionId: string) {
   const d = await tx.factoryDivision.findUniqueOrThrow({ where: { id: divisionId }, select: { code: true } });
   return (supplierDivisions as readonly string[]).includes(d.code);
