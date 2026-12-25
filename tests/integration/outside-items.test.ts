@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
 import { cancelContract, createContractRequest, previewContract } from "@/domain/contracts/service";
 import { decideFarContract } from "@/domain/contracts/far";
-import { finishOutside, handOverOutside, markOutsideArrived, orderOutsideFromSupplier, outsideOnTheWay, outsideOnlyCloseSweep } from "@/domain/contracts/outside";
+import { decideOutsideDisplay, finishOutside, handOverOutside, markOutsideArrived, orderOutsideFromSupplier, outsideOnTheWay, outsideOnlyCloseSweep } from "@/domain/contracts/outside";
 import { contractState } from "@/domain/contracts/readiness";
 import { factorySheet } from "@/domain/queries/production";
 import { contractMilestones } from "@/domain/contracts/milestones";
@@ -247,11 +247,13 @@ describe("«من المعرض – خارج السيستم» lines (DECISIONS 119
       outside: [{ kind: "DISPLAY", categoryId, qty: 1, note: "ترابيزة رخام معروضة", displayLocationId: (await loc("HLW")).id }],
     });
     const n = await prisma.notification.findFirst({ where: { userId: otherBm.id, type: "contract.outside_display" } });
-    expect(n?.titleAr).toContain(c.contractNumber);
+    expect(n?.bodyAr).toContain(c.contractNumber);
     const item = await prisma.contractOutsideItem.findFirstOrThrow({ where: { contractId: c.contractId } });
     expect(item).toMatchObject({ kind: "DISPLAY", divisionId: null, status: "OPEN" });
     await expect(finishOutside(factory, { requestId: rid(), itemId: item.id })).rejects.toThrow(/مش تصنيع/);
 
+    // DECISIONS 126: another showroom's floor waits for the company manager first.
+    await decideOutsideDisplay(await makeUser("CEO"), { requestId: rid(), itemId: item.id, approve: true });
     // The last delivery needs the outside line ticked «اتسلّم» too.
     const { deliveryPlan, deliverContract } = await import("@/domain/contracts/delivery");
     const plan = await deliveryPlan(prisma, wh, c.contractId);

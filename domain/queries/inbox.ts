@@ -69,7 +69,7 @@ export async function inboxItems(userId: string, branchId: string) {
   });
   const liveOffers = offers
     .map((o) => ({ offer: o, unit: offerUnits.find((u) => u.id === o.unitId)!, line: offerLines.find((l) => l.id === o.requestLineId)! }))
-    .filter((x) => x.unit && x.line && x.unit.commitment === "FREE" && x.unit.status === "IN_STOCK" && x.line.request.status === "NEW");
+    .filter((x) => x.unit && x.line && x.unit.commitment === "FREE" && x.unit.status === "IN_STOCK" && (x.unit.location.type !== "BRANCH" || x.unit.locationId === branchId) && x.line.request.status === "NEW");
 
   return {
     holds: holds.map((h) => ({ ...h, salesName: sales.find((s) => s.id === h.requestedBy)?.nameAr ?? "" })),

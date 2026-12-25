@@ -54,10 +54,6 @@ export function categoryPieceNames(tree: CatalogTree, categoryId: string): strin
 
 const OTHER = "__other";
 
-export function ownBranchName(showrooms: Showroom[], id: string | null) {
-  return showrooms.find((s) => s.id === id)?.name ?? null;
-}
-
 export function OutsideAdder({
   tree,
   showrooms,
@@ -167,6 +163,11 @@ export function OutsideAdder({
                 </Field>
               ) : null}
             </div>
+            {kind === "DISPLAY" && !contractMakes && !remake && place && place !== ownBranchId ? (
+              <p className="mb-3 rounded-[10px] border border-held bg-held-tint px-3 py-2 text-[15px] text-held" data-testid="floor-note">
+                ده من أرضية فرع تاني: لازم مدير الشركة يوافق قبل ما العميل ياخده.
+              </p>
+            ) : null}
             {kind === "DISPLAY" && !contractMakes ? (
               <fieldset className="mb-3">
                 <legend className="mb-1 text-[15px] font-medium">العميل هياخد إيه؟</legend>

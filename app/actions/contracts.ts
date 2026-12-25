@@ -7,7 +7,7 @@ import type { ContractRequestInput } from "@/domain/contracts/schema";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
 import { decideFarContract } from "@/domain/contracts/far";
-import { handOverOutside } from "@/domain/contracts/outside";
+import { decideOutsideDisplay, handOverOutside } from "@/domain/contracts/outside";
 import { sendContractShortages } from "@/domain/contracts/shortages";
 import { borrowShortageFromDisplay } from "@/domain/contracts/borrow-shortage";
 import { resolveColorVariants } from "@/domain/catalog/colors";
@@ -64,6 +64,10 @@ export async function decideFarContractAction(input: { requestId: string; contra
 }
 export async function handOverOutsideAction(input: { requestId: string; contractId: string }) {
   return act((a) => handOverOutside(a, input));
+}
+/** DECISIONS 126: the company manager's «وافق» / «ارفض» on taking from another showroom's floor. */
+export async function decideOutsideDisplayAction(input: { requestId: string; itemId: string; approve: boolean; reason?: string }) {
+  return act((a) => decideOutsideDisplay(a, input));
 }
 export async function sendShortagesAction(input: { requestId: string; contractId: string }) {
   return act((a) => sendContractShortages(a, input));

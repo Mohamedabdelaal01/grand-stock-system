@@ -14,7 +14,7 @@ import { ToneBadge } from "@/components/domain/status-badge";
 import { useAction } from "@/hooks/use-action";
 import { useLive } from "@/components/shell/live";
 import { createContractAction, previewContractAction } from "@/app/actions/contracts";
-import { OutsideAdder, describeOutside, ownBranchName, type OutsideLine, type Showroom } from "./outside-lines";
+import { OutsideAdder, describeOutside, type OutsideLine, type Showroom } from "./outside-lines";
 import { ModelImage } from "@/components/domain/model-image";
 import { ModelSearch } from "@/components/domain/model-search";
 import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
@@ -99,8 +99,8 @@ export function ContractWizard({
           ? "اتبعت لمدير الفرع"
           : r.reservationStatus === "APPROVED"
             ? "اتسكّنت على العقد"
-            : r.borrowed
-              ? "اتبعت لمدير الفرع اللي عارض الطقم"
+            : r.borrowed || r.floorWaiting
+              ? "العقد اتسجل، ومستني موافقة مدير الشركة ياخد من الفرع التاني"
               : r.factoryRequests
                 ? "العقد اتسجل والنواقص اتبعتت للمصنع"
                 : "اتبعت لمدير الفرع",
@@ -357,7 +357,7 @@ export function ContractWizard({
                   </p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     <ToneBadge tone="transit">{o.kind === "MADE" ? "تصنيع" : "خارج السيستم"}</ToneBadge>
-                    {o.otherPlace && o.otherPlace !== ownBranchName(showrooms, ownBranchId) ? <ToneBadge tone="neutral">مدير {o.otherPlace} هيوصله إشعار</ToneBadge> : null}
+                    {o.otherPlace ? <ToneBadge tone="held">من أرضية {o.otherPlace} — مستني موافقة مدير الشركة</ToneBadge> : null}
                   </div>
                 </li>
               ))}

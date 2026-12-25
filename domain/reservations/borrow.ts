@@ -6,6 +6,8 @@
  * (`approverLocationId` = the showroom) and expire like any hold. On approval they stay where
  * they are and the customer gets them from that showroom (no transfer); its manager delivers
  * them when the whole contract is ready. Refilling the showroom is left to its manager.
+ * DECISIONS 126: this is the ONLY way a contract takes a system piece from another branch, so a
+ * piece recorded there as stock (a customer return, a piece found in a count) is offered here too.
  */
 import type { Db, Tx } from "@/lib/db";
 import type { Actor } from "@/domain/core/actor";
@@ -32,7 +34,7 @@ export async function displaySetsElsewhere(db: Db, pieces: SetPieceNeed[], excep
     SELECT l.id AS location_id, l.name_ar, l.sort, u.piece_sku_id, count(*)::int AS n
     FROM stock_units u JOIN locations l ON l.id = u.location_id
     WHERE u.piece_sku_id = ANY(${pieces.map((p) => p.pieceSkuId)}::uuid[])
-      AND u.status = 'ON_DISPLAY' AND u.commitment = 'FREE'
+      AND u.status IN ('ON_DISPLAY', 'IN_STOCK') AND u.commitment = 'FREE'
       AND l.type = 'BRANCH' AND l.is_active AND l.id <> ${exceptBranchId}::uuid
     GROUP BY l.id, l.name_ar, l.sort, u.piece_sku_id`;
   const byLoc = new Map<string, { name: string; sort: number; n: Map<string, number> }>();
@@ -68,7 +70,7 @@ export async function displayPiecesElsewhere(db: Db, pieceSkuIds: string[], exce
     JOIN piece_skus ps ON ps.id = u.piece_sku_id JOIN variants v ON v.id = ps.variant_id JOIN finishes f ON f.id = v.finish_id
     WHERE u.piece_sku_id = ANY(${[...new Set(pieceSkuIds)]}::uuid[])
       AND f.code NOT LIKE 'C-%' AND f.code <> 'X-OTHER' -- custom colours are made, never borrowed (DECISIONS 101)
-      AND u.status = 'ON_DISPLAY' AND u.commitment = 'FREE'
+      AND u.status IN ('ON_DISPLAY', 'IN_STOCK') AND u.commitment = 'FREE'
       AND l.type = 'BRANCH' AND l.is_active AND l.id <> ${exceptBranchId}::uuid
     GROUP BY l.id, l.name_ar, l.sort, u.piece_sku_id
     ORDER BY l.sort`;
@@ -91,7 +93,7 @@ export async function lockDisplayPieces(tx: Tx, pieceSkuId: string, n: number, l
     JOIN piece_skus ps ON ps.id = u.piece_sku_id JOIN variants v ON v.id = ps.variant_id JOIN finishes f ON f.id = v.finish_id
     WHERE u.piece_sku_id = ${pieceSkuId}::uuid AND u.location_id = ${locationId}::uuid
       AND f.code NOT LIKE 'C-%' AND f.code <> 'X-OTHER' -- custom colours are made, never borrowed (DECISIONS 101)
-      AND u.status = 'ON_DISPLAY' AND u.commitment = 'FREE'
+      AND u.status IN ('ON_DISPLAY', 'IN_STOCK') AND u.commitment = 'FREE'
     ORDER BY u.created_at, u.id
     LIMIT ${n}
     FOR UPDATE OF u SKIP LOCKED`;

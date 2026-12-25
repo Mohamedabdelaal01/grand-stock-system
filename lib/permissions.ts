@@ -123,7 +123,7 @@ export const ACTION_AR: Record<Action, { label: string; group: string }> = {
   "transfer.manage": { label: "يعمل نقل ويبعته", group: "النقل" },
   "transfer.receive": { label: "يستلم النقل اللي جاي له", group: "النقل" },
   "transfer.approve": { label: "يوافق أو يرفض النقل", group: "النقل" },
-  "borrow.decide": { label: "يوافق أو يرفض بيع قطع معروضة في فرع تاني", group: "النقل" },
+  "borrow.decide": { label: "يوافق أو يرفض إن فرع ياخد من أرضية فرع تاني", group: "النقل" },
   "count.scan": { label: "يعدّ في الجرد", group: "الجرد" },
   "count.manage": { label: "يفتح جلسات الجرد", group: "الجرد" },
   "count.approve": { label: "يعتمد الجرد", group: "الجرد" },

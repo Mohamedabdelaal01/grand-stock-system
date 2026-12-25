@@ -30,6 +30,7 @@ import { applyPromisedDate } from "./promised-date";
 import { DELIVERED_RELEASE_REASON, contractMachine } from "./state";
 import { farReserveFrom, isDeferred, sendFarToFactory } from "./far";
 import { approveShortages } from "./shortages";
+import { needsFloorApproval } from "./floor";
 import { cancelOutsideItems, insertOutsideItems, notifyOutsideToFactory, outsideLabel, outsideNeeds, resolveOutside, type ResolvedOutside } from "./outside";
 import {
   afterBorrowApproved,
@@ -183,7 +184,7 @@ export async function previewContract(db: Db, actor: Actor, raw: Pick<ContractRe
     far: reserveFrom ? { reserveFrom, days: settings.farContractDays } : null,
     factory: factory.map((f) => ({ ...f, tooEarly: !!promisedDay && promisedDay < f.deliveryDay })),
     earliest,
-    outside: outside.map((o) => previewOutside(o)),
+    outside: outside.map((o) => previewOutside(o, branchId)),
   };
 }
 
@@ -192,12 +193,12 @@ export interface PreviewOutside {
   kind: "MADE" | "DISPLAY";
   label: string;
   note: string;
-  /** Showroom of a «من المعرض» line that is not the contract's own (its manager is told). */
+  /** Another showroom whose floor the set is taken from: waits for the company manager (DECISIONS 126). */
   otherPlace: string | null;
 }
 
-function previewOutside(o: ResolvedOutside): PreviewOutside {
-  return { kind: o.kind, label: outsideLabel(o, o.categoryName, o.placeName), note: o.note, otherPlace: o.kind === "DISPLAY" ? o.placeName : null };
+function previewOutside(o: ResolvedOutside, branchId: string | null): PreviewOutside {
+  return { kind: o.kind, label: outsideLabel(o, o.categoryName, o.placeName), note: o.note, otherPlace: needsFloorApproval(o, branchId) ? o.placeName : null };
 }
 
 export const CUSTOM_FROM_DISPLAY = "القطع اللي بلون خاص بتتصنع في المصنع للعقد، مش بتتاخد من المعروض";
@@ -620,7 +621,7 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
               }
             : { event: "contract.shortage_needs_request" as const, wa: { params: [contractNo, short], path: link } }),
         });
-      } else if (outsideRows.length && !heldBorrowed) {
+      } else if (outsideRows.some((o) => !o.approvalRequestedAt) && !heldBorrowed) {
         await notifyUsers(tx, managers, {
           type: "contract.outside",
           titleAr: `عقد ${contractNo} اتسجّل وكله خارج السيستم`,
@@ -689,6 +690,7 @@ export async function registerContractRequest(tx: Tx, actor: Actor, input: z.out
       borrowed: heldBorrowed,
       factoryRequests,
       outside: outsideRows.length,
+      floorWaiting: outsideRows.filter((o) => o.approvalRequestedAt).length,
     };
   }
 }

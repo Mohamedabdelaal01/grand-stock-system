@@ -184,6 +184,15 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
   `stockLevels` / `restockNeeds` (`domain/production/restock.ts`) and `lowStockSweep` both use it;
   the factory page's «المخزون» panel shows it. Only `setStockTarget` (`stock.target`) changes it.
 
+## Nothing from another branch without the CEO (DECISIONS 126)
+- A contract takes by itself only from the warehouses and its own showroom (`pickFreeUnits`,
+  `freeCounts`, freed offers). Another branch's system piece, on display or in stock: a
+  DISPLAY_BORROW reservation (`borrow.decide`). A set that is not on the system (outside DISPLAY line)
+  from another showroom: `approval_requested_at` + `decideOutsideDisplay`; until approved the contract
+  is not ready (`contractState().floorWaiting`) or closable. Pure helpers in `domain/contracts/floor.ts`.
+- Any transfer leaving a showroom needs the CEO's acceptance, DELIVERY included. A new way to take
+  pieces must keep all of this.
+
 ## Outside lines (DECISIONS 119)
 - Standard models only in the contract form (`catalogTree({ standardOnly: true })`). Custom work is
   a `contract_outside_items` line (whole sets, or `pieces` [{name, qty}] labelled by `outsideWhat`) (`domain/contracts/outside.ts`): MADE («تصنيع») only takes factory

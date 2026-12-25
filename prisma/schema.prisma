@@ -1467,6 +1467,14 @@ model ContractOutsideItem {
   /// MADE: the warehouse recorded it arrived («وصل المخزن»); the contract is ready only after it.
   arrivedAt         DateTime?     @map("arrived_at") @db.Timestamptz(3)
   arrivedBy         String?       @map("arrived_by") @db.Uuid
+  /// DISPLAY from another showroom's floor: waits for the company manager (DECISIONS 126).
+  approvalRequestedAt DateTime?   @map("approval_requested_at") @db.Timestamptz(3)
+  approvedAt        DateTime?     @map("approved_at") @db.Timestamptz(3)
+  approvedBy        String?       @map("approved_by") @db.Uuid
+  /// He refused: the line is CANCELLED and the set stays on that floor.
+  rejectedAt        DateTime?     @map("rejected_at") @db.Timestamptz(3)
+  rejectedBy        String?       @map("rejected_by") @db.Uuid
+  rejectReason      String?       @map("reject_reason")
   createdBy         String        @map("created_by") @db.Uuid
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)

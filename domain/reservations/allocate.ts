@@ -8,7 +8,8 @@ import { isCustomFinishCode } from "@/domain/catalog/color-spec";
 /**
  * R1: pick and lock up to `n` free units of one piece in ONE statement with
  * FOR UPDATE SKIP LOCKED, so concurrent requests never get the same unit.
- * Source priority: warehouses first, then the contract's own branch, then other branches.
+ * Sources: the warehouses first, then the contract's own branch. Never another branch, whatever the
+ * piece's status there: that needs the CEO (DECISIONS 126, domain/reservations/borrow.ts).
  * Display pieces are used only when explicitly asked for (fromDisplay) and allowed, and only from
  * the contract's own showroom (owner 2026-12-17: another showroom's set is borrowed whole, see
  * domain/reservations/borrow.ts). Custom colour pieces are never picked (DECISIONS 101).
@@ -34,9 +35,9 @@ export async function pickFreeUnits(
       AND f.code NOT LIKE 'C-%' AND f.code <> 'X-OTHER'
       AND u.commitment = 'FREE'
       AND u.status = ANY(${statuses}::"UnitStatus"[])
-      AND l.is_active AND l.type IN ('WAREHOUSE', 'BRANCH')
-      AND (${!args.fromDisplay} OR l.id = ${args.branchId}::uuid)
-    ORDER BY CASE WHEN l.type = 'WAREHOUSE' THEN 0 WHEN l.id = ${args.branchId}::uuid THEN 1 ELSE 2 END,
+      AND l.is_active
+      AND (l.id = ${args.branchId}::uuid OR (${!args.fromDisplay} AND l.type = 'WAREHOUSE'))
+    ORDER BY CASE WHEN l.type = 'WAREHOUSE' THEN 0 ELSE 1 END,
              l.sort, u.created_at, u.id
     LIMIT ${args.n}
     FOR UPDATE OF u SKIP LOCKED`;
@@ -60,7 +61,7 @@ export const CUSTOM_MADE_MESSAGE = "القطعة دي لون خاص — بتتص
 
 /**
  * Count free units per piece (no locks) — used by previews and stock screens. With `branchId`,
- * `onDisplay` counts that showroom's display only (the only display a contract may take from).
+ * only what a contract of that branch may take by itself counts: the warehouses and its own showroom.
  */
 export async function freeCounts(
   tx: Tx,
@@ -72,7 +73,7 @@ export async function freeCounts(
   const anyBranch = !branchId;
   const rows = await tx.$queryRaw<{ piece_sku_id: string; in_stock: number; on_display: number }[]>`
     SELECT u.piece_sku_id,
-           count(*) FILTER (WHERE u.status = 'IN_STOCK')::int AS in_stock,
+           count(*) FILTER (WHERE u.status = 'IN_STOCK' AND (${anyBranch} OR l.type = 'WAREHOUSE' OR l.id = ${branchId ?? null}::uuid))::int AS in_stock,
            count(*) FILTER (WHERE u.status = 'ON_DISPLAY' AND (${anyBranch} OR l.id = ${branchId ?? null}::uuid))::int AS on_display
     FROM stock_units u JOIN locations l ON l.id = u.location_id
     WHERE u.piece_sku_id = ANY(${pieceSkuIds}::uuid[]) AND u.commitment = 'FREE'

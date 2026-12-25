@@ -22,7 +22,7 @@ const MAX_OFFERS_PER_UNIT = 10;
  */
 export async function afterRelease(tx: Tx, _actor: Actor, released: ReleasedUnit[]) {
   for (const r of released) {
-    const unit = await tx.stockUnit.findUnique({ where: { id: r.unitId }, include: { pieceSku: { include: { pieceType: true, variant: { include: { model: true, finish: true } } } } } });
+    const unit = await tx.stockUnit.findUnique({ where: { id: r.unitId }, include: { location: { select: { type: true } }, pieceSku: { include: { pieceType: true, variant: { include: { model: true, finish: true } } } } } });
     if (!unit || unit.commitment !== "FREE" || unit.status !== "IN_STOCK") continue;
     // A custom colour piece is made for its contract; a freed one is not offered (DECISIONS 101).
     if (isCustomFinishCode(unit.pieceSku.variant.finish.code)) continue;
@@ -34,6 +34,8 @@ export async function afterRelease(tx: Tx, _actor: Actor, released: ReleasedUnit
       WHERE l.piece_sku_id = ${unit.pieceSkuId}::uuid
         AND pr.purpose = 'CONTRACT' AND pr.status = 'NEW'
         AND l.qty - l.qty_received > 0
+        -- a piece in a showroom is offered to that branch only (DECISIONS 126)
+        AND (${unit.location.type !== "BRANCH"} OR pr.branch_id = ${unit.locationId}::uuid)
         -- a far contract before its reserve day takes nothing from stock (owner 2026-12-16)
         AND (c.reserve_from IS NULL OR c.far_reserved_at IS NOT NULL OR c.reserve_from <= ${cairoToday()}::date)
       ORDER BY pr.created_at, l.id
@@ -73,6 +75,10 @@ export async function acceptFreedOffer(actor: Actor, input: { requestId: string;
     if (unit.commitment !== "FREE" || unit.status !== "IN_STOCK") {
       await tx.scheduledOffer.updateMany({ where: { unitId: unit.id, status: "OPEN" }, data: { status: "TAKEN", decidedAt: new Date() } });
       throw new DomainError("القطعة اتسكّنت على عقد تاني", "OFFER_TAKEN", 409);
+    }
+    const place = await tx.location.findUniqueOrThrow({ where: { id: unit.locationId }, select: { type: true, nameAr: true } });
+    if (place.type === "BRANCH" && unit.locationId !== actor.locationId) {
+      throw new DomainError(`القطعة في ${place.nameAr} — تتاخد من فرع تاني بموافقة مدير الشركة بس`, "OTHER_BRANCH");
     }
     const line = await tx.productionRequestLine.findUnique({ where: { id: offer.requestLineId } });
     if (!line) throw new NotFoundError();
