@@ -8,8 +8,9 @@
  *   from) until the factory presses «خلصت» / «المورد بعته». The whole contract is then delivered
  *   together, never before `outsideMadeDays` (30) from the contract day.
  * - «من المعرض – خارج السيستم» (DISPLAY): a displayed piece of a model that is not on the
- *   system, sold as it is, from any showroom. No counts, no factory room, no date rule; that
- *   showroom's manager is told.
+ *   system, sold as it is, from any showroom. No counts, no factory room, no date rule. Taken from
+ *   another showroom's floor, it waits for the company manager (DECISIONS 126, `decideOutsideDisplay`):
+ *   until he approves the contract is not ready and can't be delivered or closed.
  *
  * Neither is held, received by the warehouse or scanned at delivery.
  */
@@ -21,14 +22,15 @@ import { audit } from "@/domain/core/audit";
 import { DomainError, NotFoundError } from "@/domain/core/errors";
 import { emit } from "@/domain/core/events";
 import { idempotent } from "@/domain/core/idempotency";
-import { branchManagers, factoryManagers, notifyUsers, warehouseManagers } from "@/domain/core/notify";
+import { branchManagers, factoryManagers, notifyUsers, usersWithPermission, warehouseManagers } from "@/domain/core/notify";
 import { getSettings } from "@/domain/core/settings";
 import { qtySchema, requestIdSchema, uuidSchema } from "@/domain/core/validation";
 import { outsidePieceShare, supplierDivisions } from "@/config/company";
-import { assertCan, assertOwnBranch, roleFor, scopeContracts } from "@/lib/permissions";
+import { assertCan, assertOwnBranch, can, roleFor, scopeContracts } from "@/lib/permissions";
 import { assertDivisionAccess, divisionCodeForCategory } from "@/domain/factory/divisions";
 import { pendingStart, workStartDay } from "@/domain/factory/start-day";
 import { notifyIfReadyForDelivery } from "@/domain/notifications/contract-ready";
+import { floorPending, needsFloorApproval, pendingFloorWhere } from "./floor";
 import { contractMachine } from "./state";
 import { cairoToday, dayLabel, isoOf } from "./dates";
 import type { Prisma } from "@/lib/generated/prisma/client";
@@ -165,13 +167,13 @@ export function outsideNeeds(items: Pick<ResolvedOutside, "kind" | "isPiece" | "
 }
 
 /**
- * Write a contract's outside lines (inside the registering transaction) and tell the managers of
- * other showrooms whose displayed piece was sold.
+ * Write a contract's outside lines (inside the registering transaction). A set from another
+ * showroom's floor is asked of the company manager; that showroom and the branch are told it waits.
  */
 export async function insertOutsideItems(
   tx: Tx,
   actor: Actor,
-  contract: { id: string; contractNumber: string; branchId: string; promisedDeliveryDate: Date | null },
+  contract: { id: string; contractNumber: string; branchId: string; salesUserId: string; promisedDeliveryDate: Date | null },
   items: OutsideItemInput[],
 ) {
   const resolved = await resolveOutside(tx, items);
@@ -190,6 +192,7 @@ export async function insertOutsideItems(
           pieces: r.pieces,
           note: r.note,
           displayLocationId: r.displayLocationId ?? null,
+          approvalRequestedAt: needsFloorApproval(r, contract.branchId) ? new Date() : null,
           createdBy: actor.id,
         },
       }),
@@ -202,14 +205,29 @@ export async function insertOutsideItems(
   const promised = contract.promisedDeliveryDate ? ` — ميعاد التسليم ${dayLabel(contract.promisedDeliveryDate)}` : "";
   const byPlace = new Map<string, ResolvedOutside[]>();
   for (const r of resolved) {
-    if (r.kind !== "DISPLAY" || r.displayLocationId === contract.branchId) continue;
+    if (!needsFloorApproval(r, contract.branchId)) continue;
     byPlace.set(r.displayLocationId!, [...(byPlace.get(r.displayLocationId!) ?? []), r]);
   }
   for (const [placeId, list] of byPlace) {
+    const place = list[0]!.placeName!;
+    const what = `${list.map((r) => `${r.categoryName} (${outsideWhat(r)}): ${r.note}`).join("، ")} — عقد ${contract.contractNumber}`;
+    await notifyUsers(tx, await usersWithPermission(tx, "borrow.decide"), {
+      type: "outside.floor_pending",
+      titleAr: `${branch.nameAr} عايز ياخد من أرضية ${place}`,
+      bodyAr: `${what}${promised}. وافق أو ارفض`,
+      link: "/dashboard#outside-approvals",
+    });
     await notifyUsers(tx, await branchManagers(tx, placeId), {
       type: "contract.outside_display",
-      titleAr: `قطعة معروضة عندك اتباعت في عقد ${contract.contractNumber} (${branch.nameAr})`,
-      bodyAr: `${list.map((r) => `${r.categoryName} (${outsideWhat(r)}): ${r.note}`).join("، ")}. بتتسلّم من السيستم القديم${promised}`,
+      titleAr: `${branch.nameAr} طالب طقم معروض عندك`,
+      bodyAr: `${what}. ما تسلّمهوش لحد: مستني موافقة مدير الشركة`,
+    });
+    const told = [...new Set([contract.salesUserId, ...(await branchManagers(tx, contract.branchId))])].filter((id) => id !== actor.id);
+    await notifyUsers(tx, told, {
+      type: "outside.floor_waiting",
+      titleAr: `عقد ${contract.contractNumber} مستني موافقة مدير الشركة ياخد من أرضية ${place}`,
+      bodyAr: what,
+      link: `/contracts/${contract.id}`,
     });
   }
   return created;
@@ -534,15 +552,112 @@ export async function outsideOnTheWay(actor: Actor) {
     .sort((a, b) => Number(b.finished) - Number(a.finished) || (a.promised ?? "9999").localeCompare(b.promised ?? "9999"));
 }
 
+export const decideOutsideSchema = z.object({
+  requestId: requestIdSchema,
+  itemId: uuidSchema,
+  approve: z.boolean(),
+  reason: z.string().trim().max(300).nullish(),
+});
+
+/**
+ * DECISIONS 126 (owner 2026-12-25): the company manager decides whether a branch takes a displayed
+ * set that is not on the system from another showroom's floor. Approved: the line stands and the
+ * contract goes on. Refused (with a reason): the line is CANCELLED, the set stays on that floor and
+ * the branch changes or cancels the contract.
+ */
+export async function decideOutsideDisplay(actor: Actor, raw: z.input<typeof decideOutsideSchema>) {
+  assertCan(actor, "borrow.decide", "الموافقة على إن فرع ياخد من أرضية فرع تاني لمدير الشركة بس");
+  const input = decideOutsideSchema.parse(raw);
+  const reason = input.reason ?? "";
+  if (!input.approve && reason.length < 3) throw new DomainError("اكتب سبب الرفض", "REASON_REQUIRED");
+  return idempotent(input.requestId, actor.id, "outside.floor_decide", async (tx) => {
+    const found = await tx.contractOutsideItem.findUnique({ where: { id: input.itemId }, select: { contractId: true } });
+    if (!found) throw new NotFoundError("السطر ده مش موجود");
+    // Contract row first, like a cancel or a delivery of the same contract.
+    await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${found.contractId}::uuid FOR UPDATE`;
+    const item = await lockItem(tx, input.itemId);
+    if (!floorPending(item) || item.contract.status !== "OPEN") throw new DomainError("الطلب ده اتاخد فيه قرار أو العقد اتقفل", "NOT_PENDING", 409);
+    const now = new Date();
+    await tx.contractOutsideItem.update({
+      where: { id: item.id },
+      data: input.approve ? { approvedAt: now, approvedBy: actor.id } : { status: "CANCELLED", rejectedAt: now, rejectedBy: actor.id, rejectReason: reason },
+    });
+    const [branch, place] = await Promise.all([
+      tx.location.findUniqueOrThrow({ where: { id: item.contract.branchId }, select: { nameAr: true } }),
+      tx.location.findUniqueOrThrow({ where: { id: item.displayLocationId! }, select: { nameAr: true } }),
+    ]);
+    await audit(tx, actor, input.approve ? "outside.floor_approve" : "outside.floor_reject", "contract_outside_item", item.id, { status: item.status, approved: false }, {
+      status: input.approve ? "OPEN" : "CANCELLED",
+      approved: input.approve,
+      takes: branch.nameAr,
+      from: place.nameAr,
+      reason: reason || null,
+    });
+    const what = `${item.category.nameAr} (${outsideWhat(item)}): ${item.note}`;
+    const no = item.contract.contractNumber;
+    await notifyUsers(tx, [...new Set([item.contract.salesUserId, ...(await branchManagers(tx, item.contract.branchId))])], {
+      type: input.approve ? "outside.floor_approved" : "outside.floor_rejected",
+      titleAr: input.approve ? `مدير الشركة وافق: عقد ${no} ياخد من أرضية ${place.nameAr}` : `مدير الشركة رفض: عقد ${no} مش هياخد من أرضية ${place.nameAr}`,
+      bodyAr: input.approve ? what : `${what}. السبب: ${reason}. كلّم العميل، وعدّل العقد أو الغيه`,
+      link: `/contracts/${item.contractId}`,
+    });
+    await notifyUsers(tx, await branchManagers(tx, item.displayLocationId!), {
+      type: "contract.outside_display",
+      titleAr: input.approve ? `مدير الشركة وافق: ${branch.nameAr} هياخد الطقم المعروض عندك (عقد ${no})` : `الطقم المعروض عندك فاضل معروض (عقد ${no})`,
+      bodyAr: input.approve ? `${what}. بيتسلّم من السيستم القديم${item.contract.promisedDeliveryDate ? ` — ميعاد التسليم ${dayLabel(item.contract.promisedDeliveryDate)}` : ""}` : `${what}. مدير الشركة رفض`,
+    });
+    await notifyIfReadyForDelivery(tx, item.contractId);
+    await emit(tx, { type: "contract", ids: [item.contractId], branchId: item.contract.branchId });
+    return { approved: input.approve };
+  });
+}
+
+/** The company manager's list: who takes what from whose floor (oldest first). */
+export async function floorRequestsAwaiting(actor: Actor) {
+  if (!can(actor, "borrow.decide")) return [];
+  const rows = await prisma.contractOutsideItem.findMany({
+    where: { ...pendingFloorWhere, contract: { status: "OPEN" } },
+    include: {
+      category: { select: { nameAr: true } },
+      displayLocation: { select: { nameAr: true } },
+      contract: { select: { id: true, contractNumber: true, customerName: true, promisedDeliveryDate: true, salesUserId: true, branch: { select: { nameAr: true } } } },
+    },
+    orderBy: { approvalRequestedAt: "asc" },
+    take: 100,
+  });
+  const sales = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.contract.salesUserId))] } }, select: { id: true, nameAr: true } });
+  return rows.map((r) => ({
+    id: r.id,
+    contractId: r.contract.id,
+    contractNumber: r.contract.contractNumber,
+    customerName: r.contract.customerName,
+    salesName: sales.find((u) => u.id === r.contract.salesUserId)?.nameAr ?? "",
+    branch: r.contract.branch.nameAr,
+    place: r.displayLocation!.nameAr,
+    what: `${r.category.nameAr} — ${outsideWhat(r)}`,
+    note: r.note,
+    promised: r.contract.promisedDeliveryDate ? isoOf(r.contract.promisedDeliveryDate) : null,
+  }));
+}
+
+export type FloorRequest = Awaited<ReturnType<typeof floorRequestsAwaiting>>[number];
+
 /** A contract was cancelled: its open outside lines stop (and stop taking factory room). */
 export async function cancelOutsideItems(tx: Tx, actor: Actor, contractId: string) {
   const open = await tx.contractOutsideItem.findMany({ where: { contractId, status: "OPEN" }, include: { category: true } });
   if (!open.length) return 0;
   await tx.contractOutsideItem.updateMany({ where: { id: { in: open.map((o) => o.id) } }, data: { status: "CANCELLED" } });
   await audit(tx, actor, "contract.outside_cancel", "contract", contractId, null, { items: open.map((o) => o.id) });
+  const c = await tx.contract.findUniqueOrThrow({ where: { id: contractId }, select: { contractNumber: true, branchId: true } });
+  for (const o of open.filter((x) => needsFloorApproval(x, c.branchId))) {
+    await notifyUsers(tx, await branchManagers(tx, o.displayLocationId!), {
+      type: "contract.outside_display",
+      titleAr: `الطقم المعروض عندك فاضل معروض (عقد ${c.contractNumber})`,
+      bodyAr: `العقد اتلغى — ${o.category.nameAr} (${outsideWhat(o)}): ${o.note}`,
+    });
+  }
   const made = [...new Set(open.filter((o) => o.kind === "MADE" && o.divisionId).map((o) => o.divisionId!))];
   if (made.length) {
-    const c = await tx.contract.findUniqueOrThrow({ where: { id: contractId }, select: { contractNumber: true } });
     await notifyUsers(tx, await factoryManagers(tx, made), {
       type: "contract.outside_cancelled",
       titleAr: `التصنيع الخاص لعقد ${c.contractNumber} اتلغى`,
@@ -572,6 +687,8 @@ export async function outsideToHandOver(db: Db, contractId: string) {
     note: r.note,
     /** A «تصنيع» line that has not arrived in the warehouse yet (can't be handed over). */
     making: r.kind === "MADE" && !r.arrivedAt,
+    /** A set of another showroom's floor the company manager has not approved yet (DECISIONS 126). */
+    waitsApproval: floorPending(r),
   }));
 }
 
@@ -583,6 +700,10 @@ export type OutsideHandOver = Awaited<ReturnType<typeof outsideToHandOver>>[numb
  */
 export async function handOverOutsideItems(tx: Tx, actor: Actor, contractId: string, ticked: string[]) {
   const left = await outsideToHandOver(tx, contractId);
+  const waiting = left.filter((o) => o.waitsApproval);
+  if (waiting.length) {
+    throw new DomainError(`مستني موافقة مدير الشركة: ${waiting.map((o) => o.label).join("، ")}`, "OUTSIDE_NOT_APPROVED");
+  }
   const notIn = left.filter((o) => o.making);
   if (notIn.length) {
     throw new DomainError(`لسه ما وصلش المخزن: ${notIn.map((o) => o.label).join("، ")}`, "OUTSIDE_NOT_ARRIVED");
@@ -616,6 +737,8 @@ async function closeOutsideOnly(tx: Tx, actor: Actor, contractId: string, now: D
   if (c.status !== "OPEN") return fail("العقد ده مقفول");
   if (!c.outsideItems.length || c.requirements.some((r) => r.qtyRequired > 0)) return fail("العقد ده فيه قطع استاندر، بيتسلّم من «سلّم للعميل»");
   if (c.outsideItems.some((i) => i.kind === "MADE" && i.status !== "CANCELLED" && !i.arrivedAt)) return fail("التصنيع اللي في العقد لسه ما وصلش المخزن");
+  if (c.outsideItems.some(floorPending)) return fail("مستني موافقة مدير الشركة على الطقم اللي من أرضية فرع تاني");
+  if (c.outsideItems.every((i) => i.status === "CANCELLED")) return fail("كل اللي في العقد اتلغى — عدّل العقد أو الغيه");
   if (byHand && roleFor(actor, "delivery.deliver") === "BRANCH_MANAGER") assertOwnBranch(actor, c.branchId, "العقد ده مش في فرعك");
   contractMachine.assert("OPEN", "DELIVERED");
   await tx.contract.update({ where: { id: c.id }, data: { status: "DELIVERED", deliveredAt: now } });
@@ -687,5 +810,8 @@ export async function contractOutsideItems(contractId: string) {
     doneAt: r.doneAt,
     handedOver: !!r.handedOverAt,
     arrived: !!r.arrivedAt,
+    /** DECISIONS 126: a set of another showroom's floor and the company manager's answer. */
+    floor: !r.approvalRequestedAt ? null : r.rejectedAt ? ("REJECTED" as const) : r.approvedAt ? ("APPROVED" as const) : r.status === "OPEN" ? ("PENDING" as const) : null,
+    rejectReason: r.rejectReason,
   }));
 }

@@ -868,3 +868,30 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
       2 days before the customer in both, except contracts promised at their earliest day, which
       the old rule warned on the day they were ordered (true or not) and the new one on the day
       after the supplier's day.
+
+126. **No branch takes from another branch without the company manager** (owner 2026-12-25: "لازم
+    موافقة مدير الشركة ان الفرع الفلاني هياخد من ارضية فرع تاني", then "مينفعش فرع ياخد من فرع تاني
+    اصلا الا بموافقة مدير الشركة").
+    - **Sets that are not on the system** («من المعرض – خارج السيستم») from another showroom. Before,
+      that showroom's manager was only told the set was sold. Now the line waits
+      (`approval_requested_at`): the company manager (permission `borrow.decide`) gets a notification
+      and a card on «لوحة الأرقام», «فرع … هياخد من أرضية فرع …», with «وافق» / «ارفض» (reason
+      required), also on the contract page. Until he answers the contract is not ready, can't be
+      delivered or closed by hand, and housekeeping does not close it on the customer's day.
+      Refused: the line is CANCELLED with his reason, the set stays on display, and the branch
+      changes or cancels the contract (an outside-only contract left with nothing stays open for
+      that; it is never closed as delivered). There is no time limit, unlike a hold: nothing else is
+      blocked, and it stays on his counter. A set from the contract's own showroom, and one that is made
+      again («يتعمله جديد زيه»), ask nobody: nothing leaves another branch.
+      The migration puts sets already waiting on open contracts on his list too.
+    - **System pieces.** Display pieces already needed him (93). Three ways did not:
+      1. a piece recorded as stock (not display) in another showroom — a customer return, a piece
+         found in a count — was the last choice of the automatic hold (`pickFreeUnits`: registration,
+         «سكّن من المخزون», a far contract's reserve day). Now only the warehouses and the contract's
+         own showroom count; the piece is offered under «من معرض تاني» and goes through the same request;
+      2. such a piece, once freed, was offered to every branch short of it (R8). Now only to the
+         branch it stands in; an older offer is hidden and refused;
+      3. a transfer with reason DELIVERY skipped the acceptance. The form never sends that reason,
+         but the server took it. Anything leaving a showroom now needs him.
+    - Unchanged: the warehouse's own stock is open to every branch, and a transfer from the warehouse
+      to a showroom asks him as before.

@@ -1,5 +1,6 @@
 import type { Db } from "@/lib/db";
 import type { ProductionStatus, UnitStatus } from "@/lib/generated/prisma/enums";
+import { pendingFloorWhere } from "./floor";
 import { requirementStatus } from "./requirements";
 import { cairoToday, dayLabel, isoOf } from "./dates";
 
@@ -72,6 +73,8 @@ export interface ContractState {
    * ready, and can't be delivered, until each one arrived («وصل المخزن»).
    */
   outsideWaiting: number;
+  /** DECISIONS 126: sets of another showroom's floor the company manager has not approved yet. */
+  floorWaiting: number;
 }
 
 const OPEN: ProductionStatus[] = ["NEW", "IN_PROGRESS", "READY"];
@@ -80,7 +83,7 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
   const out = new Map<string, ContractState>();
   const ids = [...new Set(contractIds)];
   if (!ids.length) return out;
-  const [contracts, reqs, allocs, requests, borrowHolds, outside] = await Promise.all([
+  const [contracts, reqs, allocs, requests, borrowHolds, outside, floor] = await Promise.all([
     db.contract.findMany({ where: { id: { in: ids } }, select: { id: true, contractNumber: true, branchId: true, promisedDeliveryDate: true } }),
     requirementStatus(db, ids),
     db.allocation.findMany({
@@ -114,6 +117,10 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
     db.contractOutsideItem.findMany({
       where: { contractId: { in: ids }, kind: "MADE", status: { not: "CANCELLED" }, arrivedAt: null, handedOverAt: null },
       select: { contractId: true, status: true },
+    }),
+    db.contractOutsideItem.findMany({
+      where: { ...pendingFloorWhere, contractId: { in: ids } },
+      select: { contractId: true, displayLocation: { select: { nameAr: true } } },
     }),
   ]);
 
@@ -173,9 +180,11 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
     const outsideWaiting = mine.length;
     if (mine.some((o) => o.status === "OPEN")) waits.push(`مستني التصنيع الخاص يخلص (${mine.filter((o) => o.status === "OPEN").length})`);
     if (mine.some((o) => o.status === "DONE")) waits.push(`التصنيع الخاص خلص — مستني يوصل المخزن (${mine.filter((o) => o.status === "DONE").length})`);
+    const floorMine = floor.filter((o) => o.contractId === c.id);
+    if (floorMine.length) waits.push(`مستني موافقة مدير الشركة ياخد من أرضية ${[...new Set(floorMine.map((o) => o.displayLocation!.nameAr))].join(" و")}`);
     const allReserved = owed > 0 && rows.every((r) => Math.max(0, r.qtyRequired - r.qtyDelivered) === r.qtyReserved);
     // DECISIONS 93: pieces may sit in several places; each place hands over its own part.
-    const ready = allReserved && inTransit === 0 && outsideWaiting === 0;
+    const ready = allReserved && inTransit === 0 && outsideWaiting === 0 && floorMine.length === 0;
 
     const expectedUnknown = short > 0 || divisions.some((d) => d.missingDate);
     let expectedComplete: string | null = owed > 0 ? today : null;
@@ -190,7 +199,7 @@ export async function contractStates(db: Db, contractIds: string[], today = cair
     out.set(c.id, {
       contractId: c.id, contractNumber: c.contractNumber, branchId: c.branchId, promised,
       owed, reserved, held, short, inProduction, units, inTransit, locationIds, divisions,
-      ready, waits: ready ? [] : waits, expectedComplete, expectedUnknown, late, shared, outsideWaiting,
+      ready, waits: ready ? [] : waits, expectedComplete, expectedUnknown, late, shared, outsideWaiting, floorWaiting: floorMine.length,
     });
   }
   return out;

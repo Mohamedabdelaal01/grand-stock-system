@@ -7,6 +7,7 @@ import { expireOverdueFor } from "@/domain/contracts/service";
 import { isDomainError } from "@/domain/core/errors";
 import { PageHeader, Section, Code } from "@/components/domain/page";
 import { contractOutsideItems } from "@/domain/contracts/outside";
+import { FloorDecision } from "@/components/domain/floor-requests";
 import { ContractProgress } from "@/components/domain/contract-progress";
 import { ContractBadge, ProductionBadge, ReservationBadge, UnitStatusBadge, ReworkBadge, ToneBadge } from "@/components/domain/status-badge";
 import { ConfirmAction } from "@/components/domain/confirm-action";
@@ -101,7 +102,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const placed = state?.units.filter((u) => u.status !== "IN_TRANSIT") ?? [];
   const deliverAs = roleFor(actor, "delivery.deliver");
   // The old system handed it over: the warehouse or the branch's manager closes it here.
-  const canHandOverOutside = open && outsideOnly && (deliverAs === "WAREHOUSE_MANAGER" || (deliverAs === "BRANCH_MANAGER" && actor.locationId === c.branchId));
+  const canHandOverOutside = open && outsideOnly && outside.some((o) => o.status !== "CANCELLED") && !outside.some((o) => o.floor === "PENDING") && (deliverAs === "WAREHOUSE_MANAGER" || (deliverAs === "BRANCH_MANAGER" && actor.locationId === c.branchId));
   const holdsPlace = placed.some((u) =>
     deliverAs === "WAREHOUSE_MANAGER" ? u.locationType === "WAREHOUSE" : deliverAs === "BRANCH_MANAGER" && u.locationId === actor.locationId,
   );
@@ -305,8 +306,12 @@ export default async function ContractPage({ params, searchParams }: { params: P
               <li key={o.id} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium">{o.label}</p>
-                  <ToneBadge tone={o.status === "DONE" ? "done" : o.status === "CANCELLED" ? "cancelled" : o.kind === "MADE" ? "prod" : "display"}>
-                    {o.handedOver
+                  <ToneBadge tone={o.floor === "PENDING" ? "held" : o.status === "DONE" ? "done" : o.status === "CANCELLED" ? "cancelled" : o.kind === "MADE" ? "prod" : "display"}>
+                    {o.floor === "PENDING"
+                      ? "مستني موافقة مدير الشركة"
+                      : o.floor === "REJECTED"
+                      ? "مدير الشركة رفض"
+                      : o.handedOver
                       ? "اتسلّم"
                       : o.arrived
                       ? "وصل المخزن"
@@ -320,6 +325,8 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   </ToneBadge>
                 </div>
                 <p className="text-[15px]">{o.note}</p>
+                {o.floor === "REJECTED" ? <p className="text-[15px] text-danger">السبب: {o.rejectReason}</p> : null}
+                {o.floor === "PENDING" && can(actor, "borrow.decide") ? <FloorDecision itemId={o.id} label={o.label} /> : null}
                 {canMarkArrived && o.kind === "MADE" && o.status !== "CANCELLED" && !o.arrived && !o.handedOver ? (
                   <div className="mt-2" data-testid="outside-arrived">
                     <ConfirmAction

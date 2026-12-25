@@ -21,6 +21,7 @@ import { PushSetup } from "@/components/domain/push-setup";
 import { myPush } from "@/domain/queries/push";
 import { timeMachineState } from "@/domain/admin/time-machine";
 import { weekdayLabel } from "@/domain/contracts/dates";
+import { pendingFloorWhere } from "@/domain/contracts/floor";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -61,6 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   if (can(user, "borrow.decide")) {
     badges["/dashboard"] = (badges["/dashboard"] ?? 0) + (await prisma.reservation.count({ where: { status: "PENDING", source: "DISPLAY_BORROW", holdExpiresAt: { gt: new Date() } } }));
+    badges["/dashboard"] += await prisma.contractOutsideItem.count({ where: { ...pendingFloorWhere, contract: { status: "OPEN" } } });
   }
 
   return (

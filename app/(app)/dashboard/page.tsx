@@ -9,6 +9,8 @@ import { whatsappCeoCard } from "@/domain/queries/whatsapp";
 import { factoryByDivision, recentPartialApprovals } from "@/domain/queries/factory-dashboard";
 import { dayLabel } from "@/domain/contracts/dates";
 import { borrowsAwaitingApproval, transfersAwaitingApproval } from "@/domain/queries/ops";
+import { floorRequestsAwaiting } from "@/domain/contracts/outside";
+import { FloorRequests } from "@/components/domain/floor-requests";
 import { ConfirmAction } from "@/components/domain/confirm-action";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { decideReservationAction } from "@/app/actions/contracts";
@@ -33,8 +35,8 @@ function N({ v, href }: { v: number; href: string }) {
 export default async function DashboardPage() {
   const actor = await requireActor();
   if (!can(actor, "dashboard.view")) redirect("/");
-  const [d, backup, quality, returns, wa, factory, partials, transfers, borrows] = await Promise.all([
-    ceoDashboard(actor), getBackupStatus(), can(actor, "quality.view") ? qualitySummary(actor) : null, returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(), transfersAwaitingApproval(actor), borrowsAwaitingApproval(actor),
+  const [d, backup, quality, returns, wa, factory, partials, transfers, borrows, floor] = await Promise.all([
+    ceoDashboard(actor), getBackupStatus(), can(actor, "quality.view") ? qualitySummary(actor) : null, returnsSummary(actor), whatsappCeoCard(), factoryByDivision(), recentPartialApprovals(), transfersAwaitingApproval(actor), borrowsAwaitingApproval(actor), floorRequestsAwaiting(actor),
   ]);
   const now = new Date();
   const pct = d.countAccuracy === null ? "—" : `${formatNumber(Math.round(d.countAccuracy * 1000) / 10)}%`;
@@ -78,6 +80,8 @@ export default async function DashboardPage() {
           </ul>
         </Section>
       ) : null}
+
+      <FloorRequests rows={floor} />
 
       {transfers.length ? (
         <Section title={`نقل مستني موافقتك (${transfers.length})`}>

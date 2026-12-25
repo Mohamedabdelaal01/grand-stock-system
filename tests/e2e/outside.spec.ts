@@ -143,3 +143,59 @@ test("a contract with only «من المعرض» is closed with «اتسلّم �
   );
   expect(row).toEqual({ status: "DELIVERED", handed: true });
 });
+
+/** DECISIONS 126: a set from another showroom's floor waits for the company manager's button. */
+test("a set from another showroom's floor is taken only after the CEO approves", async ({ browser }) => {
+  const [living] = await sql<{ id: string }>("SELECT id FROM categories WHERE name_ar = 'انتريهات'");
+  const [hlw] = await sql<{ id: string; name_ar: string }>("SELECT id, name_ar FROM locations WHERE code = 'HLW'");
+  const bm = await login(browser, "bm.mad");
+  const main = bm.locator("main").filter({ visible: true });
+  const register = async (note: string) => {
+    await go(bm, "/contracts/new", "#cn");
+    const number = uniq("FLR");
+    await bm.locator("#cn").fill(number);
+    await bm.locator("#cname").fill("عميل المعروض");
+    await bm.locator("#cphone").fill("01012345678");
+    await bm.getByRole("button", { name: "التالي: القطع" }).click();
+    await bm.getByRole("radio", { name: "من المعرض – خارج السيستم" }).click();
+    await bm.locator("#out-cat").selectOption(living!.id);
+    await expect(bm.getByTestId("floor-note")).toHaveCount(0); // his own showroom
+    await bm.locator("#out-place").selectOption(hlw!.id);
+    await expect(bm.getByTestId("floor-note")).toBeVisible();
+    await bm.locator("#out-qty").fill("1");
+    await bm.locator("#out-note").fill(note);
+    await bm.getByTestId("outside-form").getByRole("button", { name: "ضيف للعقد" }).click();
+    await bm.getByRole("button", { name: "التالي: مراجعة" }).click();
+    await expect(bm.getByTestId("outside-review")).toContainText("مستني موافقة مدير الشركة");
+    await pickPromised(bm, 3);
+    await bm.getByRole("button", { name: /سجّل/ }).first().click();
+    await expect(bm).toHaveURL(/\/contracts\/[0-9a-f-]+/);
+    await expect(main.getByTestId("contract-outside")).toContainText("مستني موافقة مدير الشركة");
+    await expect(main.getByTestId("outside-hand-over")).toHaveCount(0);
+    return { number, url: new URL(bm.url()).pathname };
+  };
+  const yes = await register("ركنة رمادي معروضة");
+  await shot(bm, "08-floor-waiting");
+  const no = await register("انتريه بيج معروض");
+
+  const ceo = await login(browser, "ceo");
+  await go(ceo, "/dashboard", "#outside-approvals");
+  const card = (n: string) => ceo.getByTestId("floor-request").filter({ hasText: n });
+  await expect(card(yes.number)).toContainText(`هياخد من أرضية ${hlw!.name_ar}`);
+  await shot(ceo, "09-ceo-floor-requests");
+  await confirm(ceo, "وافق", "وافق", card(yes.number));
+  await expect(card(yes.number)).toHaveCount(0);
+  await card(no.number).getByRole("button", { name: "ارفض" }).click();
+  const dialog = ceo.getByRole("dialog");
+  await dialog.locator("textarea").fill("محجوز لعميل تاني");
+  await dialog.getByRole("button", { name: "ارفض", exact: true }).click();
+  await expect(card(no.number)).toHaveCount(0);
+
+  await go(bm, no.url, "[data-testid=\"contract-outside\"]");
+  await expect(main.getByTestId("contract-outside")).toContainText("محجوز لعميل تاني");
+  await expect(main.getByTestId("outside-hand-over")).toHaveCount(0);
+  await shot(bm, "10-floor-refused");
+  await go(bm, yes.url, "[data-testid=\"contract-outside\"]");
+  await confirm(bm, "اتسلّم للعميل", "اتسلّم", main.getByTestId("outside-hand-over"));
+  await expect(bm.getByText("العقد اتقفل — اتسلّم للعميل")).toBeVisible();
+});
