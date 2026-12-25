@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { outsideLabel } from "@/domain/contracts/outside";
 import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth/session";
 import { inboxItems } from "@/domain/queries/inbox";
@@ -75,6 +76,11 @@ export default async function InboxPage() {
                   {c.lines.map((l) => (
                     <li key={l.id}>
                       {l.variant.model.nameAr} {l.variant.finish.nameAr} — {l.kind === "SET" ? "طقم" : "قطعة"} × <span className="num">{l.qty}</span>
+                    </li>
+                  ))}
+                  {c.outsideItems.map((o) => (
+                    <li key={o.id}>
+                      {outsideLabel(o, o.category.nameAr, o.displayLocation?.nameAr)} <span className="text-ink-2">({o.note}) — خارج السيستم</span>
                     </li>
                   ))}
                 </ul>

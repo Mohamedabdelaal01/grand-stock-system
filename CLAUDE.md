@@ -135,7 +135,11 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Starting a request (→ IN_PROGRESS) needs an expected ready date. Coordination rules live in
   `domain/factory/coordination.ts` (`evaluateCoordination` after anything that moves a request or
   the promised date; `coordinationSweep` in housekeeping) and fire once per rule via the
-  contract columns `waiting_notified_on`, `risk_notified_at`, `dates_gap_key`.
+  contract columns `waiting_notified_on`, `risk_notified_at`, `late_notified_at`, `dates_gap_key`.
+  promise_at_risk has two stages, each once per slip and always through `raiseRisk` (DECISIONS 121,
+  125): early «ممكن يتأخر» against `warehouseBy` (never before `earliest_when_promised`) and late
+  «هيتأخر» after the customer's day. The daily sweep also plans work with no date yet (wood queue;
+  upholstery not ordered: `supplierPlan`). dates_gap fires once per contract.
 - Another showroom's display (DECISIONS 93): pieces or whole sets, DISPLAY_BORROW hold, the CEO
   decides (`borrow.decide`); approved pieces stay in that showroom (no transfer), its manager sees
   the contract (`scopeContracts`) and delivers them. Contract page: `borrowShortageFromDisplay`.
@@ -157,17 +161,49 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 - Queue order changes only through `moveInQueue` (`production.reorder`, NEW requests, same
   priority). Limits live in settings `factoryDailySets` / `factoryOffDays` (0 = no queue).
 
+## Demo time machine (DECISIONS 120)
+- `domain/core/clock.ts`: with env TIME_MACHINE=on (never on the production domain) the global `Date`
+  is shifted by app_settings `clockOffsetMs` (a coming day starts at noon Cairo). Use `new Date()` / `cairoToday()` as usual (they
+  follow it); use `realNow()` only for the time machine itself. Set only through `setToday`.
+
 ## Delivery dates (DECISIONS 101)
 - The promised date is picked on the contract review, never before `previewContract().earliest`
   (`domain/contracts/earliest.ts`, enforced again in `createContractRequest`). Tests run with the
   lead days and the wood queue at 0 (global-setup); `earliest-delivery.test.ts` turns them on.
 - Custom colour finishes (`isCustomFinishCode`: C-… / X-OTHER) are never taken from stock or a
   showroom: keep that filter in any new unit picker.
+- Upholstery (DECISIONS 125): the earliest day also waits behind the model's supplier when he has a
+  weekly number (`supplierPlan` / `supplierFinishIfAdded`: what he has + NEW requests still to be
+  ordered from him). No supplier on the model, or no weekly number: the lead days only.
+- A first date, or a date moved earlier, stops at `promisedDateFloor` (`domain/contracts/date-floor.ts`,
+  inside `applyPromisedDate`; later is always free). Registration and that floor write
+  `contracts.earliest_when_promised`; nothing else does.
 
 ## Stock target (DECISIONS 109)
 - A model's target sets in the main warehouse = `variants.stock_target_sets ?? lowStockSets`.
   `stockLevels` / `restockNeeds` (`domain/production/restock.ts`) and `lowStockSweep` both use it;
   the factory page's «المخزون» panel shows it. Only `setStockTarget` (`stock.target`) changes it.
+
+## Nothing from another branch without the CEO (DECISIONS 126)
+- A contract takes by itself only from the warehouses and its own showroom (`pickFreeUnits`,
+  `freeCounts`, freed offers). Another branch's system piece, on display or in stock: a
+  DISPLAY_BORROW reservation (`borrow.decide`). A set that is not on the system (outside DISPLAY line)
+  from another showroom: `approval_requested_at` + `decideOutsideDisplay`; until approved the contract
+  is not ready (`contractState().floorWaiting`) or closable. Pure helpers in `domain/contracts/floor.ts`.
+- Any transfer leaving a showroom needs the CEO's acceptance, DELIVERY included. A new way to take
+  pieces must keep all of this.
+
+## Outside lines (DECISIONS 119)
+- Standard models only in the contract form (`catalogTree({ standardOnly: true })`). Custom work is
+  a `contract_outside_items` line (whole sets, or `pieces` [{name, qty}] labelled by `outsideWhat`) (`domain/contracts/outside.ts`): MADE («تصنيع») only takes factory
+  room (`countingOutsideWhere`; wood queue in `divisionSchedule`, supplier week in `supplierLoads`)
+  until `finishOutside`; DISPLAY («من المعرض – خارج السيستم») only tells the showroom. Neither has
+  units, holds or scans; the contract's last delivery ticks them «اتسلّم» (`deliveryPlan().outside`,
+  `outsideIds`), an all-outside contract closes with `handOverOutside`. A MADE line moves the whole
+  contract to `outsideMadeDays`. DISPLAY is whole sets only. A MADE line must be marked «وصل المخزن»
+  (`markOutsideArrived`) before the contract is ready (`contractState().outsideWaiting`) or handed over.
+- Start day (`domain/factory/start-day.ts`): far-contract requests and MADE lines start at customer's
+  day − `farReserveDays` − lead days; `planQueue` items take `notBefore`. Don't plan them from today.
 
 ## Reports (DECISIONS 96)
 - Each report is a builder in `domain/reports/<kind>.ts` returning a `ReportDoc` (tiles, views,
@@ -196,6 +232,8 @@ E2E: `PW_CHROMIUM` can point at a local Chromium; `tests/e2e/server.sh` owns the
 ## Contract edit, maintenance, supplier and performance reports (DECISIONS 113–116)
 - `editContract` (`domain/contracts/edit.ts`) is the only way pieces leave an open contract short of
   cancelling; additions reuse `registerContractRequest`. Each save appends a `contract_changes` row.
+  Pieces lock once the contract is in manufacturing (`manufacturingStarted`, DECISIONS 122): only
+  the customer's name and phone change after that.
 - Maintenance (`domain/maintenance/*`): `recordMaintenance` / `scheduleMaintenance` /
   `completeMaintenance` / `cancelMaintenance` through `maintenanceMachine`; reads scoped by
   `scopeMaintenance`. The factory hears of a defect without customer data.

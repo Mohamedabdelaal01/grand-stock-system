@@ -7,13 +7,15 @@ import type { ContractRequestInput } from "@/domain/contracts/schema";
 import { approvePartialDelivery, checkDeliveryScan, deliverContract } from "@/domain/contracts/delivery";
 import { acceptFreedOffer, dismissFreedOffer } from "@/domain/production/offers";
 import { decideFarContract } from "@/domain/contracts/far";
+import { decideOutsideDisplay, handOverOutside } from "@/domain/contracts/outside";
 import { sendContractShortages } from "@/domain/contracts/shortages";
 import { borrowShortageFromDisplay } from "@/domain/contracts/borrow-shortage";
 import { resolveColorVariants } from "@/domain/catalog/colors";
 import type { ColorPart } from "@/domain/catalog/color-spec";
 import { editContract, type EditContractInput } from "@/domain/contracts/edit";
+import { promisedDateFloorFor } from "@/domain/contracts/date-floor";
 
-export async function previewContractAction(input: Pick<ContractRequestInput, "lines"> & { requestId: string; promisedDeliveryDate?: string | null }) {
+export async function previewContractAction(input: Pick<ContractRequestInput, "lines" | "outside"> & { requestId: string; promisedDeliveryDate?: string | null }) {
   return act((a) => previewContract(prisma, a, input), []);
 }
 /** Contract, production and opening-balance forms: the model in the typed colours, created on first use. */
@@ -38,7 +40,7 @@ export async function borrowShortageAction(input: { requestId: string; contractI
 export async function checkDeliveryScanAction(input: { requestId: string; contractId: string; scan: string }) {
   return act((a) => checkDeliveryScan(a, input), []);
 }
-export async function deliverContractAction(input: { requestId: string; contractId: string; unitIds: string[]; byHand?: string[]; handedBy?: string | null; shippedBy?: string | null }) {
+export async function deliverContractAction(input: { requestId: string; contractId: string; unitIds: string[]; byHand?: string[]; handedBy?: string | null; shippedBy?: string | null; outsideIds?: string[] }) {
   return act((a) => deliverContract(a, input));
 }
 export async function approvePartialDeliveryAction(input: { requestId: string; contractId: string; unitIds: string[]; reason: string }) {
@@ -53,8 +55,19 @@ export async function dismissOfferAction(input: { requestId: string; offerId: st
 export async function updatePromisedDateAction(input: { requestId: string; contractId: string; date: string; reason: string }) {
   return act((a) => updatePromisedDate(a, input));
 }
+/** DECISIONS 125: how far forward the date may come (read-only, for the dialog). */
+export async function promisedDateFloorAction(input: { contractId: string }) {
+  return act((a) => promisedDateFloorFor(a, input.contractId), []);
+}
 export async function decideFarContractAction(input: { requestId: string; contractId: string; approve: boolean; reason?: string }) {
   return act((a) => decideFarContract(a, input));
+}
+export async function handOverOutsideAction(input: { requestId: string; contractId: string }) {
+  return act((a) => handOverOutside(a, input));
+}
+/** DECISIONS 126: the company manager's «وافق» / «ارفض» on taking from another showroom's floor. */
+export async function decideOutsideDisplayAction(input: { requestId: string; itemId: string; approve: boolean; reason?: string }) {
+  return act((a) => decideOutsideDisplay(a, input));
 }
 export async function sendShortagesAction(input: { requestId: string; contractId: string }) {
   return act((a) => sendContractShortages(a, input));

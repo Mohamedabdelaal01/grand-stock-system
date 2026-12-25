@@ -116,7 +116,8 @@ export async function createTransfer(actor: Actor, raw: z.input<typeof createTra
     }
     assertSender(actor, from);
     const reason = input.reason ?? (to.type === "BRANCH" ? "DISPLAY" : "REBALANCE");
-    const needsAcceptance = reason !== "DELIVERY";
+    // DECISIONS 126: nothing leaves a showroom without the CEO, whatever the reason.
+    const needsAcceptance = reason !== "DELIVERY" || from.type === "BRANCH";
     if (needsAcceptance && !input.pieces.length && !input.scans.length) throw new DomainError("اختار القطع اللي هتتنقل");
     const t = await tx.transfer.create({
       data: {
@@ -232,7 +233,7 @@ export async function dispatchTransfer(actor: Actor, input: { requestId: string;
     const units = await lockUnits(tx, t.items.map((i) => i.unitId));
     for (const u of units) {
       if (u.locationId !== t.fromLocationId) throw new DomainError(`القطعة ${u.serial} مبقتش في ${t.fromLocation.nameAr}`);
-      if (t.needsAcceptance && u.commitment !== "FREE") {
+      if (t.needsAcceptance && t.reason !== "DELIVERY" && u.commitment !== "FREE") {
         throw new DomainError(`القطعة ${u.serial} اتحجزت على عقد بعد ما اتعمل النقل — الغي النقل واعمل واحد جديد`);
       }
       await moveUnit(tx, actor, u, "TRANSFER_DISPATCH", { toLocationId: transit.id, refType: "transfer", refId: t.id, note: t.code });

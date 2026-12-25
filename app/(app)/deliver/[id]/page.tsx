@@ -72,6 +72,7 @@ export default async function DeliverPage({ params }: { params: Promise<{ id: st
                 contractId={c.id}
                 units={plan.units.map((u) => ({ unitId: u.unitId, serial: u.serial, piece: u.piece, bin: places.get(u.unitId)?.bin ?? null, parts: (places.get(u.unitId)?.parts ?? []).map((p: { note: string }) => p.note) }))}
                 partial={!!plan.approvalId}
+                outside={plan.outside}
                 staff={deliveryStaff}
                 shippers={shippers}
               />

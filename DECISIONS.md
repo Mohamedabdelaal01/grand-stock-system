@@ -699,3 +699,199 @@ Defaults and judgment calls made while building, so nobody has to rediscover the
     LIVING-CALIVAR, LIVING-NERO; محمد علي — LIVING-NINJA, LIVING-NEW-WARDA; CORNER-BASMA by hand.
     Open NEW upholstery requests with no supplier take their model's. A database seeded later
     from scratch starts without them (set them in the catalog).
+
+119. **Standard only: custom work stays in the old system, the new one counts its factory room**
+    (owner 2026-12-21: "السيستم دا للاستاندرات فقط … يتحسبو في الانتاج بس انها بتاخد مساحة من
+    قدرة المصنع … هيسلموها من السيستم القديم اللي هو الشيت"). The contract form (new and edit)
+    offers no «لون خاص» and lists no custom-colour variants (`catalogTree({ standardOnly })`); the
+    service still accepts old custom variants. A contract may carry outside lines
+    (`contract_outside_items`, `domain/contracts/outside.ts`):
+    - «تصنيع» (MADE): category, whole sets (qty) or pieces picked with a count each (owner: "اختار
+      القطع وعدد كل واحدة"; names from the category's models plus one typed «قطعة تانية», stored
+      in `pieces` jsonb, qty = their total), note. Never held, received or delivered. It takes
+      room in its division — wood: the daily queue (`divisionSchedule`, a set = 1, a piece = a
+      fifth, `outsidePieceShare`); upholstery: the supplier's week once the upholstery manager
+      picks him and presses «اتطلب من المورد» (`orderOutsideFromSupplier`, `supplierLoads`) — from
+      the moment the contract counts (near contract at once; far one after its branch manager's
+      approval) until «خلصت» / «المورد بعته» (`finishOutside`). Owner: "لو في العقد حتة تصنيع خاص
+      هيبقي تسليم العقد كله بعد ٣٠ يوم": the earliest delivery of the whole contract is
+      `outsideMadeDays` (30, admin settings) from the contract day.
+    - «من المعرض – خارج السيستم» (DISPLAY): a displayed set of a model not on the system, sold as
+      it is, whole sets only (owner: "مينفعش يستلم المعروض قطع بيستلمه طقم كامل"), from the own or any other showroom (owner: "تبقي موجودة في كل الفروع و مش موجود عدد
+      ليها … ويقدر معرض ياخدها من معرض تاني"). No count, no factory room, no date rule; another
+      showroom's manager is told. Closed with the contract's delivery. Owner ("مهو كدا هيفضل ممسوك ٣٠
+      يوم مش هينفع … بيتطلبلها امر تصنيع … بتخلص في ١٥ يوم"): a displayed piece is never held while
+      the contract waits. In a contract with «تصنيع», or when sales picks «يتعمله جديد زيه», it is
+      stored as «تصنيع» («زي المعروض في …», `resolveOutside`), the display stays and its manager is
+      not told; alone it moves the contract to `displayRemakeDays` (15). Taken as it is, the
+      contract's date can't be past `farContractDays`.
+    Owner ("وانا بسلم العقد مظهرليش المنتج التاني اللي برا السيستم"): the delivery that completes
+    the contract lists its outside lines and each must be ticked «اتسلّم» (`handOverOutsideItems`,
+    `handed_over_at`); a contract that is all outside lines is closed from its page with
+    «اتسلّم للعميل» (`handOverOutside`, warehouse or the branch's manager) once nothing is left to
+    make, or by housekeeping on its day. The factory page shows them as «طلبات المخصوص», a sheet
+    like the requests sheet (now «طلبات الفروع الاستاندر»): same column filters, supplier column for
+    انتريهات وركنات, status «خلصت» / «المورد بعته» (`factoryOutsideItems`); «طلبات التصنيع» has two
+    tabs, «طلبات الاستاندر» and «طلبات المخصوص» (`outsideRequests`, scoped like contracts). No
+    customer data. Cancelling the contract cancels them. A contract with outside lines only owes the warehouse nothing (neither "ناقصة" nor
+    "جاهزة"); housekeeping closes it DELIVERED on its promised day once every «تصنيع» line arrived.
+    Owner 2026-12-21 (gap review, "اعمل اللي انت اقترحته"): everything in a contract is in the
+    warehouse `farReserveDays` (3) before the customer's day, and not weeks earlier.
+    - Start day (`domain/factory/start-day.ts`, `workStartDay`): customer's day − `farReserveDays` −
+      the lead days of the work (wood standard / wood custom / upholstery). It applies to NEW
+      requests of far contracts and to every «تصنيع» line. The wood queue (`planQueue` `notBefore`)
+      plans them from that day, so they take no room before it and near work fills the days
+      before; the schedule lists the queue by start day. The sheets show «اطلبه من المورد يوم …»
+      (`SheetRow.startOn`, outside rows `startOn`); ordering earlier is still allowed.
+    - «وصل المخزن» (`markOutsideArrived`, `production.receive`, columns `arrived_at/by`): the
+      warehouse records a «تصنيع» line arrived, from the warehouse home («تصنيع خاص جاي للمخزن»,
+      `outsideOnTheWay`) or the contract page. No counts, no serials. A line the factory didn't
+      finish is finished with it.
+    - `contractState` counts «تصنيع» lines not arrived (`outsideWaiting`): the contract isn't ready,
+      can't be delivered, and the ready notice fires when the last one arrives. Hand-over
+      (`handOverOutsideItems`, `closeOutsideOnly`) refuses a line that hasn't arrived.
+
+120. **Demo time machine** (owner 2026-12-21: "عايز اخلي النهارده ٣٠ … كأني في الة زمن"). On the demo
+    an ADMIN sets the system's today (`/admin/time-machine`, `setToday`): a whole-day offset in
+    app_settings `clockOffsetMs` (a coming day starts at noon Cairo), never before the real day, at most a year ahead, audited.
+    `domain/core/clock.ts` patches the global `Date` (`Date.now()` / `new Date()` move; dates
+    built from a value don't) in the web process (instrumentation.ts), the notifications worker
+    and the housekeeping job; each reads the offset every few seconds. The browser's clock moves
+    too (inline script in the app layout) and every page shows a yellow bar with the system's
+    day. Changing the day runs the daily jobs once (`housekeeping()`, the demo has no cron), and
+    «شغّل مهام اليوم تاني» runs them again. Needs env TIME_MACHINE=on and refuses on the production
+    domain (`timeMachineAllowed`), so production can't move. E2E runs with it on (server.sh).
+
+121. **What the month load test changed** (owner 2026-12-22 chose «صلّح التلاتة» after the test in
+    `scripts/sim/month.ts`: a month of random contracts with factory and supplier delays).
+    - Early warning: `contract.promise_at_risk` now fires as soon as a part is expected after the day
+      it must be in the warehouse (`warehouseBy`: far contracts `farReserveDays` before the customer's
+      day, others the day before), not only after the customer's day. The early one says «ممكن
+      يتأخر» and also reaches the CEO in the app. Housekeeping checks it daily (`behindSweep`: an
+      expected date that passed counts as today; `plannedLateSweep`: work with no date yet uses its
+      planned finish in the division queue). Still once per slip.
+    - A full start day pulls far work to the nearest earlier day with room (`planQueue`), instead
+      of pushing it after the start day.
+    - `contract.dates_gap` fires once per contract (it repeated on every date change).
+    - Before → after on the test: late contracts were warned on/after the customer's day; now 2 days
+      before (supplier delays show only when the supplier's day passes) and about 11 days before
+      when the wood queue is over capacity.
+    - Admin › آلة الزمن › «املى الديمو بعقود تجربة» (`domain/admin/demo-load.ts`, demo only) fills the
+      demo with TST-… contracts to try the same on the demo.
+
+122. **A contract's pieces are locked once it goes into manufacturing** (owner 2026-12-22: "العقد
+    مينفعش يتعدل بعد ما بيخش تصنيع"). `manufacturingStarted` (`domain/contracts/edit-lock.ts`) is true
+    once a production request of the contract is IN_PROGRESS or later (the factory started it, or it
+    was ordered from the supplier), or a «تصنيع» line was ordered from its supplier / finished /
+    arrived — and, for wood «تصنيع» lines, which have no start button, once their start day has come
+    while they count in the queue. From then `editContract` refuses pieces taken off or added
+    (CONTRACT_IN_MANUFACTURING) and the edit page shows only the customer's name and phone, which
+    stay editable (a judgment call: they change nothing at the factory). Requests still NEW do not
+    lock: the edit shrinks or cancels them as before. Cancelling the contract is unchanged.
+
+125. **Upholstery suppliers in the customer's date, warnings in two stages, a floor on moving a
+    date earlier** (owner 2026-12-22: "اعمل اللي تشوفه صح" on two open points — "الميعاد اللي بيطلع
+    للبياع مش بيحسب حمل المورد، وتأخير المورد بيبان قبل ميعاد العميل بيومين بس" and "تقديم ميعاد العقد
+    من غير حد أدنى: لو حد قدّم ميعاد عقد فيه تصنيع، الشغل مش هيلحق"). On the demo first, like 119–122.
+    - **Supplier plan** (`supplierPlan` in `domain/factory/supplier-capacity.ts`, computed on read;
+      pure part `planSuppliers`). A supplier with a weekly number (117) is planned with what he has
+      (orders placed and not sent) and with what is still to be ordered from him: NEW upholstery
+      requests that name him (the model's supplier, 118, or the manager's pick), far work from its
+      order day (`workStartDay`), anything else from today. Each waiting order is done the lead days
+      after its order day — today, when that day passed — or later behind his other work.
+      `supplierFinishIfAdded` is the day a new order placed today would be done there.
+    - **Earliest delivery** (replaces the last sentence of 117). Short upholstery pieces of a model
+      whose supplier has a weekly number are never promised before the day after he would finish
+      them (`earliestFor` → `earliestDelivery({ supplierReadyDays })`); the review says «علشان المورد
+      (…) هيخلّص القطع دي يوم … على حسب الشغل اللي عنده». A model without a supplier, or a supplier
+      without a weekly number, keeps the lead days only: nobody knows whose week to count. The same
+      `PROMISED_TOO_EARLY` check enforces it.
+    - **Warnings** (amends 121).
+      - Two stages, each once per slip, always through `raiseRisk`: «ممكن يتأخر» (early,
+        `risk_notified_at`) and «هيتأخر» (a part expected after the customer's day, or still
+        without a date 5 days before it; `late_notified_at`). Under 121 one flag served both, so a
+        contract warned early got no alert when it then became late. No «ممكن يتأخر» after
+        «هيتأخر»; back on time re-arms each. The migration marks contracts already alerted as
+        alerted for both, except those whose only alert was an early warning.
+      - `warehouseBy` is still `farReserveDays` before the customer's day for a far contract and
+        the day before for any other, but never before `contracts.earliest_when_promised`: the
+        first day the work allowed when the date was agreed (`earliest.day` at registration, the
+        floor below when a date is set or moved earlier; NULL on older contracts = the old rule).
+        A date picked at the earliest day has no days to spare, and asking for them warned on
+        every such contract the moment its work got a date (an upholstery order placed the same
+        day is expected exactly on the customer's day).
+      - The daily sweep (`plannedLateSweep`) also reads the supplier plan: an upholstery request
+        not ordered yet is warned when its planned finish passes that day — the day after its
+        order day when it is left unplaced («لسه ما اتطلبش من المورد»; before, nothing said so
+        until 5 days before the customer), or from the start when the supplier's week cannot fit it
+        («المورد مش هيلحق على حسب الشغل اللي عنده»). Only the divisions whose own plan misses the
+        day are named and told. A warning that came from a plan keeps its flag while a part has no
+        date or a «تصنيع» line is open, so another event on the contract does not repeat it.
+      - «هيتأخر» names the divisions whose work is expected after the customer's day. Work with
+        no date yet is named only when nothing dated is late or the customer's day is 5 days away
+        or less (`lateDivisions`): far work still waiting for its start day was named, and its
+        manager told, for another division's delay.
+    - **Floor on the customer's date** (`promisedDateFloor`, `domain/contracts/date-floor.ts`,
+      checked in `applyPromisedDate`, so it covers the branch manager's change and the upholstery
+      manager's change after the supplier). A first date, or a date moved earlier, is refused
+      before the latest of: a started request's expected day; for work not started or pieces still
+      short, today + its lead days and the day after the wood queue (planned without its start
+      day, `divisionSchedule({ asapContractId })`) or its supplier would finish it; a «تصنيع» line
+      still open, its own day + `outsideMadeDays` (`displayRemakeDays` when it is a displayed set
+      made again). A far contract not reserved yet is not held by pieces the warehouse has free
+      (it takes them on its reserve day). READY requests and finished «تصنيع» lines hold nothing.
+      The error (`PROMISED_BEFORE_FLOOR`) and the date dialog («أقرب ميعاد ممكن: … — السبب»,
+      `promisedDateFloorAction`) say the day and what decides it. Moving later is never limited.
+    - **Limits.** A supplier's own delay on an order already placed still shows only when he says
+      so (follow-up, 111 and 124) or his day passes: the day after it, which is 2 days before the
+      customer for a far contract (work is planned to arrive `farReserveDays` = 3 days before) and
+      the customer's day itself for a contract promised at its earliest day. More notice needs
+      more days in the warehouse (`farReserveDays`) or a later earliest day: the owner's call.
+      A supplier far over his week: a later contract ordered at once is ahead of a far contract
+      still waiting for its order day (he works in the order he is asked); the plan shows it and
+      the far contract is warned from that day («المورد مش هيلحق…», 17–18 days ahead in the run
+      below), but nothing reorders the work or pulls the order day earlier. Pieces added by a
+      contract edit do not move `earliest_when_promised`. Wood work not started is judged by the
+      queue plan, not by lead days. The far contract's «ناقص» alert on its reserve day (far.ts) is
+      unchanged and still fires for a far contract promised at its earliest day.
+    - **Month simulation, old code against new** (`scripts/sim/month.ts`, one seed, the same 138
+      contracts and opening stock, the owner's model suppliers, 20% of the work finished 2–7 days
+      late on purpose; differences of a few contracts are the draw, not the code). With the real
+      weekly numbers (50/25/6) the suppliers are never full, so the dates given are the same:
+      late contracts 5 → 7, all of them work finished late on purpose plus one «تصنيع» line
+      (covered by 124, not in this branch); contracts warned 23 → 20, warned although nothing went
+      wrong 5 → 2, on time but warned 13 → 9; every late contract now also gets «هيتأخر» (before:
+      none after its early warning). With the weekly numbers cut to a fifth (10/5/2): 21 contracts
+      got an earliest day later than the lead days (none with the real numbers), dates came out
+      1.7 days later on average, so fewer fell inside the run (delivered 93 → 85); late 9 → 8,
+      warned although nothing went wrong 18 → 9, alerts 191 → 164. First notice for a contract that ended late:
+      2 days before the customer in both, except contracts promised at their earliest day, which
+      the old rule warned on the day they were ordered (true or not) and the new one on the day
+      after the supplier's day.
+
+126. **No branch takes from another branch without the company manager** (owner 2026-12-25: "لازم
+    موافقة مدير الشركة ان الفرع الفلاني هياخد من ارضية فرع تاني", then "مينفعش فرع ياخد من فرع تاني
+    اصلا الا بموافقة مدير الشركة").
+    - **Sets that are not on the system** («من المعرض – خارج السيستم») from another showroom. Before,
+      that showroom's manager was only told the set was sold. Now the line waits
+      (`approval_requested_at`): the company manager (permission `borrow.decide`) gets a notification
+      and a card on «لوحة الأرقام», «فرع … هياخد من أرضية فرع …», with «وافق» / «ارفض» (reason
+      required), also on the contract page. Until he answers the contract is not ready, can't be
+      delivered or closed by hand, and housekeeping does not close it on the customer's day.
+      Refused: the line is CANCELLED with his reason, the set stays on display, and the branch
+      changes or cancels the contract (an outside-only contract left with nothing stays open for
+      that; it is never closed as delivered). There is no time limit, unlike a hold: nothing else is
+      blocked, and it stays on his counter. A set from the contract's own showroom, and one that is made
+      again («يتعمله جديد زيه»), ask nobody: nothing leaves another branch.
+      The migration puts sets already waiting on open contracts on his list too.
+    - **System pieces.** Display pieces already needed him (93). Three ways did not:
+      1. a piece recorded as stock (not display) in another showroom — a customer return, a piece
+         found in a count — was the last choice of the automatic hold (`pickFreeUnits`: registration,
+         «سكّن من المخزون», a far contract's reserve day). Now only the warehouses and the contract's
+         own showroom count; the piece is offered under «من معرض تاني» and goes through the same request;
+      2. such a piece, once freed, was offered to every branch short of it (R8). Now only to the
+         branch it stands in; an older offer is hidden and refused;
+      3. a transfer with reason DELIVERY skipped the acceptance. The form never sends that reason,
+         but the server took it. Anything leaving a showroom now needs him.
+    - Unchanged: the warehouse's own stock is open to every branch, and a transfer from the warehouse
+      to a showroom asks him as before.

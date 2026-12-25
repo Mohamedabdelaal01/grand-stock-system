@@ -5,17 +5,16 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
-import type { ContractRequestResult, PreviewBorrow, PreviewFactory, PreviewPiece } from "@/domain/contracts/service";
-import type { EarliestDelivery } from "@/domain/contracts/earliest";
+import type { ContractRequestResult, PreviewBorrow, PreviewFactory, PreviewOutside, PreviewPiece } from "@/domain/contracts/service";
+import { DISPLAY_REMAKE_LABEL, OUTSIDE_MADE_LABEL, type EarliestDelivery } from "@/domain/contracts/earliest";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Card, CardBody } from "@/components/ui/card";
 import { ToneBadge } from "@/components/domain/status-badge";
 import { useAction } from "@/hooks/use-action";
 import { useLive } from "@/components/shell/live";
-import { createContractAction, previewContractAction, resolveColorsAction } from "@/app/actions/contracts";
-import { ColorPartsEditor, draftValid, toParts, type DraftColor } from "@/components/domain/color-parts";
-import { COLOR_CODE_MESSAGE, colorKey } from "@/domain/catalog/color-spec";
+import { createContractAction, previewContractAction } from "@/app/actions/contracts";
+import { OutsideAdder, describeOutside, type OutsideLine, type Showroom } from "./outside-lines";
 import { ModelImage } from "@/components/domain/model-image";
 import { ModelSearch } from "@/components/domain/model-search";
 import { EG_MOBILE, normalizeDigits } from "@/domain/core/validation";
@@ -40,6 +39,9 @@ export function ContractWizard({
   isManager,
   holdHours,
   promisedRequired,
+  showrooms,
+  ownBranchId,
+  remakeDays,
 }: {
   tree: CatalogTree;
   displayAllowed: boolean;
@@ -47,6 +49,11 @@ export function ContractWizard({
   holdHours: number;
   /** Follow-up 03 B: PROMISED_DATE_REQUIRED. */
   promisedRequired: boolean;
+  /** DECISIONS 119: the showrooms a «من المعرض – خارج السيستم» piece may stand in. */
+  showrooms: Showroom[];
+  ownBranchId: string | null;
+  /** Days a displayed piece takes to be made again for the customer (owner 2026-12-21). */
+  remakeDays: number;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -56,13 +63,10 @@ export function ContractWizard({
   const [customerPhone, setCustomerPhone] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [lines, setLines] = useState<Line[]>([]);
-  // Colour variants created from this form ("لون خاص"), merged into the catalog until the page reloads.
-  const [colorVariants, setColorVariants] = useState<CatalogTree["variants"]>([]);
-  const fullTree = useMemo(
-    () => ({ ...tree, variants: [...tree.variants, ...colorVariants.filter((c) => !tree.variants.some((v) => v.id === c.id))] }),
-    [tree, colorVariants],
-  );
+  // DECISIONS 119: «تصنيع» / «من المعرض – خارج السيستم» lines (the old system makes and hands them over).
+  const [outside, setOutside] = useState<OutsideLine[]>([]);
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
+  const [outsidePreview, setOutsidePreview] = useState<PreviewOutside[]>([]);
   const [far, setFar] = useState<{ reserveFrom: string; days: number } | null>(null);
   const [borrow, setBorrow] = useState<PreviewBorrow[]>([]);
   const [factory, setFactory] = useState<(PreviewFactory & { tooEarly: boolean })[]>([]);
@@ -75,6 +79,7 @@ export function ContractWizard({
   const previewA = useAction(previewContractAction, {
     onSuccess: (d) => {
       setPreview(d.pieces);
+      setOutsidePreview(d.outside);
       setFar(d.far);
       setBorrow(d.borrow);
       setFactory(d.factory);
@@ -94,8 +99,8 @@ export function ContractWizard({
           ? "اتبعت لمدير الفرع"
           : r.reservationStatus === "APPROVED"
             ? "اتسكّنت على العقد"
-            : r.borrowed
-              ? "اتبعت لمدير الفرع اللي عارض الطقم"
+            : r.borrowed || r.floorWaiting
+              ? "العقد اتسجل، ومستني موافقة مدير الشركة ياخد من الفرع التاني"
               : r.factoryRequests
                 ? "العقد اتسجل والنواقص اتبعتت للمصنع"
                 : "اتبعت لمدير الفرع",
@@ -109,7 +114,7 @@ export function ContractWizard({
   useEffect(() => {
     previewRef.current = preview;
   });
-  useLiveReview(step === 2 && !!preview && !far && !result && !createA.pending, preview, lines, (next, nextEarliest) => {
+  useLiveReview(step === 2 && !!preview && !far && !result && !createA.pending, preview, lines, outside, (next, nextEarliest) => {
     setEarliest(nextEarliest);
     const prev = new Map((previewRef.current ?? []).map((p) => [p.key, p]));
     const moved = next.filter((p) => {
@@ -137,17 +142,17 @@ export function ContractWizard({
   async function goReview() {
     setPreview(null);
     setStep(2);
-    const d = await previewA.run({ lines, promisedDeliveryDate: null });
+    const d = await previewA.run({ lines, outside, promisedDeliveryDate: null });
     if (!d) return;
     // Start on the earliest day (or keep a later day already picked) and re-check with it.
     const day = promised && promised >= d.earliest.day ? promised : d.earliest.day;
     setPromised(day);
-    await previewA.run({ lines, promisedDeliveryDate: day });
+    await previewA.run({ lines, outside, promisedDeliveryDate: day });
   }
 
   async function choosePromised(day: string) {
     setPromised(day);
-    if (earliest && day >= earliest.day) await previewA.run({ lines, promisedDeliveryDate: day });
+    if (earliest && day >= earliest.day) await previewA.run({ lines, outside, promisedDeliveryDate: day });
   }
   const promisedError = !earliest
     ? null
@@ -163,7 +168,7 @@ export function ContractWizard({
   async function chooseBorrow(lineIndex: number, locationId: string | null) {
     const next = lines.map((l, i) => (i === lineIndex ? { ...l, borrowFrom: locationId } : l));
     setLines(next);
-    await previewA.run({ lines: next, promisedDeliveryDate: promised || null });
+    await previewA.run({ lines: next, outside, promisedDeliveryDate: promised || null });
   }
 
   return (
@@ -204,23 +209,30 @@ export function ContractWizard({
 
       {step === 1 ? (
         <>
-          <AddItem
-            tree={fullTree}
-            displayAllowed={displayAllowed}
-            onAdd={(added, newVariants) => {
-              if (newVariants.length) setColorVariants((x) => [...x.filter((v) => !newVariants.some((n) => n.id === v.id)), ...newVariants]);
-              setLines((x) => [...x, ...added]);
-            }}
-          />
+          <AddItem tree={tree} displayAllowed={displayAllowed} onAdd={(added) => setLines((x) => [...x, ...added])} />
+          <OutsideAdder tree={tree} showrooms={showrooms} ownBranchId={ownBranchId} remakeDays={remakeDays} contractMakes={outside.some((x) => x.kind === "MADE")} onAdd={(o) => setOutside((x) => [...x, o])} />
           <h2 className="mb-2 mt-5 text-lg">القطع اللي في العقد</h2>
-          {lines.length === 0 ? (
+          {lines.length === 0 && outside.length === 0 ? (
             <p className="rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-6 text-center text-ink-2">لسه ما ضفتش قطع — دوّر على الموديل وضيفه</p>
           ) : (
             <ul className="space-y-2">
               {lines.map((l, i) => (
                 <li key={i} className="flex items-center justify-between gap-2 rounded-[10px] border border-sand bg-surface px-3 py-2">
-                  <span>{describeLine(fullTree, l)}</span>
+                  <span>{describeLine(tree, l)}</span>
                   <Button size="icon" variant="ghost" aria-label="شيل" onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>
+                    <Trash2 />
+                  </Button>
+                </li>
+              ))}
+              {outside.map((o, i) => (
+                <li key={`o${i}`} className="flex items-center justify-between gap-2 rounded-[10px] border border-transit bg-surface px-3 py-2" data-testid="outside-line">
+                  <span>
+                    {describeOutside(tree, showrooms, o, outside.some((x) => x.kind === "MADE"))}
+                    <span className="block text-[14px] text-ink-2">
+                      {o.note} — {o.kind === "MADE" || o.remake || outside.some((x) => x.kind === "MADE") ? "بيتعمل ويتسلّم من السيستم القديم" : "العميل بياخد المعروض، وبيتسلّم من السيستم القديم"}
+                    </span>
+                  </span>
+                  <Button size="icon" variant="ghost" aria-label="شيل" onClick={() => setOutside((x) => x.filter((_, j) => j !== i))}>
                     <Trash2 />
                   </Button>
                 </li>
@@ -229,7 +241,7 @@ export function ContractWizard({
           )}
           <div className="mt-5 flex gap-2">
             <Button onClick={() => setStep(0)}>رجوع</Button>
-            <Button variant="primary" disabled={!lines.length || previewA.pending} onClick={goReview}>
+            <Button variant="primary" disabled={(!lines.length && !outside.length) || previewA.pending} onClick={goReview}>
               التالي: مراجعة
             </Button>
           </div>
@@ -251,8 +263,14 @@ export function ContractWizard({
                 <p data-testid="earliest-delivery">
                   أقرب ميعاد تسليم متاح: <b>{weekdayLabel(earliest.day)}</b>
                 </p>
-                <p className="text-[15px] text-ink-2">
-                  {earliest.longest
+                <p className="text-[15px] text-ink-2" data-testid="earliest-why">
+                  {earliest.supplier
+                    ? `علشان المورد (${earliest.supplier.name}) هيخلّص القطع دي يوم ${dayLabel(earliest.supplier.readyDay)} على حسب الشغل اللي عنده.`
+                    : earliest.longest?.label === OUTSIDE_MADE_LABEL
+                    ? `علشان فيه تصنيع خاص (${earliest.longest.days} يوم)، والعقد كله بيتسلّم مرة واحدة.`
+                    : earliest.longest?.label === DISPLAY_REMAKE_LABEL
+                    ? `علشان المعروض هيتعمل جديد (${earliest.longest.days} يوم)، والعقد كله بيتسلّم مرة واحدة.`
+                    : earliest.longest
                     ? `علشان ${earliest.longest.label} هيتعمل في المصنع (${earliest.longest.days} يوم)${earliest.queueDay ? "، والمصنع عنده شغل قبله" : ""}.`
                     : "كل القطع موجودة."}
                 </p>
@@ -328,13 +346,30 @@ export function ContractWizard({
               ))}
             </ul>
           )}
+          {preview && outsidePreview.length ? (
+            <ul className="mt-2 space-y-2" data-testid="outside-review">
+              {outsidePreview.map((o, i) => (
+                <li key={i} className="rounded-[10px] border border-sand bg-surface px-3 py-2">
+                  <p className="font-medium">{o.label}</p>
+                  <p className="text-[15px]">{o.note}</p>
+                  <p className="text-[15px] text-ink-2">
+                    {o.kind === "MADE" ? "بيتعمل ويتسلّم من السيستم القديم، وبياخد مكانه في طاقة المصنع." : "بيتسلّم من السيستم القديم مع العقد."}
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    <ToneBadge tone="transit">{o.kind === "MADE" ? "تصنيع" : "خارج السيستم"}</ToneBadge>
+                    {o.otherPlace ? <ToneBadge tone="held">من أرضية {o.otherPlace} — مستني موافقة مدير الشركة</ToneBadge> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {preview && !far
             ? borrow.map((b) => {
                 const line = lines[b.lineIndex];
                 if (!line) return null;
                 return (
                   <div key={b.lineIndex} className="mt-3 rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid="borrow-options">
-                    <p className="font-medium">{describeLine(fullTree, line)}</p>
+                    <p className="font-medium">{describeLine(tree, line)}</p>
                     <p className="text-[15px] text-ink-2">
                       {line.kind === "SET" ? "تقدر تاخد الطقم المعروض كله من فرع تاني" : "تقدر تاخد القطعة من المعروض في فرع تاني"}، بعد موافقة مدير الشركة. العميل هيستلمها من هناك:
                     </p>
@@ -384,6 +419,7 @@ export function ContractWizard({
                   customerPhone,
                   promisedDeliveryDate: promised || null,
                   lines,
+                  outside,
                   snapshot: preview?.map((p) => ({ lineRef: p.key, pieceSkuId: p.pieceSkuId, expected: p.willHold })),
                 })
               }
@@ -409,7 +445,7 @@ export function ContractWizard({
  * A1: while the review step is open, re-run the read-only availability check whenever a stock
  * or hold event arrives for one of the pieces on screen. Nothing on the form is reset.
  */
-function useLiveReview(active: boolean, preview: PreviewPiece[] | null, lines: Line[], onFresh: (p: PreviewPiece[], earliest: EarliestDelivery) => void) {
+function useLiveReview(active: boolean, preview: PreviewPiece[] | null, lines: Line[], outside: OutsideLine[], onFresh: (p: PreviewPiece[], earliest: EarliestDelivery) => void) {
   const { subscribe } = useLive();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(onFresh);
@@ -418,9 +454,9 @@ function useLiveReview(active: boolean, preview: PreviewPiece[] | null, lines: L
   });
   const pieceIds = useMemo(() => new Set(preview?.map((p) => p.pieceSkuId) ?? []), [preview]);
   const recheck = useCallback(async () => {
-    const res = await previewContractAction({ lines, requestId: crypto.randomUUID() }).catch(() => null);
+    const res = await previewContractAction({ lines, outside, requestId: crypto.randomUUID() }).catch(() => null);
     if (res?.ok) latest.current(res.data.pieces, res.data.earliest);
-  }, [lines]);
+  }, [lines, outside]);
   useEffect(() => {
     if (!active) return;
     const off = subscribe((e) => {
@@ -498,9 +534,10 @@ export function describeLine(tree: CatalogTree, l: Line) {
   return `${m?.name ?? ""} ${v?.finishName ?? ""} — ${piece} × ${l.qty}${l.fromDisplay ? " (من المعروض)" : ""}`;
 }
 
-const CUSTOM = "__color";
-
-/** One model being added: finish, full set or pieces, colours. Several can be filled and added at once. */
+/**
+ * One model being added: finish, full set or pieces. Several can be filled and added at once.
+ * Standard models only (DECISIONS 119): anything special is a «تصنيع» line instead.
+ */
 interface Draft {
   key: number;
   modelId: string;
@@ -510,8 +547,6 @@ interface Draft {
   /** PIECE: how many of each piece (by piece name); empty or 0 = not taken. */
   pieceQty: Record<string, string>;
   fromDisplay: boolean;
-  /** "لون خاص": the colour parts per piece name (none = استاندر). */
-  colors: Record<string, DraftColor>;
   /** Reshapeable sets (انتريهات/ركنات, غرف نوم), طقم كامل: how many of each piece in this customer's set. */
   perPiece: Record<string, string>;
 }
@@ -520,7 +555,7 @@ let draftSeq = 0;
 function newDraft(tree: CatalogTree, modelId: string): Draft {
   const vs = tree.variants.filter((v) => v.modelId === modelId);
   const std = vs.find((v) => v.sku.endsWith("-STD")) ?? (vs.length === 1 ? vs[0] : undefined);
-  return { key: ++draftSeq, modelId, variantId: std?.id ?? "", kind: "SET", qty: "1", pieceQty: {}, fromDisplay: false, colors: {}, perPiece: {} };
+  return { key: ++draftSeq, modelId, variantId: std?.id ?? "", kind: "SET", qty: "1", pieceQty: {}, fromDisplay: false, perPiece: {} };
 }
 
 const num = (raw: string | undefined) => Number(normalizeDigits(raw ?? "").trim() || "0");
@@ -529,15 +564,11 @@ function draftInfo(tree: CatalogTree, d: Draft) {
   const model = tree.models.find((m) => m.id === d.modelId);
   const category = tree.categories.find((c) => c.id === model?.categoryId);
   const variants = tree.variants.filter((v) => v.modelId === d.modelId);
-  const custom = d.variantId === CUSTOM;
-  // A custom colour copies the standard variant's set (the one without a colour code).
-  const base = custom ? (variants.find((v) => v.sku.endsWith("-STD")) ?? variants.find((v) => !v.sku.includes("-C-") && !v.sku.endsWith("-X-OTHER")) ?? variants[0]) : undefined;
-  const variant = custom ? base : variants.find((v) => v.id === d.variantId);
+  const variant = variants.find((v) => v.id === d.variantId);
   const n = num(d.qty);
   const pieceN = (name: string) => num(d.pieceQty[name]);
   const piecesInPlay = variant ? (d.kind === "SET" ? variant.pieces : variant.pieces.filter((p) => pieceN(p.name) > 0)) : [];
   const badPieceQty = d.kind === "PIECE" && !!variant && variant.pieces.some((p) => { const x = pieceN(p.name); return !Number.isInteger(x) || x < 0 || x > 500; });
-  const badColor = custom && piecesInPlay.some((p) => !draftValid(d.colors[p.name] ?? []));
   const adjustable = !!category?.adjustableSet && d.kind === "SET";
   const perSet = (p: { name: string; qtyPerSet: number }) => {
     const raw = d.perPiece[p.name];
@@ -545,8 +576,8 @@ function draftInfo(tree: CatalogTree, d: Draft) {
   };
   const badSetQty = adjustable && (piecesInPlay.some((p) => !Number.isInteger(perSet(p)) || perSet(p) < 0 || perSet(p) > 50) || piecesInPlay.every((p) => perSet(p) === 0));
   const qtyOk = d.kind === "PIECE" || (Number.isInteger(n) && n >= 1 && n <= 500);
-  const valid = !!variant && qtyOk && piecesInPlay.length > 0 && !badPieceQty && !badColor && !badSetQty;
-  return { model, category, variants, custom, variant, n, pieceN, piecesInPlay, badPieceQty, badColor, adjustable, perSet, badSetQty, qtyOk, valid };
+  const valid = !!variant && qtyOk && piecesInPlay.length > 0 && !badPieceQty && !badSetQty;
+  return { model, category, variants, variant, n, pieceN, piecesInPlay, badPieceQty, adjustable, perSet, badSetQty, qtyOk, valid };
 }
 
 export function AddItem({
@@ -556,49 +587,33 @@ export function AddItem({
 }: {
   tree: CatalogTree;
   displayAllowed: boolean;
-  onAdd: (lines: Line[], newVariants: CatalogTree["variants"]) => void;
+  onAdd: (lines: Line[]) => void;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const resolveA = useAction(resolveColorsAction);
   const infos = drafts.map((d) => draftInfo(tree, d));
   const allValid = drafts.length > 0 && infos.every((i) => i.valid);
   const update = (key: number, patch: Partial<Draft>) => setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)));
 
-  async function addAll() {
+  function addAll() {
     const lines: Line[] = [];
-    const newVariants: CatalogTree["variants"] = [];
     for (const [i, d] of drafts.entries()) {
       const info = infos[i]!;
       const variant = info.variant!;
-      const picked = info.piecesInPlay.map((p) => {
-        const parts = info.custom ? toParts(d.colors[p.name] ?? []) : [];
-        return { piece: p, parts, color: colorKey(parts), per: info.adjustable ? info.perSet(p) : p.qtyPerSet };
-      });
-      const wanted = [...new Map(picked.filter((x) => x.color).map((x) => [x.color, x.parts])).values()];
-      let byColor = new Map<string, CatalogTree["variants"][number]>();
-      if (wanted.length) {
-        const r = await resolveA.run({ modelId: d.modelId, colors: wanted });
-        if (!r) return;
-        byColor = new Map(r.map(({ color, ...v }) => [color, v]));
-        newVariants.push(...byColor.values());
-      }
-      const variantFor = (color: string) => (color ? byColor.get(color)! : variant);
-      const pieceLine = (name: string, color: string, qty: number) => {
-        const v = variantFor(color);
-        const ps = v.pieces.find((p) => p.name === name);
-        // A custom colour piece is made for the contract, never taken from a showroom (DECISIONS 101).
-        if (ps && qty > 0) lines.push({ variantId: v.id, kind: "PIECE", pieceSkuId: ps.id, qty, fromDisplay: d.fromDisplay && !color });
+      const picked = info.piecesInPlay.map((p) => ({ piece: p, per: info.adjustable ? info.perSet(p) : p.qtyPerSet }));
+      const pieceLine = (name: string, qty: number) => {
+        const ps = variant.pieces.find((p) => p.name === name);
+        if (ps && qty > 0) lines.push({ variantId: variant.id, kind: "PIECE", pieceSkuId: ps.id, qty, fromDisplay: d.fromDisplay });
       };
       if (d.kind === "PIECE") {
-        for (const { piece, color } of picked) pieceLine(piece.name, color, info.pieceN(piece.name));
-      } else if (picked.every((x) => x.color === picked[0]!.color && x.per === x.piece.qtyPerSet)) {
-        lines.push({ variantId: variantFor(picked[0]!.color).id, kind: "SET", qty: info.n, fromDisplay: d.fromDisplay && !picked[0]!.color });
+        for (const { piece } of picked) pieceLine(piece.name, info.pieceN(piece.name));
+      } else if (picked.every((x) => x.per === x.piece.qtyPerSet)) {
+        lines.push({ variantId: variant.id, kind: "SET", qty: info.n, fromDisplay: d.fromDisplay });
       } else {
-        // Different colours or quantities in one set: one line per piece, each in its colour.
-        for (const { piece, color, per } of picked) pieceLine(piece.name, color, per * info.n);
+        // Different quantities in one set: one line per piece.
+        for (const { piece, per } of picked) pieceLine(piece.name, per * info.n);
       }
     }
-    onAdd(lines, newVariants);
+    onAdd(lines);
     setDrafts([]);
   }
 
@@ -622,9 +637,8 @@ export function AddItem({
             ))}
           </ul>
         ) : null}
-        {resolveA.error ? <p role="alert" className="mb-3 text-[15px] text-danger">{resolveA.error}</p> : null}
         {drafts.length ? (
-          <Button disabled={!allValid || resolveA.pending} onClick={addAll}>
+          <Button disabled={!allValid} onClick={addAll}>
             {drafts.length > 1 ? `ضيف الـ${drafts.length} للعقد` : "ضيف للعقد"}
           </Button>
         ) : null}
@@ -646,8 +660,7 @@ function DraftEditor({
   onChange: (patch: Partial<Draft>) => void;
   onRemove: () => void;
 }) {
-  const { model, category, variants, custom, variant, piecesInPlay, adjustable, badColor, badSetQty, badPieceQty, qtyOk } = info;
-  const defaultType = category?.uph ? "UPH" : "PNT";
+  const { model, category, variants, variant, piecesInPlay, adjustable, badSetQty, badPieceQty, qtyOk } = info;
   const k = d.key;
   return (
     <li className="rounded-[10px] border border-sand bg-band/40 p-3" data-testid="draft">
@@ -662,11 +675,10 @@ function DraftEditor({
         </Button>
       </div>
       <div className="grid gap-x-3 sm:grid-cols-2">
-        <Field label={category?.customColor ? "اللون" : "التشطيب"} htmlFor={`finish-${k}`}>
-          <Select id={`finish-${k}`} value={d.variantId} onChange={(e) => onChange({ variantId: e.target.value, colors: {}, perPiece: {} })}>
+        <Field label="التشطيب" htmlFor={`finish-${k}`} hint="استاندر بس. اللون الخاص يتكتب «تصنيع» تحت.">
+          <Select id={`finish-${k}`} value={d.variantId} onChange={(e) => onChange({ variantId: e.target.value, perPiece: {} })}>
             <option value="">اختار</option>
             {variants.map((v) => <option key={v.id} value={v.id}>{v.finishName}</option>)}
-            {category?.customColor && variants.length ? <option value={CUSTOM}>لون خاص (تنجيد / قشرة / دهان)</option> : null}
           </Select>
         </Field>
         {variant && d.kind === "SET" ? (
@@ -687,7 +699,7 @@ function DraftEditor({
                 </label>
               ))}
             </div>
-            {d.kind === "SET" && !custom && !adjustable ? (
+            {d.kind === "SET" && !adjustable ? (
               <p className="mt-2 text-[15px] text-ink-2">الطقم: {variant.pieces.map((p) => `${p.name} ${p.qtyPerSet}`).join("، ")}</p>
             ) : null}
           </fieldset>
@@ -727,31 +739,15 @@ function DraftEditor({
               {!badPieceQty && !piecesInPlay.length ? <p className="mt-2 text-[15px] text-ink-2">علّم القطع اللي العميل عايزها</p> : null}
             </fieldset>
           ) : null}
-          {(custom || adjustable) && piecesInPlay.length ? (
+          {adjustable && piecesInPlay.length ? (
             <fieldset className="mb-3 rounded-[10px] border border-sand bg-band p-3">
-              <legend className="px-1 text-[15px] font-medium">{custom ? "ألوان القطع" : "قطع الطقم"}</legend>
-              <p className="mb-2 text-[15px] text-ink-2">
-                {adjustable ? "غيّر العدد لو العميل عايز غير الطقم العادي (مثلاً فوتيه واحد، أو من غير بوف)، و0 يعني من غير القطعة دي. " : ""}
-                {custom ? "لكل قطعة: ضيف نوع اللون (تنجيد، قشرة، دهان) وكوده. القطعة اللي من غير لون بتبقى استاندر." : ""}
-              </p>
-              {custom && piecesInPlay.length > 1 && (d.colors[piecesInPlay[0]!.name] ?? []).length ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="mb-2"
-                  onClick={() => {
-                    const first = d.colors[piecesInPlay[0]!.name] ?? [];
-                    onChange({ colors: Object.fromEntries(piecesInPlay.map((p) => [p.name, first.map((x) => ({ ...x }))])) });
-                  }}
-                >
-                  نفس ألوان {piecesInPlay[0]!.name} لكل القطع
-                </Button>
-              ) : null}
+              <legend className="px-1 text-[15px] font-medium">قطع الطقم</legend>
+              <p className="mb-2 text-[15px] text-ink-2">غيّر العدد لو العميل عايز غير الطقم العادي (مثلاً فوتيه واحد، أو من غير بوف)، و0 يعني من غير القطعة دي.</p>
               <ul className="space-y-3">
                 {piecesInPlay.map((p) => {
                   const per = d.perPiece[p.name] ?? String(p.qtyPerSet);
                   return (
-                    <li key={p.id} className={cn(custom && "border-b border-sand pb-3 last:border-0 last:pb-0")}>
+                    <li key={p.id}>
                       <div className="flex items-center gap-2">
                         <span className="flex-1 font-medium">{p.name}</span>
                         {adjustable ? (
@@ -766,30 +762,17 @@ function DraftEditor({
                           />
                         ) : null}
                       </div>
-                      {custom ? (
-                        <div className="mt-2">
-                          <ColorPartsEditor
-                            id={`color-${k}-${p.id}`}
-                            label={p.name}
-                            value={d.colors[p.name] ?? []}
-                            onChange={(v) => onChange({ colors: { ...d.colors, [p.name]: v } })}
-                            defaultType={defaultType}
-                            emptyLabel="استاندر"
-                          />
-                        </div>
-                      ) : null}
                     </li>
                   );
                 })}
               </ul>
-              {badColor ? <p role="alert" className="mt-2 text-[15px] text-danger">اكتب كود كل لون: {COLOR_CODE_MESSAGE}</p> : null}
               {badSetQty ? <p role="alert" className="mt-2 text-[15px] text-danger">العدد من 0 لـ 50، وقطعة واحدة على الأقل</p> : null}
             </fieldset>
           ) : null}
           {displayAllowed ? (
             <label className="flex min-h-12 items-center gap-3">
               <input type="checkbox" checked={d.fromDisplay} onChange={(e) => onChange({ fromDisplay: e.target.checked })} className="size-5 accent-[#1C1917]" />
-              <span>من المعروض في الفروع{custom ? " (للقطع الاستاندر بس، اللون الخاص بيتصنع)" : ""}</span>
+              <span>من المعروض في الفروع</span>
             </label>
           ) : null}
         </>

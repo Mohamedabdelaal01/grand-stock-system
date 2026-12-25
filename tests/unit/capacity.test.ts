@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pendingStart, workStartDay } from "@/domain/factory/start-day";
 import { cleanOffDays, formatSets, isExcludedPiece, linesSets, pieceShares, planQueue, queueOrder, workingDayFrom } from "@/domain/factory/capacity";
 import { moveInList } from "@/domain/production/queue";
 
@@ -83,6 +84,51 @@ describe("day plan", () => {
     expect(p.items.get("pouf")!.sets).toBe(0);
     expect(p.items.get("n")).toMatchObject({ startDay: "2026-12-21", endDay: "2026-12-21" });
     expect(planQueue({ capacity: 0, offDays: [], today: SAT, items: [{ id: "x", sets: 1 }] }).items.size).toBe(0);
+  });
+
+  it("far work waits for its start day; near work fills the days before it (owner 2026-12-21)", () => {
+    const p = planQueue({
+      capacity: 10,
+      offDays: [5],
+      today: THU,
+      items: [
+        { id: "far", sets: 8, notBefore: SAT },
+        { id: "near", sets: 12 }, // Thursday 10, Saturday 2 (the far one took 8 there)
+        { id: "past", sets: 1, notBefore: "2026-12-01" }, // start day already passed: from today
+      ],
+    });
+    expect(p.items.get("far")).toMatchObject({ startDay: SAT, endDay: SAT });
+    expect(p.items.get("near")).toMatchObject({ startDay: THU, endDay: SAT });
+    expect(p.items.get("past")).toMatchObject({ startDay: SUN, endDay: SUN });
+    expect(p.days.map((d) => [d.day, d.sets])).toEqual([[THU, 10], [SAT, 10], [SUN, 1]]);
+  });
+
+  it("a full start day pulls the work to the nearest earlier day with room (owner 2026-12-22)", () => {
+    const p = planQueue({
+      capacity: 10,
+      offDays: [5],
+      today: THU,
+      items: [
+        { id: "a", sets: 10, notBefore: SUN },
+        { id: "b", sets: 4, notBefore: SUN }, // Sunday full → Saturday (Friday is off)
+        { id: "c", sets: 10, notBefore: SUN }, // Saturday 6 left → starts Saturday, ends Monday
+        { id: "d", sets: 4, notBefore: SAT }, // Saturday full → Thursday (today)
+      ],
+    });
+    expect(p.items.get("a")).toMatchObject({ startDay: SUN, endDay: SUN });
+    expect(p.items.get("b")).toMatchObject({ startDay: SAT, endDay: SAT });
+    expect(p.items.get("c")).toMatchObject({ startDay: SAT, endDay: "2026-12-21" });
+    expect(p.items.get("d")).toMatchObject({ startDay: THU, endDay: THU });
+  });
+
+  it("start day = customer's day − warehouse days − lead days of the division", () => {
+    const s = { farReserveDays: 3, leadDaysWoodStandard: 7, leadDaysWoodCustom: 15, leadDaysUph: 10 };
+    expect(workStartDay({ promised: "2027-01-30", divisionCode: "WOOD", custom: false }, s)).toBe("2027-01-20");
+    expect(workStartDay({ promised: "2027-01-30", divisionCode: "WOOD", custom: true }, s)).toBe("2027-01-12");
+    expect(workStartDay({ promised: "2027-01-30", divisionCode: "UPH", custom: true }, s)).toBe("2027-01-17");
+    expect(workStartDay({ promised: null, divisionCode: "UPH", custom: false }, s)).toBeNull();
+    expect(pendingStart("2027-01-17", "2027-01-17")).toBeNull();
+    expect(pendingStart("2027-01-18", "2027-01-17")).toBe("2027-01-18");
   });
 
   it("off days: invalid values are ignored and a week of days off means none", () => {

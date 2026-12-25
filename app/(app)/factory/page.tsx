@@ -23,6 +23,8 @@ import { supplierFollowUp } from "@/domain/production/supplier-follow-up";
 import { SupplierFollowUp } from "./supplier-follow-up";
 import { supplierLoads } from "@/domain/factory/supplier-capacity";
 import { SupplierLoads } from "./supplier-loads";
+import { factoryOutsideItems } from "@/domain/contracts/outside";
+import { OutsideSheet } from "./outside-sheet";
 
 export const metadata = { title: "المطلوب من المصنع" };
 
@@ -38,7 +40,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
   const divisionIds = v.divisionId
     ? [v.divisionId]
     : (await prisma.factoryDivision.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true } })).map((d) => d.id);
-  const [demand, open, restock, schedules, sheet, settings, followUp, loads] = await Promise.all([
+  const [demand, open, restock, schedules, sheet, settings, followUp, loads, outside] = await Promise.all([
     factoryDemand(v.divisionId),
     listProduction(actor, { status: ["NEW", "IN_PROGRESS", "READY"], divisionId: v.divisionId ?? undefined }),
     stockLevels(v.divisionId),
@@ -49,7 +51,10 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
     showSupplier ? supplierFollowUp(actor, v.divisionId) : Promise.resolve({ days: 0, rows: [] }),
     // Owner 2026-12-21 (DECISIONS 117): what each supplier has against his week.
     showSupplier ? supplierLoads(prisma).then((x) => x.loads) : Promise.resolve([]),
+    // DECISIONS 119: «تصنيع» lines of contracts (the old system makes them; they take room here).
+    factoryOutsideItems(actor, v.divisionId),
   ]);
+  const supplierHints = Object.fromEntries(loads.filter((l) => l.weekly > 0).map((l) => [l.supplier, `${formatSets(l.atSupplier)}/${formatSets(l.weekly)}`]));
   const waiting = await waitingRequestIds(open);
   // C3: requests whose contract waits only on this division go first (urgent still leads).
   const rank = (r: (typeof open)[number]) => (r.priority === "URGENT" ? 0 : 2) - (waiting.has(r.id) ? 1 : 0);
@@ -77,8 +82,10 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
           {schedules.map((s) => (
             <ScheduleSummary key={s.division.id} s={s} href={v.locked ? "/factory/schedule" : `/factory/schedule?div=${s.division.code}`} />
           ))}
+          {/* Owner 2026-12-21: «طلبات المخصوص» as a sheet like «طلبات الفروع الاستاندر». */}
+          <OutsideSheet rows={outside} suppliers={settings.suppliers} supplierHints={supplierHints} showSupplier={showSupplier} canEdit={can(actor, "production.advance")} today={cairoToday()} />
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg">طلبات الفروع</h2>
+            <h2 className="text-lg">طلبات الفروع الاستاندر</h2>
             <nav aria-label="طريقة العرض" className="flex gap-2">
               {[
                 { label: "شيت (كل طلب في سطر)", models: false },
@@ -108,7 +115,7 @@ export default async function FactoryPage({ searchParams }: { searchParams: Prom
               <FactorySheet
                 rows={sheet}
                 suppliers={settings.suppliers}
-                supplierHints={Object.fromEntries(loads.filter((l) => l.weekly > 0).map((l) => [l.supplier, `${formatSets(l.atSupplier)}/${formatSets(l.weekly)}`]))}
+                supplierHints={supplierHints}
                 showSupplier={showSupplier}
                 canEdit={can(actor, "production.advance")}
                 canCancel={can(actor, "production.cancel")}

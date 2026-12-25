@@ -12,6 +12,9 @@ import { actsAs } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { labelsEnabled } from "@/domain/core/settings";
 import { binsOverview, openMissingPartsCount } from "@/domain/queries/places";
+import { outsideOnTheWay } from "@/domain/contracts/outside";
+import { ConfirmAction } from "@/components/domain/confirm-action";
+import { outsideArrivedAction } from "@/app/actions/production";
 
 export const metadata = { title: "المخزن" };
 
@@ -28,8 +31,10 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
   const today = cairoToday();
   const labels = await labelsEnabled(prisma);
   // DECISIONS 106: pieces with no bay yet, and parts still missing from pieces here.
-  const [bins, missingParts] = await Promise.all([binsOverview(), openMissingPartsCount(actor)]);
-  const nothing = !f.ready.length && !f.fromSuppliers.length && !f.dispatched.length && !f.drafts.length && !f.toApprove.length && !(labels && f.labels) && !f.readyContracts && !f.waiting.length;
+  const [bins, missingParts, outsideAll] = await Promise.all([binsOverview(), openMissingPartsCount(actor), outsideOnTheWay(actor)]);
+  // Owner 2026-12-21: «تصنيع» lines the factory finished (or the supplier sent): «وصل المخزن».
+  const outsideComing = outsideAll.filter((o) => o.finished);
+  const nothing = !outsideComing.length && !f.ready.length && !f.fromSuppliers.length && !f.dispatched.length && !f.drafts.length && !f.toApprove.length && !(labels && f.labels) && !f.readyContracts && !f.waiting.length;
   return (
     <>
       <PageHeader
@@ -39,6 +44,7 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
       />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="جاي من الموردين" value={formatNumber(f.fromSuppliers.length)} href="#suppliers" />
+        {outsideComing.length ? <Stat label="تصنيع خاص جاي" value={formatNumber(outsideComing.length)} href="#outside-coming" /> : null}
         <Stat label="جاهز في المصنع" value={formatNumber(f.ready.length)} href="#ready" />
         <Stat label="عقود جاهزة للتسليم" value={formatNumber(f.readyContracts)} href="/deliver" />
         {labels ? <Stat label="ملصقات مستنية طباعة" value={formatNumber(f.labels)} href="/labels" /> : <Stat label="تحويلات جاية للمخزن" value={formatNumber(f.dispatched.length)} href="/transfers" />}
@@ -48,6 +54,42 @@ export default async function WarehousePage({ searchParams }: { searchParams: Pr
       </div>
 
       {nothing ? <EmptyState title="مفيش حاجة مستنياك دلوقتي" hint="أول ما المصنع يخلّص طلب أو تحويل يوصل هيظهر هنا." /> : null}
+
+      {outsideComing.length ? (
+        <Section title={`تصنيع خاص جاي للمخزن (${outsideComing.length})`}>
+          <p className="mb-2 text-[15px] text-ink-2">خارج السيستم: من غير عدّ ولا سيريال. أول ما يوصل دوس «وصل المخزن»، والعقد ما بيبقاش جاهز غير بعدها.</p>
+          <ul id="outside-coming" className="space-y-2" data-testid="outside-coming">
+            {outsideComing.map((o) => (
+              <li key={o.id} className="rounded-[10px] border border-sand bg-surface px-3 py-3" data-testid={`outside-coming-${o.contractNumber}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Link href={`/contracts/${o.contractId}`} className="font-bold underline-offset-4 hover:underline">
+                    عقد <Code>{o.contractNumber}</Code> — {o.branch}
+                  </Link>
+                  <ToneBadge tone="free">{o.from === "المصنع" ? "المصنع خلّصه" : `${o.from} بعته`}</ToneBadge>
+                </div>
+                <p className="text-[15px]">{o.label}</p>
+                <p className="text-[15px] text-ink-2">
+                  {o.note}
+                  {o.promised ? <> — ميعاد العميل {formatDay(o.promised)}</> : null}
+                </p>
+                <div className="mt-2">
+                  <ConfirmAction
+                    label="وصل المخزن"
+                    variant="primary"
+                    size="sm"
+                    title="وصل المخزن؟"
+                    description={o.label}
+                    confirmLabel="وصل"
+                    action={outsideArrivedAction}
+                    payload={{ itemId: o.id }}
+                    success="اتسجّل إنه وصل المخزن"
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       {f.waiting.length ? (
         <Section title={`عقود مستنية اكتمال (${f.waiting.length})`}>

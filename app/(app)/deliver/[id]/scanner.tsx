@@ -10,6 +10,7 @@ import { useAction } from "@/hooks/use-action";
 import { checkDeliveryScanAction, deliverContractAction } from "@/app/actions/contracts";
 import { cn } from "@/lib/utils";
 import { Serial, useLabels } from "@/components/domain/serial";
+import type { OutsideHandOver } from "@/domain/contracts/outside";
 
 interface PlanUnit {
   unitId: string;
@@ -27,13 +28,29 @@ interface PlanUnit {
  * pieces are recorded as ticked by hand in the delivery's audit. Without labels (DECISIONS 105)
  * there is no scanner: every piece is ticked "اتسلّمت" from the list.
  */
-export function DeliverScanner({ contractId, units, partial, staff, shippers }: { contractId: string; units: PlanUnit[]; partial: boolean; staff: string[]; shippers: string[] }) {
+export function DeliverScanner({
+  contractId,
+  units,
+  partial,
+  outside,
+  staff,
+  shippers,
+}: {
+  contractId: string;
+  units: PlanUnit[];
+  partial: boolean;
+  /** DECISIONS 119: outside lines handed over by the old system, ticked «اتسلّم» here too. */
+  outside: OutsideHandOver[];
+  staff: string[];
+  shippers: string[];
+}) {
   const router = useRouter();
   const labels = useLabels();
   const [scanned, setScanned] = useState<string[]>([]);
   const [byHand, setByHand] = useState<string[]>([]);
   const [handedBy, setHandedBy] = useState("");
   const [shippedBy, setShippedBy] = useState("");
+  const [outsideTicked, setOutsideTicked] = useState<string[]>([]);
   const missing = units.filter((u) => u.parts.length);
   const seen = useRef(new Set<string>());
   const deliver = useAction(deliverContractAction, {
@@ -57,7 +74,7 @@ export function DeliverScanner({ contractId, units, partial, staff, shippers }: 
     setScanned((s) => [...s, unitId]);
     setByHand((s) => [...s, unitId]);
   };
-  const done = scanned.length === units.length;
+  const done = scanned.length === units.length && outsideTicked.length === outside.length;
   return (
     <div className="space-y-4">
       {labels ? <Scanner onScan={onScan} /> : null}
@@ -84,6 +101,30 @@ export function DeliverScanner({ contractId, units, partial, staff, shippers }: 
           );
         })}
       </ul>
+      {outside.length ? (
+        <div>
+          <p className="mb-1 font-medium">خارج السيستم — بيتسلّم مع العقد</p>
+          <ul className="space-y-1" data-testid="deliver-outside">
+            {outside.map((o) => {
+              const ok = outsideTicked.includes(o.id);
+              return (
+                <li key={o.id} className={cn("flex items-center gap-2 rounded-[10px] px-3 py-2", ok ? "bg-success-tint text-success" : "bg-surface")}>
+                  {ok ? <Check className="size-5" aria-label="اتعلّمت" /> : <span className="inline-block size-5" aria-hidden />}
+                  <span className="min-w-0">
+                    {o.label}
+                    <span className="block text-[14px] text-ink-2">{o.note}{o.making ? " — لسه ما وصلش المخزن" : ""}</span>
+                  </span>
+                  {ok || o.making ? null : (
+                    <Button variant="secondary" size="sm" className="ms-auto" onClick={() => setOutsideTicked((x) => [...x, o.id])} data-testid="tick-outside">
+                      اتسلّم
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
       {missing.length ? (
         <p role="alert" className="rounded-[10px] border border-danger bg-danger-tint px-3 py-2 text-[15px] text-danger" data-testid="deliver-missing-parts">
           خلي بالك: {missing.length === 1 ? "قطعة ناقصها جزء" : `${missing.length} قطع ناقصها أجزاء`} ({missing.map((u) => `${u.piece}: ${u.parts.join("، ")}`).join(" — ")}). اتفق مع العميل قبل ما تسلّم، أو كمّلها الأول.
@@ -110,12 +151,13 @@ export function DeliverScanner({ contractId, units, partial, staff, shippers }: 
         </div>
       ) : null}
       {deliver.error ? <p role="alert" className="text-danger">{deliver.error}</p> : null}
-      <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned, byHand, handedBy: handedBy || null, shippedBy: shippedBy || null })}>
+      <Button variant="primary" size="lg" className="w-full" disabled={!done || deliver.pending} onClick={() => deliver.run({ contractId, unitIds: scanned, byHand, handedBy: handedBy || null, shippedBy: shippedBy || null, outsideIds: outsideTicked })}>
         {deliver.pending ? "بيتسلّم..." : partial ? `سلّم ${units.length} قطعة (تسليم جزئي بموافقة)` : "سلّم العقد كله"}
       </Button>
       {!done ? (
         <p className="text-[15px] text-ink-2">
           {labels ? "زرار التسليم بيشتغل لما تمسح كل القطع، بالكاميرا أو بزرار «اتمسح» جنب القطعة." : "علّم «اتسلّمت» قدام كل قطعة وهي خارجة، وزرار التسليم هيشتغل لما تعلّم الكل."}
+          {outside.length ? " واللي خارج السيستم تعلّم عليه «اتسلّم» كمان." : ""}
         </p>
       ) : null}
     </div>

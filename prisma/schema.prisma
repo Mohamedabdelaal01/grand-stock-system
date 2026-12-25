@@ -252,6 +252,7 @@ model Location {
   returns          CustomerReturn[]     @relation("ReturnBranch")
   returnsReceived  CustomerReturn[]     @relation("ReturnReceivedAt")
   maintenance      MaintenanceRequest[] @relation("MaintenanceBranch")
+  outsideDisplay   ContractOutsideItem[] @relation("OutsideDisplayPlace")
 
   @@map("locations")
 }
@@ -369,6 +370,7 @@ model Category {
   divisionId String?          @map("division_id") @db.Uuid
   models     ProductModel[]
   division   FactoryDivision? @relation(fields: [divisionId], references: [id])
+  outsideItems ContractOutsideItem[]
 
   @@map("categories")
 }
@@ -384,6 +386,7 @@ model FactoryDivision {
   categories Category[]
   requests   ProductionRequest[]
   managers   User[]
+  outsideItems ContractOutsideItem[]
 
   @@map("factory_divisions")
 }
@@ -547,6 +550,11 @@ model Contract {
   /// Follow-up 03 C: coordination notification state (one per rule).
   waitingNotifiedOn    DateTime?      @map("waiting_notified_on") @db.Date
   riskNotifiedAt       DateTime?      @map("risk_notified_at") @db.Timestamptz(3)
+  /// DECISIONS 125: the «هيتأخر» alert (after the customer's day) went out for this slip.
+  lateNotifiedAt       DateTime?      @map("late_notified_at") @db.Timestamptz(3)
+  /// DECISIONS 125: the first day the work allowed when the customer's date was agreed (at
+  /// registration, or when the date was moved earlier). Null on older contracts.
+  earliestWhenPromised DateTime?      @map("earliest_when_promised") @db.Date
   datesGapKey          String?        @map("dates_gap_key")
   /// Follow-up 03 D: contract.ready_for_delivery already sent for the current readiness.
   readyNotifiedAt      DateTime?      @map("ready_notified_at") @db.Timestamptz(3)
@@ -574,6 +582,7 @@ model Contract {
   deliveries       ContractDelivery[]
   changes          ContractChange[]
   maintenance      MaintenanceRequest[]
+  outsideItems     ContractOutsideItem[]
 
   @@unique([branchId, contractNumber])
   @@index([contractNumber])
@@ -1412,4 +1421,70 @@ model MaintenanceRequestItem {
 
   @@index([maintenanceId])
   @@map("maintenance_request_items")
+}
+
+/// Owner 2026-12-21 (DECISIONS 119): the new system is for standard models only. A contract may
+/// carry "outside" lines that the old system (the sheet) makes and hands over:
+/// MADE = «تصنيع» (custom colour or a model not on the system), DISPLAY = «من المعرض – خارج
+/// السيستم» (a displayed piece of a model not on the system, sold as it is).
+enum OutsideKind {
+  MADE
+  DISPLAY
+}
+
+enum OutsideStatus {
+  OPEN
+  DONE
+  CANCELLED
+}
+
+/// One outside line on a contract. No units, holds or deliveries: a MADE line only takes room in
+/// its division's capacity (wood queue / upholstery supplier) until the factory says it is done.
+model ContractOutsideItem {
+  id                String        @id @default(uuid()) @db.Uuid
+  contractId        String        @map("contract_id") @db.Uuid
+  kind              OutsideKind
+  categoryId        String        @map("category_id") @db.Uuid
+  /// MADE: the division that makes it (from the category, never changes).
+  divisionId        String?       @map("division_id") @db.Uuid
+  /// Pieces instead of whole sets (MADE: each piece takes a fifth of a set).
+  isPiece           Boolean       @default(false) @map("is_piece")
+  qty               Int
+  /// isPiece: the pieces picked and the count of each, [{ name, qty }] (qty = their total).
+  pieces            Json          @default("[]")
+  note              String
+  /// DISPLAY: the showroom the piece stands in.
+  displayLocationId String?       @map("display_location_id") @db.Uuid
+  status            OutsideStatus @default(OPEN)
+  /// MADE upholstery: the workshop it was ordered from («اتطلب من المورد»).
+  supplier          String?
+  supplierOrderedAt DateTime?     @map("supplier_ordered_at") @db.Timestamptz(3)
+  doneAt            DateTime?     @map("done_at") @db.Timestamptz(3)
+  doneBy            String?       @map("done_by") @db.Uuid
+  /// Ticked «اتسلّم» at delivery (handed over by the old system), and by whom.
+  handedOverAt      DateTime?     @map("handed_over_at") @db.Timestamptz(3)
+  handedOverBy      String?       @map("handed_over_by") @db.Uuid
+  /// MADE: the warehouse recorded it arrived («وصل المخزن»); the contract is ready only after it.
+  arrivedAt         DateTime?     @map("arrived_at") @db.Timestamptz(3)
+  arrivedBy         String?       @map("arrived_by") @db.Uuid
+  /// DISPLAY from another showroom's floor: waits for the company manager (DECISIONS 126).
+  approvalRequestedAt DateTime?   @map("approval_requested_at") @db.Timestamptz(3)
+  approvedAt        DateTime?     @map("approved_at") @db.Timestamptz(3)
+  approvedBy        String?       @map("approved_by") @db.Uuid
+  /// He refused: the line is CANCELLED and the set stays on that floor.
+  rejectedAt        DateTime?     @map("rejected_at") @db.Timestamptz(3)
+  rejectedBy        String?       @map("rejected_by") @db.Uuid
+  rejectReason      String?       @map("reject_reason")
+  createdBy         String        @map("created_by") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  contract        Contract         @relation(fields: [contractId], references: [id])
+  category        Category         @relation(fields: [categoryId], references: [id])
+  division        FactoryDivision? @relation(fields: [divisionId], references: [id])
+  displayLocation Location?        @relation("OutsideDisplayPlace", fields: [displayLocationId], references: [id])
+
+  @@index([contractId])
+  @@index([divisionId, status])
+  @@map("contract_outside_items")
 }

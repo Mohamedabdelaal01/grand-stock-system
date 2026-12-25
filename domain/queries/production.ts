@@ -5,6 +5,9 @@ import { ForbiddenError, NotFoundError } from "@/domain/core/errors";
 import { canSeeCustomerPhone, scopeProduction } from "@/lib/permissions";
 import { rejectionsForRequest } from "./quality";
 import { supplierDivisions } from "@/config/company";
+import { getSettings } from "@/domain/core/settings";
+import { cairoToday } from "@/domain/contracts/dates";
+import { pendingStart, workStartDay } from "@/domain/factory/start-day";
 
 /** Open contracts of a branch with their current shortages, grouped by variant (prefill for W4). */
 export async function branchShortages(branchId: string) {
@@ -177,6 +180,8 @@ export interface SheetRow {
   /** Cairo day of "اتطلب من المورد" (YYYY-MM-DD). */
   orderedDay: string | null;
   supplierOn: boolean;
+  /** Far contract, still waiting: the day to start (order from the supplier), if still ahead. */
+  startOn: string | null;
   expected: string | null;
   note: string | null;
   urgent: boolean;
@@ -205,7 +210,7 @@ export async function factorySheet(actor: Actor, divisionId?: string | null, clo
     include: {
       branch: true,
       division: { select: { code: true } },
-      contract: { select: { contractNumber: true, promisedDeliveryDate: true, createdAt: true } },
+      contract: { select: { contractNumber: true, promisedDeliveryDate: true, createdAt: true, reserveFrom: true } },
       transfers: { where: { status: { not: "CANCELLED" } }, include: { toLocation: true }, orderBy: { createdAt: "desc" }, take: 1 },
       variant: { include: { model: true, finish: true } },
       lines: { include: { pieceSku: { include: { pieceType: true } } } },
@@ -213,9 +218,17 @@ export async function factorySheet(actor: Actor, divisionId?: string | null, clo
     orderBy: [{ createdAt: "asc" }],
     take: 1000,
   });
+  const settings = await getSettings(prisma);
+  const today = cairoToday();
+  // Owner 2026-12-21: far work starts so it reaches the warehouse 3 days before the customer's day.
+  const startOn = (r: (typeof rows)[number]) =>
+    r.status === "NEW" && r.purpose === "CONTRACT" && r.contract?.reserveFrom && r.contract.promisedDeliveryDate
+      ? pendingStart(workStartDay({ promised: day(r.contract.promisedDeliveryDate), divisionCode: r.division.code, custom: false }, settings), today)
+      : null;
   return rows.map((r) => ({
     id: r.id,
     code: r.code,
+    startOn: startOn(r),
     contractNumber: r.contract?.contractNumber ?? null,
     purpose: r.purpose,
     model: r.variant.model.nameAr,

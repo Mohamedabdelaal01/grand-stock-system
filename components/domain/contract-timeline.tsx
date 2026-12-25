@@ -35,7 +35,7 @@ export function ContractTimeline({ s, action }: { s: ContractState; action?: Rea
           {action}
         </span>
       </div>
-      {!s.ready && s.waits.length && s.owed ? (
+      {!s.ready && s.waits.length && (s.owed || s.floorWaiting) ? (
         <ul className="mt-2 space-y-1 border-t border-sand pt-2 text-[15px]">
           {s.waits.map((w) => (
             <li key={w}>• {w}</li>

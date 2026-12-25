@@ -9,6 +9,7 @@ import { dailyDomainCheck } from "@/domain/site/status";
 import { coordinationSweep } from "@/domain/factory/coordination";
 import { lowStockSweep } from "@/domain/stock/low-stock";
 import { farReserveSweep } from "@/domain/contracts/far";
+import { outsideOnlyCloseSweep } from "@/domain/contracts/outside";
 import { paymentReminderSweep } from "@/domain/contracts/payment-reminder";
 import { supplierFollowUpSweep } from "@/domain/production/supplier-follow-up";
 
@@ -115,6 +116,8 @@ export async function housekeeping(now = new Date()) {
   out.paymentReminders = (await paymentReminderSweep(now)).reminded;
   // Owner 2026-12-21: upholstery still at the supplier N days before the customer's day.
   out.supplierFollowUps = (await supplierFollowUpSweep(now)).notified;
+  // DECISIONS 119: a contract with outside lines only closes on its day once the factory finished.
+  out.outsideClosed = await outsideOnlyCloseSweep(now);
   // Phase A: once a day, confirm the production domain still reaches this system.
   try {
     out.domainCheck = (await dailyDomainCheck(now)) ? 1 : 0;

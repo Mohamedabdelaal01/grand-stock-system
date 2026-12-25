@@ -3,6 +3,8 @@ import { supplierDivisions } from "@/config/company";
 import { getSettings, type EffectiveSettings } from "@/domain/core/settings";
 import { addDays, cairoToday, isoOf } from "@/domain/contracts/dates";
 import { cleanOffDays, planQueue, requestSets, round, type QueueItem } from "./capacity";
+import { pendingStart, workStartDay } from "./start-day";
+import { outsideAtSuppliers } from "@/domain/contracts/outside";
 
 /**
  * Owner 2026-12-21 (DECISIONS 117): "متوسط طاقة انتاج المورد عهد الاسبوعية ٥٠ موديل". An upholstery
@@ -83,13 +85,18 @@ export async function supplierLoads(db: Db, today = cairoToday()): Promise<{ loa
     include: setsInclude,
     orderBy: [{ supplierOrderedAt: "asc" }, { code: "asc" }],
   });
+  // DECISIONS 119: «تصنيع» lines ordered from a supplier count in his week too, by order day.
+  const outside = await outsideAtSuppliers(db);
+  const ordered = [
+    ...open.map((r) => ({ id: r.id, supplier: r.supplier!.trim(), sets: requestSets(r), at: r.supplierOrderedAt!.getTime() })),
+    ...outside.map((o) => ({ id: o.id, supplier: o.supplier, sets: o.sets, at: o.orderedAt.getTime() })),
+  ].sort((a, b) => a.at - b.at);
   const bySupplier = new Map<string, QueueItem[]>();
   for (const s of settings.suppliers ?? []) bySupplier.set(s, []);
-  for (const r of open) {
-    const name = r.supplier!.trim();
-    const list = bySupplier.get(name) ?? [];
-    list.push({ id: r.id, sets: requestSets(r) });
-    bySupplier.set(name, list);
+  for (const r of ordered) {
+    const list = bySupplier.get(r.supplier) ?? [];
+    list.push({ id: r.id, sets: r.sets });
+    bySupplier.set(r.supplier, list);
   }
   const loads = [...bySupplier].map(([supplier, items]) => loadOf({ supplier, weekly: weeklyOf(settings, supplier), offDays, today, items }));
   return { loads, offDays, leadDays: settings.leadDaysUph, today };
@@ -129,4 +136,118 @@ export async function expectedFromSupplier(db: Db, supplier: string, sets: numbe
   const load = loads.find((l) => l.supplier === supplier.trim());
   if (!load || !load.weekly) return null;
   return finishAt({ load, sets, offDays, today, leadDays });
+}
+
+/**
+ * DECISIONS 125: an upholstery request still waiting to be ordered («اتطلب من المورد» not pressed):
+ * the supplier named on it (its model's, or the manager's pick) and the day it should be ordered
+ * (`workStartDay` for a far contract's request while that day is still ahead; null = now).
+ */
+export interface WaitingOrder {
+  id: string;
+  code: string;
+  contractId: string | null;
+  divisionId: string;
+  supplier: string | null;
+  sets: number;
+  notBefore: string | null;
+}
+
+export async function waitingOrders(db: Db, today = cairoToday()): Promise<WaitingOrder[]> {
+  const settings = await getSettings(db);
+  const rows = await db.productionRequest.findMany({
+    where: { status: "NEW", supplierOrderedAt: null, division: { code: { in: [...supplierDivisions] } } },
+    include: { ...setsInclude, division: { select: { code: true } }, contract: { select: { reserveFrom: true, promisedDeliveryDate: true } } },
+    orderBy: [{ createdAt: "asc" }, { code: "asc" }],
+  });
+  const out = rows.map((r) => {
+    const c = r.contract;
+    const far = r.purpose === "CONTRACT" && !!c?.reserveFrom && !!c.promisedDeliveryDate;
+    return {
+      id: r.id,
+      code: r.code,
+      contractId: r.contractId,
+      divisionId: r.divisionId,
+      supplier: r.supplier?.trim() || null,
+      sets: requestSets(r),
+      notBefore: far ? pendingStart(workStartDay({ promised: isoOf(c!.promisedDeliveryDate!), divisionCode: r.division.code, custom: false }, settings), today) : null,
+    };
+  });
+  // What can be ordered now goes first; far work follows by its order day.
+  return out
+    .map((w, i) => ({ w, i }))
+    .sort((a, b) => (a.w.notBefore ?? "").localeCompare(b.w.notBefore ?? "") || a.i - b.i)
+    .map(({ w }) => w);
+}
+
+export interface SupplierPlan {
+  today: string;
+  offDays: number[];
+  leadDays: number;
+  /** Per supplier with a weekly limit: what he has (oldest order first), then what waits for him. */
+  queues: Map<string, { weekly: number; items: QueueItem[] }>;
+  waiting: WaitingOrder[];
+  /**
+   * Per waiting order: the day it should be ordered (today when that day came) and the day it
+   * would be done — the lead days after the order day, or later behind what its supplier has.
+   */
+  finish: Map<string, { orderDay: string; finish: string }>;
+}
+
+/** Pure part of `supplierPlan` (unit-tested). */
+export function planSuppliers(input: {
+  today: string;
+  offDays: readonly number[];
+  leadDays: number;
+  loads: Pick<SupplierLoad, "supplier" | "weekly" | "items">[];
+  waiting: WaitingOrder[];
+}): SupplierPlan {
+  const offDays = cleanOffDays(input.offDays);
+  const lead = Math.max(0, input.leadDays);
+  const queues: SupplierPlan["queues"] = new Map();
+  const finish: SupplierPlan["finish"] = new Map();
+  const byLead = (w: WaitingOrder) => {
+    const orderDay = w.notBefore && w.notBefore > input.today ? w.notBefore : input.today;
+    return { orderDay, finish: addDays(orderDay, lead) };
+  };
+  for (const w of input.waiting) finish.set(w.id, byLead(w));
+  for (const l of input.loads) {
+    const perDay = dailyFromWeekly(l.weekly, offDays);
+    if (!perDay) continue;
+    const mine = input.waiting.filter((w) => w.supplier === l.supplier);
+    const items = [...l.items, ...mine.map((w) => ({ id: w.id, sets: w.sets, notBefore: w.notBefore }))];
+    queues.set(l.supplier, { weekly: l.weekly, items });
+    if (!mine.length) continue;
+    const plan = planQueue({ capacity: perDay, offDays, today: input.today, items });
+    for (const w of mine) {
+      const f = finish.get(w.id)!;
+      const end = plan.items.get(w.id)!.endDay;
+      if (end > f.finish) finish.set(w.id, { orderDay: f.orderDay, finish: end });
+    }
+  }
+  return { today: input.today, offDays, leadDays: lead, queues, waiting: input.waiting, finish };
+}
+
+/**
+ * DECISIONS 125: each supplier's week with what is still to be ordered from him in it, so the
+ * contract form's earliest day and the early warnings see his load before the order is placed.
+ * Computed on read. `today` is injectable for tests.
+ */
+export async function supplierPlan(db: Db, today = cairoToday()): Promise<SupplierPlan> {
+  const [{ loads, offDays, leadDays }, waiting] = await Promise.all([supplierLoads(db, today), waitingOrders(db, today)]);
+  return planSuppliers({ today, offDays, leadDays, loads, waiting });
+}
+
+/**
+ * The day `sets` more would be done at `supplier` if ordered today, behind what he has and what
+ * waits for him (null = he has no weekly limit). `without` leaves waiting orders out (the ones
+ * being re-planned). Capacity only: the lead days are the caller's floor. Pure.
+ */
+export function supplierFinishIfAdded(plan: SupplierPlan, supplier: string | null | undefined, sets: number, without: ReadonlySet<string> = new Set()): string | null {
+  const q = supplier ? plan.queues.get(supplier.trim()) : undefined;
+  if (!q) return null;
+  const perDay = dailyFromWeekly(q.weekly, plan.offDays);
+  if (!perDay) return null;
+  const items = [...q.items.filter((i) => !without.has(i.id)), { id: "__new__", sets }];
+  return planQueue({ capacity: perDay, offDays: plan.offDays, today: plan.today, items }).items.get("__new__")!.endDay;
 }

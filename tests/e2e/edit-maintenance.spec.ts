@@ -18,6 +18,8 @@ test("branch manager edits an open contract: customer name and a piece taken off
        JOIN piece_skus ps ON ps.id = r.piece_sku_id JOIN piece_types pt ON pt.id = ps.piece_type_id
       WHERE c.status = 'OPEN'
         AND (SELECT count(*) FROM contract_requirements r2 WHERE r2.contract_id = c.id AND r2.qty_required > 0) > 1
+        AND NOT EXISTS (SELECT 1 FROM production_requests p WHERE p.contract_id = c.id AND p.status IN ('IN_PROGRESS','READY','RECEIVED'))
+        AND NOT EXISTS (SELECT 1 FROM contract_outside_items o WHERE o.contract_id = c.id)
       ORDER BY c.created_at DESC LIMIT 1`,
   );
   expect(c).toBeTruthy();
@@ -36,6 +38,24 @@ test("branch manager edits an open contract: customer name and a piece taken off
   await expect(page.getByTestId("contract-edits").filter({ visible: true })).toContainText("العميل مش عايز القطعة دي");
   await expect(page.getByText("عميل اتعدّل اسمه").first()).toBeVisible();
   await shot(page, "03-contract-edits");
+  await page.context().close();
+});
+
+test("a contract that went into manufacturing: pieces are locked, only the customer's data is editable (owner 2026-12-22)", async ({ browser }) => {
+  const [c] = await sql<{ id: string; branch: string }>(
+    `SELECT c.id, l.code branch FROM contracts c JOIN locations l ON l.id = c.branch_id
+      WHERE c.status = 'OPEN'
+        AND EXISTS (SELECT 1 FROM production_requests p WHERE p.contract_id = c.id AND p.status = 'IN_PROGRESS')
+      ORDER BY c.created_at DESC LIMIT 1`,
+  );
+  expect(c).toBeTruthy();
+  const page = await login(browser, `bm.${c!.branch.toLowerCase()}`);
+  await go(page, `/contracts/${c!.id}/edit`, "main");
+  await expect(page.getByTestId("edit-locked").filter({ visible: true })).toContainText("العقد دخل تصنيع");
+  await expect(page.locator("#cname")).toBeVisible();
+  await expect(page.getByRole("button", { name: "شيل الموديل كله" })).toHaveCount(0);
+  await expect(page.locator("#ereason")).toHaveCount(0);
+  await shot(page, "03b-edit-locked");
   await page.context().close();
 });
 

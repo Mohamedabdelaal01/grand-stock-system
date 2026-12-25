@@ -42,9 +42,9 @@ export function EmptyState({ title, hint, action, className }: { title: string; 
   );
 }
 
-export function Section({ title, action, children, className }: { title: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Section({ id, title, action, children, className }: { id?: string; title: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={cn("mb-6", className)}>
+    <section id={id} className={cn("mb-6 scroll-mt-20", className)}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-lg">{title}</h2>
         {action}

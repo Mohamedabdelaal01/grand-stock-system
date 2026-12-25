@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import type { CatalogTree } from "@/domain/queries/catalog";
@@ -38,6 +38,7 @@ export function EditContractForm({
   pieces,
   tree,
   displayAllowed,
+  locked,
 }: {
   contractId: string;
   contractNumber: string;
@@ -47,6 +48,8 @@ export function EditContractForm({
   pieces: EditPiece[];
   tree: CatalogTree;
   displayAllowed: boolean;
+  /** Owner 2026-12-22: the contract went into manufacturing — pieces are locked (the message to show). */
+  locked: string | null;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -54,11 +57,6 @@ export function EditContractForm({
   const [customerPhone, setCustomerPhone] = useState(phone0);
   const [remove, setRemove] = useState<Record<string, number>>({});
   const [lines, setLines] = useState<Line[]>([]);
-  const [colorVariants, setColorVariants] = useState<CatalogTree["variants"]>([]);
-  const fullTree = useMemo(
-    () => ({ ...tree, variants: [...tree.variants, ...colorVariants.filter((c) => !tree.variants.some((v) => v.id === c.id))] }),
-    [tree, colorVariants],
-  );
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<PreviewPiece[] | null>(null);
@@ -212,6 +210,13 @@ export function EditContractForm({
         </CardBody>
       </Card>
 
+      {locked ? (
+        <p role="status" className="mb-5 rounded-[10px] border border-held bg-held-tint px-3 py-3 text-held" data-testid="edit-locked">
+          {locked}
+        </p>
+      ) : null}
+      {locked ? null : (
+      <>
       <h2 className="mb-2 text-lg">القطع اللي في العقد</h2>
       {pieces.length === 0 ? (
         <p className="mb-5 rounded-[10px] border border-dashed border-sand-2 bg-surface px-4 py-4 text-ink-2">كل القطع اتسلّمت — تقدر تزوّد قطع بس.</p>
@@ -270,18 +275,15 @@ export function EditContractForm({
 
       <h2 className="mb-2 text-lg">زوّد قطع أو أطقم</h2>
       <AddItem
-        tree={fullTree}
+        tree={tree}
         displayAllowed={displayAllowed}
-        onAdd={(added, newVariants) => {
-          if (newVariants.length) setColorVariants((x) => [...x.filter((v) => !newVariants.some((n) => n.id === v.id)), ...newVariants]);
-          setLines((x) => [...x, ...added]);
-        }}
+        onAdd={(added) => setLines((x) => [...x, ...added])}
       />
       {lines.length ? (
         <ul className="mt-3 space-y-2" aria-label="هيتضاف للعقد">
           {lines.map((l, i) => (
             <li key={i} className="flex items-center justify-between gap-2 rounded-[10px] border border-success bg-success-tint px-3 py-2">
-              <span>+ {describeLine(fullTree, l)}</span>
+              <span>+ {describeLine(tree, l)}</span>
               <Button size="icon" variant="ghost" aria-label="شيل" onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>
                 <Trash2 />
               </Button>
@@ -293,6 +295,8 @@ export function EditContractForm({
       <Field label="سبب التعديل" htmlFor="ereason" error={errors.reason} hint="لازم لو شلت أو زوّدت قطع. بيوصل للسيلز وبيفضل مكتوب في العقد." className="mt-5">
         <Textarea id="ereason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثلاً: العميل غيّر لون الدولاب لأبيض" />
       </Field>
+      </>
+      )}
 
       <div className="mt-2 flex gap-2">
         <Button variant="primary" disabled={!changed} onClick={goReview}>

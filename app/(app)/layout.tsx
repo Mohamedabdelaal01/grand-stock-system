@@ -19,6 +19,9 @@ import { labelsEnabled } from "@/domain/core/settings";
 import { RoleSwitcher } from "@/components/shell/role-switcher";
 import { PushSetup } from "@/components/domain/push-setup";
 import { myPush } from "@/domain/queries/push";
+import { timeMachineState } from "@/domain/admin/time-machine";
+import { weekdayLabel } from "@/domain/contracts/dates";
+import { pendingFloorWhere } from "@/domain/contracts/floor";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -47,6 +50,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     : [];
   // DECISIONS 94: a nudge to turn phone notifications on (the device stays the real person's own).
   const push = await myPush(user.realId ?? user.id);
+  // Owner 2026-12-21: the demo's «آلة الزمن» — say plainly that the system lives on another day.
+  const clock = timeMachineState();
+  const shifted = clock.allowed && clock.offset > 0;
   const badges: Record<string, number> = {};
   if (canUseInbox(user) && user.locationId) badges["/inbox"] = await inboxCount(user.id, user.locationId);
   if (can(user, "transfer.approve")) {
@@ -56,11 +62,30 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   if (can(user, "borrow.decide")) {
     badges["/dashboard"] = (badges["/dashboard"] ?? 0) + (await prisma.reservation.count({ where: { status: "PENDING", source: "DISPLAY_BORROW", holdExpiresAt: { gt: new Date() } } }));
+    badges["/dashboard"] += await prisma.contractOutsideItem.count({ where: { ...pendingFloorWhere, contract: { status: "OPEN" } } });
   }
 
   return (
     <LiveProvider>
       <LabelsProvider value={labels}>
+      {shifted ? (
+        <>
+          {/* The browser's clock moves with the server's, so countdowns and date pickers agree. */}
+          <script
+            dangerouslySetInnerHTML={{
+              __html: `(function(){if(window.__gsClock)return;var R=Date,o=${clock.offset * 86_400_000};function S(){var a=[].slice.call(arguments);return a.length?new (Function.prototype.bind.apply(R,[null].concat(a)))():new R(R.now()+o)}S.prototype=R.prototype;S.now=function(){return R.now()+o};S.parse=R.parse;S.UTC=R.UTC;Object.defineProperty(S,Symbol.hasInstance,{value:function(x){return x instanceof R}});window.Date=S;window.__gsClock=1})();`,
+            }}
+          />
+          <div className="no-print bg-[#FFF4D6] px-4 py-2 text-center text-[15px] text-ink" role="status" data-testid="time-machine-bar">
+            آلة الزمن: السيستم شايف النهارده <b>{weekdayLabel(clock.today)}</b> (الحقيقي {weekdayLabel(clock.realToday)}).{" "}
+            {can(user, "admin.settings") ? (
+              <Link href="/admin/time-machine" className="underline underline-offset-4">
+                غيّر اليوم
+              </Link>
+            ) : null}
+          </div>
+        </>
+      ) : null}
       <div className="min-h-dvh lg:flex">
         <aside className="no-print hidden w-64 shrink-0 bg-side lg:flex lg:flex-col" aria-label="القائمة">
           <div className="mx-3 mt-4 rounded-[10px] bg-cream px-4 py-3">

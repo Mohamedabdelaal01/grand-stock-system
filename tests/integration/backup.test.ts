@@ -60,7 +60,7 @@ describe("D4/D5/D6 backup → restore cycle", () => {
 
     const key = backupKey(now, "MANUAL");
     expect((summary.db as { key: string }).key).toBe(key);
-    expect(BUSINESS_TABLES).toHaveLength(41);
+    expect(BUSINESS_TABLES).toHaveLength(42);
     expect(summary.restoreTest).toMatchObject({ tables: BUSINESS_TABLES.length });
     expect(summary.files).toMatchObject({ copied: 1, failed: [] });
     const runs = await prisma.backupRun.findMany({ where: { startedAt: { gte: new Date(now.getTime() - 1000) } } });
@@ -123,7 +123,9 @@ describe("D4 truncated dump detection", () => {
     const file = path.join(work, "full.dump");
     const snap = await dumpDatabase(dbUrl(), file);
     await expect(verifyArchive(file)).resolves.toBeGreaterThan(30);
-    truncateSync(file, Math.floor(statSync(file).size / 3));
+    // Cut inside the table of contents: `pg_restore --list` reads nothing after it, so a third of a
+    // dump that carries a lot of rows (the files that ran before this one) would still list fine.
+    truncateSync(file, Math.min(Math.floor(statSync(file).size / 3), 4096));
     await expect(verifyArchive(file)).rejects.toThrow();
     await expect(restoreTest(dbUrl(), file, snap, new Date(Date.now() + 1000))).rejects.toThrow();
   });

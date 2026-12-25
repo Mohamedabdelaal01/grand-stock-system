@@ -93,7 +93,7 @@ describe("follow-up 03 C5: coordination notifications", () => {
     expect(uphRow?.chip).not.toBe("waiting");
   });
 
-  it("dates_gap fires once per change of dates while the gap is above the setting", async () => {
+  it("dates_gap fires once per contract (owner 2026-12-22: it repeated on every change)", async () => {
     const s = await shared();
     await start(uph, s.sofaPr.id, 3);
     await start(wood, s.bedPr.id, 5); // gap 2: nothing
@@ -104,7 +104,7 @@ describe("follow-up 03 C5: coordination notifications", () => {
     await setFactoryInfo(wood, { requestId: rid(), productionRequestId: s.bedPr.id, expectedReadyDate: inDays(12), factoryNote: "نفس الميعاد" });
     expect(await count(wood, "contract.dates_gap", s.number)).toBe(1);
     await setDate(wood, s.bedPr.id, 13);
-    expect(await count(wood, "contract.dates_gap", s.number)).toBe(2);
+    expect(await count(wood, "contract.dates_gap", s.number)).toBe(1);
     expect((await sharedContracts(uph, null)).find((r) => r.contractId === s.contractId)?.chip).toBe("gap");
   });
 
@@ -126,6 +126,66 @@ describe("follow-up 03 C5: coordination notifications", () => {
     await updatePromisedDate(manager, { requestId: rid(), contractId: s.contractId, date: inDays(20), reason: "العميل وافق" });
     const c = await prisma.contract.findUniqueOrThrow({ where: { id: s.contractId } });
     expect(c.riskNotifiedAt).toBeNull();
+  });
+
+  it("warns early, then alerts when it is really late: two stages, each once (DECISIONS 125)", async () => {
+    // A contract that is not far must be in the warehouse the day before the customer's day.
+    // (Far contracts and plans: tests/integration/supplier-dates.test.ts.)
+    const near = await shared(10);
+    await start(uph, near.sofaPr.id, 4);
+    await start(wood, near.bedPr.id, 9);
+    expect(await count(manager, "contract.promise_at_risk", near.number)).toBe(0);
+    await setDate(wood, near.bedPr.id, 10);
+    expect(await count(manager, "contract.promise_at_risk", near.number)).toBe(1);
+    expect(await count(wood, "contract.promise_at_risk", near.number)).toBe(1);
+    expect(await count(ceo, "contract.promise_at_risk", near.number)).toBe(1);
+    const titles = async () =>
+      (await prisma.notification.findMany({ where: { userId: manager.id, type: "contract.promise_at_risk", titleAr: { contains: near.number } }, orderBy: { createdAt: "asc" } })).map((n) => n.titleAr);
+    expect((await titles())[0]).toMatch(/ممكن يتأخر/);
+    const note = await prisma.notification.findFirstOrThrow({ where: { userId: manager.id, type: "contract.promise_at_risk", titleAr: { contains: near.number } } });
+    expect(note.bodyAr).toMatch(/لازم يكون في المخزن/);
+    // Past the customer's day: the early warning did not use up the real alert.
+    await setDate(wood, near.bedPr.id, 12);
+    expect(await titles()).toHaveLength(2);
+    expect((await titles())[1]).toMatch(/هيتأخر عن ميعاد العميل/);
+    expect(await count(ceo, "contract.promise_at_risk", near.number)).toBe(1);
+    await setDate(wood, near.bedPr.id, 13);
+    expect(await titles()).toHaveLength(2);
+    const c = await prisma.contract.findUniqueOrThrow({ where: { id: near.contractId } });
+    expect(c.riskNotifiedAt).not.toBeNull();
+    expect(c.lateNotifiedAt).not.toBeNull();
+  });
+
+  it("housekeeping warns when an expected date passed and the work is still not ready, and alerts once the customer's day went by", async () => {
+    const s = await shared(6);
+    await start(uph, s.sofaPr.id, 3);
+    await start(wood, s.bedPr.id, 3);
+    await withTx((tx) => coordinationSweep(tx));
+    expect(await count(manager, "contract.promise_at_risk", s.number)).toBe(0);
+    // Six days later the bed is still not ready: its expected date counts as the day of the run
+    // (after the day before the customer's).
+    await prisma.productionRequest.update({ where: { id: s.bedPr.id }, data: { expectedReadyDate: new Date(`${inDays(-1)}T00:00:00Z`) } });
+    await withTx((tx) => coordinationSweep(tx, inDays(6)));
+    expect(await count(manager, "contract.promise_at_risk", s.number)).toBe(1);
+    expect(await count(wood, "contract.promise_at_risk", s.number)).toBe(1);
+    await withTx((tx) => coordinationSweep(tx, inDays(6)));
+    expect(await count(manager, "contract.promise_at_risk", s.number)).toBe(1);
+    await withTx((tx) => coordinationSweep(tx, inDays(7)));
+    expect(await count(manager, "contract.promise_at_risk", s.number)).toBe(2);
+    await withTx((tx) => coordinationSweep(tx, inDays(8)));
+    expect(await count(manager, "contract.promise_at_risk", s.number)).toBe(2);
+  });
+
+  it("housekeeping warns early when the wood queue plans a request past the warehouse day", async () => {
+    const s = await shared(8);
+    await start(uph, s.sofaPr.id, 3);
+    // 0.1 set a day: the bed (1 set, no date from the factory yet) is planned ~10 working days out.
+    await withSetting("factoryDailySets", { UPH: 0, WOOD: 0.1 }, () => withSetting("factoryOffDays", [], () => withTx((tx) => coordinationSweep(tx))));
+    expect(await count(manager, "contract.promise_at_risk", s.number)).toBe(1);
+    expect(await count(wood, "contract.promise_at_risk", s.number)).toBe(1);
+    expect(await count(uph, "contract.promise_at_risk", s.number)).toBe(0);
+    await withSetting("factoryDailySets", { UPH: 0, WOOD: 0.1 }, () => withSetting("factoryOffDays", [], () => withTx((tx) => coordinationSweep(tx))));
+    expect(await count(manager, "contract.promise_at_risk", s.number)).toBe(1);
   });
 
   it("housekeeping: a request with no date 5 days before the customer's date is a risk (once); the CEO gets one line a day", async () => {

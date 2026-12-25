@@ -2,8 +2,10 @@
 import "dotenv/config";
 import { housekeeping } from "@/domain/jobs/housekeeping";
 import { prisma } from "@/lib/db";
+import { installClock, syncClock } from "@/domain/core/clock";
 
-housekeeping()
+(installClock() ? syncClock(prisma, 0) : Promise.resolve())
+  .then(() => housekeeping())
   .then(async (r) => {
     console.log(JSON.stringify({ ok: true, ...r }));
     await prisma.$disconnect();

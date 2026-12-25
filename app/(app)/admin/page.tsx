@@ -10,6 +10,7 @@ import { NavIcon } from "@/components/domain/icon";
 import type { IconName } from "@/lib/nav";
 import { formatNumber } from "@/lib/format";
 import { GONE_STATUSES } from "@/domain/stock/state";
+import { timeMachineAllowed } from "@/domain/core/clock";
 
 export const metadata = { title: "الإدارة" };
 
@@ -28,7 +29,11 @@ const LINKS: { href: string; label: string; hint: string; icon: IconName }[] = [
 export default async function AdminPage() {
   const actor = await requireActor();
   assertCan(actor, "admin.view");
-  const links = (await labelsEnabled(prisma)) ? LINKS : LINKS.filter((l) => l.href !== "/labels");
+  const base = (await labelsEnabled(prisma)) ? LINKS : LINKS.filter((l) => l.href !== "/labels");
+  // Owner 2026-12-21: the demo's «آلة الزمن» (never on the production domain).
+  const links = timeMachineAllowed()
+    ? [...base, { href: "/admin/time-machine", label: "آلة الزمن", hint: "في الديمو بس: خلّي النهارده يوم تاني وجرّب", icon: "history" as IconName }]
+    : base;
   const [backup, users, locations, units] = await Promise.all([
     getBackupStatus(),
     prisma.user.count({ where: { isActive: true } }),

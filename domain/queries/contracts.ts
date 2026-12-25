@@ -272,7 +272,8 @@ export async function contractViews(actor: Actor, opts: { branchId?: string; sal
   const states = await contractStates(prisma, open.map((c) => c.id), today);
   const dueBy = addDays(today, DUE_DAYS);
   const ready = open.filter((c) => states.get(c.id)?.ready).map((c) => c.id);
-  const short = open.filter((c) => !states.get(c.id)?.ready).map((c) => c.id);
+  // DECISIONS 119: a contract with outside lines only owes the warehouse nothing: neither short nor ready.
+  const short = open.filter((c) => { const s = states.get(c.id); return !s?.ready && (s?.owed ?? 0) > 0; }).map((c) => c.id);
   const due = open
     .filter((c) => c.promisedDeliveryDate && isoOf(c.promisedDeliveryDate) <= dueBy)
     .sort((a, b) => a.promisedDeliveryDate!.getTime() - b.promisedDeliveryDate!.getTime())
