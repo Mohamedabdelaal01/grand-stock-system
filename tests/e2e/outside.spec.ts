@@ -230,6 +230,9 @@ test("a set from another showroom's floor is taken only after the CEO approves",
   const no = await register("انتريه بيج معروض");
 
   const ceo = await login(browser, "ceo");
+  await go(ceo, "/home", "main");
+  await expect(ceo.locator("main").filter({ visible: true })).toContainText("فرع هياخد من أرضية فرع تاني");
+  await shot(ceo, "13-ceo-home");
   await go(ceo, "/dashboard", "#outside-approvals");
   const card = (n: string) => ceo.getByTestId("floor-request").filter({ hasText: n });
   await expect(card(yes.number)).toContainText(`هياخد من أرضية ${hlw!.name_ar}`);

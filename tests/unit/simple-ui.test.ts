@@ -74,7 +74,7 @@ describe("home and help", () => {
 });
 
 describe("contractStep", () => {
-  const state = { ready: false, held: 0, short: 0, inProduction: 0, inTransit: 0, outsideWaiting: 0, owed: 4, waits: [], divisions: [] } as NonNullable<StepInput["state"]>;
+  const state = { ready: false, held: 0, short: 0, inProduction: 0, inTransit: 0, outsideWaiting: 0, floorWaiting: 0, owed: 4, waits: [], divisions: [] } as NonNullable<StepInput["state"]>;
   const c = (s: Partial<NonNullable<StepInput["state"]>> | null, over: Partial<StepInput> = {}): StepInput => ({
     status: "OPEN", reserveFrom: null, farApprovedAt: null, farRejectedAt: null, farReservedAt: null, state: s ? { ...state, ...s } : null, ...over,
   });
@@ -91,6 +91,7 @@ describe("contractStep", () => {
     ["receive", c({ inProduction: 2, divisions: [div(true)] })],
     ["transit", c({ inTransit: 1 })],
     ["special", c({ outsideWaiting: 1 })],
+    ["ceo", c({ floorWaiting: 1, owed: 0 })],
     ["outside", c({ owed: 0 })],
     ["manager", c({}, { reserveFrom: new Date() })],
     ["refused", c({}, { reserveFrom: new Date(), farRejectedAt: new Date() })],

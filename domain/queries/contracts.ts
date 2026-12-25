@@ -1,3 +1,4 @@
+import { pendingFloorWhere } from "@/domain/contracts/floor";
 import { contractStates } from "@/domain/contracts/readiness";
 import { getSettings } from "@/domain/core/settings";
 import { prisma } from "@/lib/db";
@@ -292,6 +293,7 @@ export async function waitingApprovalIds(actor: Actor): Promise<string[]> {
           OR: [
             { reservations: { some: { status: "PENDING", holdExpiresAt: { gt: new Date() } } } },
             { reserveFrom: { not: null }, farApprovedAt: null, farRejectedAt: null, farReservedAt: null },
+            { outsideItems: { some: pendingFloorWhere } },
           ],
         },
       ],

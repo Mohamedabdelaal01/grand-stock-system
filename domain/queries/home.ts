@@ -9,6 +9,7 @@ import { stockLevels } from "@/domain/production/restock";
 import { pendingSignups } from "@/domain/admin/signup";
 import { getBackupStatus } from "@/domain/backup/status";
 import type { IconName } from "@/lib/nav";
+import { floorRequestsAwaiting } from "@/domain/contracts/outside";
 import { borrowsAwaitingApproval, transfersAwaitingApproval } from "./ops";
 import { contractViews, deliverableContracts, waitingApprovalIds } from "./contracts";
 import { factorySheet } from "./production";
@@ -147,9 +148,10 @@ async function countApprovals(actor: Actor): Promise<HomeTask[]> {
 }
 
 async function ceoTodo(actor: Actor): Promise<HomeTask[]> {
-  const [borrows, transfers] = await Promise.all([borrowsAwaitingApproval(actor), transfersAwaitingApproval(actor)]);
+  const [borrows, floor, transfers] = await Promise.all([borrowsAwaitingApproval(actor), floorRequestsAwaiting(actor), transfersAwaitingApproval(actor)]);
   return [
     { key: "borrows", title: "فرع عايز قطع معروضة في فرع تاني", hint: "وافق أو ارفض", count: borrows.length, href: "/dashboard#borrows", icon: "sofa" },
+    { key: "floor", title: "فرع هياخد من أرضية فرع تاني", hint: floor.length === 1 ? `${floor[0]!.branch} من ${floor[0]!.place}: وافق أو ارفض` : "طقم معروض مش على السيستم: وافق أو ارفض", count: floor.length, href: "/dashboard#outside-approvals", icon: "sofa" },
     { key: "transfers", title: "نقل مستني موافقتك", hint: transfers.length === 1 ? `من ${transfers[0]!.fromLocation.nameAr} لـ ${transfers[0]!.toLocation.nameAr}` : "نقل قطع بين المخزن والفروع: وافق أو ارفض", count: transfers.length, href: transfers.length === 1 ? `/transfers/${transfers[0]!.id}` : "/dashboard#transfers", icon: "truck" },
   ];
 }

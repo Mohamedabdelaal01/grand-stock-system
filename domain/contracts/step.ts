@@ -21,7 +21,7 @@ export interface StepInput {
   farApprovedAt: Date | null;
   farRejectedAt: Date | null;
   farReservedAt: Date | null;
-  state: Pick<ContractState, "ready" | "held" | "short" | "inProduction" | "inTransit" | "outsideWaiting" | "owed" | "waits" | "divisions"> | null;
+  state: Pick<ContractState, "ready" | "held" | "short" | "inProduction" | "inTransit" | "outsideWaiting" | "floorWaiting" | "owed" | "waits" | "divisions"> | null;
 }
 
 export function contractStep(c: StepInput): ContractStep {
@@ -38,6 +38,8 @@ export function contractStep(c: StepInput): ContractStep {
     return ceo ? { key: "ceo", tone: "wait", title: "مستني موافقة مدير الشركة" } : { key: "manager", tone: "wait", title: "مستني موافقة مدير الفرع" };
   }
   if (s.short > 0) return { key: "ask", tone: "bad", title: `ناقص ${s.short} قطعة لسه ما اتطلبتش` };
+  // DECISIONS 126: a set of another showroom's floor (not on the system) waits for the CEO.
+  if (s.floorWaiting > 0) return { key: "ceo", tone: "wait", title: "مستني موافقة مدير الشركة" };
   if (s.inProduction > 0) {
     if (s.divisions.every((d) => d.ready)) return { key: "receive", tone: "work", title: "اتعمل، ومستني المخزن يستلمه" };
     return { key: "making", tone: "work", title: "بيتصنع في المصنع" };
