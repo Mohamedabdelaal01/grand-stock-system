@@ -343,6 +343,8 @@ export interface ContractRequestResult {
   factoryRequests: number;
   /** DECISIONS 119: outside lines written now. */
   outside: number;
+  /** DECISIONS 126: sets of another showroom's floor that wait for the company manager. */
+  floorWaiting: number;
 }
 
 /**
